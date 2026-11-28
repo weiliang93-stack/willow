@@ -8,7 +8,7 @@ const PERSONAL_HUB_SEED = {
   owner: { name: "Wei Liang" },
   workSnapshot: { syncedAt: null, source: "", events: [] },
   health: { scans: [], dashboardUrl: "", sheetUrl: "" },
-  tasks: { syncedAt: null, source: "Google Tasks", items: [], habitTitles: [], overrides: {} },
+  tasks: { syncedAt: null, source: "Google Tasks", items: [], habitTitles: [] },
   renewals: [
     { id: "r-passport", title: "Passport expiry", date: "", notes: "Expiry date only. Never the passport number." },
   ],

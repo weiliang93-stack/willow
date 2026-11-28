@@ -6,9 +6,8 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Five tabs:
 |---|---|---|
 | Week | Clinic, locum and TM shifts for this week and next, next shift, clashes | `personal-calendar` Edge Function (live), else `workSnapshot` in the row |
 | Health | Latest full scale scan with change, weight sparkline, top set per main lift | `health.scans` in the row; strength read live from the `training` row |
-| Business | Open tasks for Inspire Medical, GP MediList, The Admin Doctor, then other tasks | `tasks` snapshot in the row (Google Tasks) |
 | Renewals | Car COE / road tax / insurance dates, his own insurance renewals, personal key dates, Drive links | `familyhub.car` and `familyhub.insurance` (read-only), `renewals` and `docs` in the row |
-| Habits | Badminton lineup (needs 3 others) and habit tasks | `badminton` and `tasks` in the row; badminton events from the calendar |
+| Habits | Badminton lineup (needs 3 others) and habit tasks | `badminton` and habit items in `tasks` in the row; badminton events from the calendar |
 
 Live after merge: https://weiliang93-stack.github.io/willow/personal-hub/
 
@@ -44,8 +43,8 @@ Sign in with the existing willow Supabase account (same as the other apps).
   "health": { "scans": [{ "date": "2026-01-02", "weightKg": 70.0, "bodyFatPct": 14.0, "leanKg": 60.0, "source": "Apple Health" }],
     "dashboardUrl": "https://…", "sheetUrl": "https://…" },
   "tasks": { "syncedAt": "…", "source": "Google Tasks",
-    "items": [{ "id": "t1", "title": "Example task", "due": "2026-01-06", "url": "https://tasks.google.com/…" }],
-    "habitTitles": ["Meditate"], "overrides": { "Example task": "inspire" } },
+    "items": [{ "id": "t1", "title": "Meditate", "due": "2026-01-06", "url": "https://tasks.google.com/…" }],
+    "habitTitles": ["Meditate"] },
   "renewals": [{ "id": "r-passport", "title": "Passport expiry", "date": "", "notes": "" }],
   "docs": [{ "id": "d1", "title": "Folder", "subtitle": "Drive", "url": "https://drive.google.com/…" }],
   "badminton": { "needed": 3, "next": { "date": "2026-01-10", "time": "07:00-09:00", "venue": "Example Hall" },
@@ -54,9 +53,9 @@ Sign in with the existing willow Supabase account (same as the other apps).
 }
 ```
 
-Event `kind`: `clinic`, `cover`, `locum`, `tm-wc`, `tm-fhg`, `meeting`, `badminton`, `away`, `off`. Override values for tasks: `inspire`, `medilist`, `admindoctor`, `personal`, `habit`.
+Event `kind`: `clinic`, `cover`, `locum`, `tm-wc`, `tm-fhg`, `meeting`, `badminton`, `away`, `off`. A task is a habit when its title is in `habitTitles`.
 
-Edit in the app: personal renewals, Drive links, full scans and the badminton lineup. Tasks, the work snapshot and car/insurance dates are read-only on the page.
+Edit in the app: personal renewals, Drive links, full scans and the badminton lineup. Habit tasks, the work snapshot and car/insurance dates are read-only on the page. Car dates are read from the Family Hub, not stored here.
 
 ## Deploy steps (only after the PR is merged and Wei Liang says go)
 
@@ -67,7 +66,7 @@ Edit in the app: personal renewals, Drive links, full scans and the badminton li
    3. Dashboard → Edge Functions → Secrets → add `PERSONAL_CAL_ICS_URL`. `WILLOW_USER_ID` is already set.
    4. Reload the hub. The Week tab note changes to "Live from your Google Calendar".
    No cron is needed: it runs only when the page opens (a handful of invocations a day against the 500K/month budget).
-3. **Tasks and habits refresh.** There is no Google Tasks OAuth in Supabase, by design. An assistant with Google Tasks access refreshes `tasks` with the `jsonb_set` snippet in `shared/personal-hub.sql` (re-read the row first, change only `{tasks}`, bump `updated_at`). If that should be daily, it is a separate routine he must approve.
+3. **Habit tasks refresh.** There is no Google Tasks OAuth in Supabase, by design. An assistant with Google Tasks access refreshes `tasks` (habit items and `habitTitles` only) with the `jsonb_set` snippet in `shared/personal-hub.sql` (re-read the row first, change only `{tasks}`, bump `updated_at`). If that should be daily, it is a separate routine he must approve.
 4. **New scale scans.** Add in the app (Health → +), or the monthly health-dashboard run appends to `{health,scans}` with the same snippet pattern.
 
 ## Troubleshooting
