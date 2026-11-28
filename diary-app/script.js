@@ -103,6 +103,11 @@ const dayOneFileInput = document.getElementById("dayone-file");
 const dayOneImportBtn = document.getElementById("dayone-import-btn");
 const dayOneImportStatusEl = document.getElementById("dayone-import-status");
 
+const mediaUploadBtn = document.getElementById("media-upload-btn");
+const mediaUploadStopBtn = document.getElementById("media-upload-stop-btn");
+const mediaUploadProgressEl = document.getElementById("media-upload-progress");
+const mediaUploadStatusEl = document.getElementById("media-upload-status");
+
 entryDateInput.value = todayStr();
 
 // Calendar month currently on screen, and the date whose entries are
@@ -199,6 +204,8 @@ entryForm.addEventListener("submit", (e) => {
   if (!date || !text) return;
 
   const attachments = formAttachments.map(({ id, name, mimeType, kind }) => ({ id, name, mimeType, kind }));
+  // Only the files added during this compose session need a cloud copy now.
+  const justAdded = attachments.filter((a) => newlyAddedIds.has(a.id));
 
   if (editingEntryId) {
     const keptIds = new Set(attachments.map((a) => a.id));
@@ -233,6 +240,7 @@ entryForm.addEventListener("submit", (e) => {
   calendarYear = Number(date.slice(0, 4));
   calendarMonth = Number(date.slice(5, 7)) - 1;
   render();
+  backupInBackground(justAdded);
 });
 
 cancelEditBtn.addEventListener("click", () => {
@@ -700,12 +708,124 @@ dayOneImportBtn.addEventListener("click", async () => {
     const parts = [`Imported ${result.entries.length} ${result.entries.length === 1 ? "entry" : "entries"} (${result.mediaImported} photos/videos).`];
     if (result.skipped) parts.push(`Skipped ${result.skipped} already-imported.`);
     if (result.mediaMissing) parts.push(`${result.mediaMissing} attachment(s) referenced in the export weren't found in the zip.`);
+    if (result.mediaImported) parts.push("Imported photos and videos are on this device only until you tap “Upload photos & videos from this device” (Photos & videos backup, above).");
     dayOneImportStatusEl.textContent = parts.join(" ");
   } catch (err) {
     dayOneImportStatusEl.textContent = `Import failed: ${err.message}`;
   } finally {
     dayOneImportBtn.disabled = false;
     dayOneFileInput.value = "";
+  }
+});
+
+// --- photos & videos backup (see media-sync.js) ---
+//
+// Additive only: this never edits `entries`, never calls save(), and never
+// deletes anything locally or in the cloud.
+
+let mediaSync = null;
+let mediaUploadRunning = false;
+let mediaUploadStopRequested = false;
+
+function setupMediaSync() {
+  const client = typeof SupaSync.getClient === "function" ? SupaSync.getClient() : null;
+  if (!client || typeof MediaSync === "undefined") return;
+  mediaSync = MediaSync.create({ client, store: MediaStore });
+  // On a local miss MediaStore.getBlob asks the private bucket and caches a hit.
+  MediaStore.setRemoteFallback((id) => mediaSync.fetchRemote(id));
+}
+
+function uniqueAttachments() {
+  const byId = new Map();
+  for (const entry of entries) for (const a of entry.attachments || []) if (a && a.id && !byId.has(a.id)) byId.set(a.id, a);
+  return Array.from(byId.values());
+}
+
+// Right after saving an entry with new files: copy just those up, quietly.
+// A problem here never blocks saving; the one-time button finishes the rest.
+function backupInBackground(attachments) {
+  if (!mediaSync || !attachments.length || mediaUploadRunning) return;
+  mediaSync
+    .uploadPending(attachments)
+    .then((s) => {
+      if (mediaUploadRunning || !s.ok) return;
+      if (s.stoppedReason === "quota") mediaUploadStatusEl.textContent = "Cloud storage is full (free plan: 1 GB), so new photos and videos are only on this device. Free up space or upgrade, then tap “Upload photos & videos from this device”.";
+      else if (s.failed || s.stoppedReason) mediaUploadStatusEl.textContent = "Some new photos or videos haven't been backed up yet. Tap “Upload photos & videos from this device” to finish.";
+    })
+    .catch(() => {});
+}
+
+function setMediaUploading(on) {
+  mediaUploadRunning = on;
+  mediaUploadBtn.disabled = on;
+  mediaUploadStopBtn.classList.toggle("hidden", !on);
+  if (!on) mediaUploadProgressEl.classList.add("hidden");
+}
+
+mediaUploadStopBtn.addEventListener("click", () => {
+  mediaUploadStopRequested = true;
+  mediaUploadStopBtn.disabled = true;
+  mediaUploadStatusEl.textContent = "Stopping after the current file…";
+});
+
+mediaUploadBtn.addEventListener("click", async () => {
+  if (mediaUploadRunning) return;
+  if (!mediaSync) {
+    mediaUploadStatusEl.textContent = typeof SupaSync.getClient === "function"
+      ? "Sign in first. Uploading needs your synced account."
+      : "This page is out of date. Reload it, then try again.";
+    return;
+  }
+
+  setMediaUploading(true);
+  mediaUploadStopRequested = false;
+  mediaUploadStopBtn.disabled = false;
+  mediaUploadStatusEl.textContent = "Checking what is on this device and what is already uploaded…";
+  let wakeLock = null;
+  try {
+    if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen").catch(() => null);
+
+    const plan = await mediaSync.plan(uniqueAttachments());
+    if (!plan.ok) {
+      mediaUploadStatusEl.textContent = "Sign in first. Uploading needs your synced account.";
+      return;
+    }
+
+    const found = [`${plan.pending.length} to upload (${MediaSync.formatBytes(plan.pendingBytes)})`];
+    if (plan.alreadyRemote) found.push(`${plan.alreadyRemote} already uploaded`);
+    if (plan.notLocal) found.push(`${plan.notLocal} not on this device`);
+    if (!plan.pending.length) {
+      mediaUploadStatusEl.textContent = plan.notLocal && !plan.alreadyRemote
+        ? `Nothing to upload from this device: ${plan.notLocal} photos/videos aren't here. Open the diary on the device and browser where they show up, then tap again.`
+        : `Nothing left to upload. ${found.join(", ")}.`;
+      return;
+    }
+
+    let question = `Upload ${plan.pending.length} photos/videos (${MediaSync.formatBytes(plan.pendingBytes)}) to your private cloud storage?\n\nKeep this screen open until it finishes. Nothing on this device is deleted.`;
+    if (plan.overFreeTier) {
+      question += `\n\nHeads up: with what is already uploaded that comes to ${MediaSync.formatBytes(plan.projectedBytes)}, over the 1 GB free plan. Photos go first, then videos. If the limit is hit, uploading stops and everything uploaded so far is kept.`;
+    }
+    if (!plan.remoteKnown) question += "\n\nCouldn't check what is already uploaded; duplicates are skipped safely.";
+    if (!confirm(question)) {
+      mediaUploadStatusEl.textContent = `Not started. ${found.join(", ")}.`;
+      return;
+    }
+
+    mediaUploadProgressEl.classList.remove("hidden");
+    mediaUploadProgressEl.value = 0;
+    const summary = await mediaSync.run(plan, {
+      shouldStop: () => mediaUploadStopRequested,
+      onProgress: ({ done, total, bytesDone, bytesTotal }) => {
+        mediaUploadProgressEl.value = bytesTotal ? bytesDone / bytesTotal : done / total;
+        mediaUploadStatusEl.textContent = `Uploading ${done} of ${total} · ${MediaSync.formatBytes(bytesDone)} of ${MediaSync.formatBytes(bytesTotal)}`;
+      },
+    });
+    mediaUploadStatusEl.textContent = MediaSync.describeSummary(summary, plan);
+  } catch (err) {
+    mediaUploadStatusEl.textContent = `Upload stopped: ${err.message}. Nothing on this device was changed. Tap again to resume.`;
+  } finally {
+    if (wakeLock && wakeLock.release) wakeLock.release().catch(() => {});
+    setMediaUploading(false);
   }
 });
 
@@ -741,9 +861,10 @@ function mergeEntries(remoteEntries, localEntries) {
 
 // Pulls this user's cloud entries (if signed in) before the first render
 // and merges them with whatever's already on this device (see
-// mergeEntries above). Attachment blobs never leave this device's
-// IndexedDB, so a returning device gets entry text/metadata but shows
-// "not on this device" for any attachment made elsewhere.
+// mergeEntries above). Attachment blobs live in this device's IndexedDB;
+// a different device shows "not on this device" unless the files were
+// backed up to the private bucket (media-sync.js), in which case
+// MediaStore.getBlob fetches and caches them on first view.
 async function bootDiaryApp() {
   const localEntriesAtBoot = entries;
   const remote = await SupaSync.pullState("diary");
@@ -769,5 +890,6 @@ async function bootDiaryApp() {
 
 SupaSync.mountAuthGate(document.getElementById("authGate"), () => {
   document.getElementById("app-content").style.display = "";
+  setupMediaSync();
   bootDiaryApp();
 });
