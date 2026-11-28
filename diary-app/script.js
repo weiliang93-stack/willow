@@ -730,7 +730,7 @@ let mediaUploadStopRequested = false;
 function setupMediaSync() {
   const client = typeof SupaSync.getClient === "function" ? SupaSync.getClient() : null;
   if (!client || typeof MediaSync === "undefined") return;
-  mediaSync = MediaSync.create({ client, store: MediaStore });
+  mediaSync = MediaSync.create({ client, store: MediaStore, mimeFor: (id) => (uniqueAttachments().find((a) => a.id === id) || {}).mimeType || "" });
   // On a local miss MediaStore.getBlob asks the private bucket and caches a hit.
   MediaStore.setRemoteFallback((id) => mediaSync.fetchRemote(id));
 }

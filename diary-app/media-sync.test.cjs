@@ -112,11 +112,13 @@ function fakeClient({ uid = "user-1", remote = new Map(), hooks = {} } = {}) {
         assert.equal(bucket, "diary-media");
         return {
           async upload(p, blob, opts) {
-            calls.upload.push({ path: p, opts, size: blob.size });
+            // supabase-js sends a Blob as multipart (type ignored) but an ArrayBuffer as a raw body with Content-Type.
+            const raw = blob instanceof ArrayBuffer;
+            calls.upload.push({ path: p, opts, size: raw ? blob.byteLength : blob.size, raw });
             const err = hooks.upload && hooks.upload(p, calls.upload.length);
             if (err) return { error: err };
             if (remote.has(p)) return { error: { status: 409, message: "The resource already exists" } };
-            remote.set(p, blob);
+            remote.set(p, raw ? new Blob([blob], { type: opts.contentType }) : blob);
             return { data: { path: p } };
           },
           async download(p) {
@@ -215,6 +217,70 @@ test("run uploads to <user>/<id> with upsert off, never touching local data", as
   assert.deepEqual(store.log, { put: 0, add: 0, del: 0 });
   assert.equal(store.data.size, 2);
   assert.match(MediaSync.describeSummary(summary, plan), /^Done\. 2 uploaded/);
+});
+
+test("uploads send raw bytes with an explicit Content-Type, never a Blob (iOS Safari sent an empty multipart body for IndexedDB blobs)", async () => {
+  const store = spyStore({ pic001: blobOf(MB), vid001: blobOf(2 * MB, "video/quicktime") });
+  const client = fakeClient();
+  const sync = MediaSync.create({ client, store, sleep: noSleep });
+  const plan = await sync.plan([att("pic001"), att("vid001", "video", "video/quicktime")]);
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 2);
+  assert.ok(client.calls.upload.every((c) => c.raw === true), "body is an ArrayBuffer");
+  assert.deepEqual(client.calls.upload.map((c) => c.size), [MB, 2 * MB]);
+  assert.deepEqual(client.calls.upload.map((c) => c.opts.contentType), ["image/jpeg", "video/quicktime"]);
+  assert.equal(client.remote.get("user-1/pic001").type, "image/jpeg");
+});
+
+test("a file this device cannot read is reported with the reason and skipped; the run carries on and local data is untouched", async () => {
+  const unreadable = blobOf(MB);
+  unreadable.arrayBuffer = async () => { throw Object.assign(new Error("The object can not be found here."), { name: "NotFoundError" }); };
+  const emptyRead = blobOf(MB);
+  emptyRead.arrayBuffer = async () => new ArrayBuffer(0);
+  const store = spyStore({ bad001: unreadable, bad002: emptyRead, bad003: unreadable, bad004: unreadable, good01: blobOf(2 * MB) });
+  const client = fakeClient();
+  const sync = MediaSync.create({ client, store, sleep: noSleep });
+  const plan = await sync.plan(["bad001", "bad002", "bad003", "bad004", "good01"].map((id) => att(id)));
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 1, "more than 3 unreadable files in a row do not stop the run");
+  assert.equal(summary.failed, 4);
+  assert.equal(summary.stoppedReason, null);
+  assert.match(summary.lastError.message, /Could not read this file on the device/);
+  const text = MediaSync.describeSummary(summary, plan);
+  assert.match(text, /Last error: .*Could not read this file on the device \((NotFoundError|0 bytes)/);
+  assert.deepEqual(store.log, { put: 0, add: 0, del: 0 });
+  assert.equal(store.data.size, 5);
+});
+
+test("the real HTTP status and message from the server are shown when uploads keep failing", async () => {
+  const ids = ["pic001", "pic002", "pic003", "pic004"];
+  const store = spyStore(Object.fromEntries(ids.map((id) => [id, blobOf(MB)])));
+  const client = fakeClient({ hooks: { upload: () => ({ status: 400, message: "Invalid multipart body" }) } });
+  const sync = MediaSync.create({ client, store, sleep: noSleep });
+  const plan = await sync.plan(ids.map((id) => att(id)));
+  const summary = await sync.run(plan);
+  assert.equal(summary.stoppedReason, "errors");
+  assert.equal(summary.failed, 3);
+  assert.deepEqual({ status: summary.lastError.status, message: summary.lastError.message }, { status: 400, message: "Invalid multipart body" });
+  const text = MediaSync.describeSummary(summary, plan);
+  assert.match(text, /Last error: HTTP 400 Invalid multipart body \(file pic00/);
+  assert.match(text, /^0 of 4 uploaded this run \(0 KB\)/);
+  assert.doesNotMatch(text, /check the connection/);
+  assert.equal(store.data.size, 4);
+});
+
+test("files over the 50 MB free-plan limit are skipped before they are read into memory", async () => {
+  const huge = blobOf(MB);
+  Object.defineProperty(huge, "size", { value: 60 * MB });
+  huge.arrayBuffer = async () => { throw new Error("must not be read"); };
+  const store = spyStore({ big001: huge, pic001: blobOf(MB) });
+  const client = fakeClient();
+  const sync = MediaSync.create({ client, store, sleep: noSleep });
+  const plan = await sync.plan([att("big001", "video", "video/quicktime"), att("pic001")]);
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 1);
+  assert.deepEqual(summary.tooLarge, ["big001"]);
+  assert.equal(client.calls.upload.length, 1);
 });
 
 test("a repeat run skips files that are already uploaded (409 counts as done, not failure)", async () => {
@@ -384,6 +450,16 @@ test("remote trouble never breaks local viewing: offline gives null, backs off, 
   MediaStore.setRemoteFallback(null);
 });
 
+test("a downloaded file with no type (first-release uploads) gets its real type back for display", async () => {
+  const remote = new Map([["user-1/old0001", new Blob([new Uint8Array(10)], { type: "application/octet-stream" })]]);
+  const client = fakeClient({ remote });
+  const sync = MediaSync.create({ client, store: MediaStore, sleep: noSleep, mimeFor: (id) => (id === "old0001" ? "video/quicktime" : "") });
+  MediaStore.setRemoteFallback((id) => sync.fetchRemote(id));
+  const got = await MediaStore.getBlob("old0001");
+  assert.equal(got.type, "video/quicktime");
+  assert.equal((await MediaStore.getLocalBlob("old0001")).type, "video/quicktime");
+});
+
 test("signed-out or unconfigured: fetchRemote is a quiet no-op", async () => {
   const none = MediaSync.create({ client: null, store: spyStore() });
   assert.equal(await none.fetchRemote("abcd1234"), null);
@@ -414,7 +490,7 @@ test("page wiring: the button, script order, and cache-busting", () => {
   const order = ["media-store.js", "media-sync.js", "thumbnail.js", "dayone-import.js", "script.js"].map((f) => html.indexOf(`src="${f}?v=`));
   assert.ok(order.every((i) => i > 0));
   assert.deepEqual([...order].sort((a, b) => a - b), order, "scripts load in dependency order");
-  assert.match(html, /shared\/supabase-sync\.js\?v=20261129e/);
+  assert.match(html, /shared\/supabase-sync\.js\?v=20261129f/);
   const sync = fs.readFileSync(path.join(__dirname, "..", "shared", "supabase-sync.js"), "utf8");
   assert.match(sync, /getClient/);
 });

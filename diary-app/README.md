@@ -40,6 +40,18 @@ panel), `shared/diary-media-storage.sql` (bucket and policies).
   and a quota error stops the run with a clear message. Local data is
   untouched either way.
 
+### iOS Safari and how uploads are sent
+
+supabase-js wraps a `Blob` in multipart form data and ignores the `contentType`
+option. On iOS Safari a Blob read back from IndexedDB can display fine yet go out
+as an **empty** body (the server logged `content-length: 0` and answered
+HTTP 400). So `media-sync.js` reads each file into an `ArrayBuffer` first and
+uploads that as a raw body with an explicit `Content-Type`. If the device cannot
+read a file, the status line says so ("Could not read this file on the device
+(...)") and the run carries on with the next one. Failures show the real
+`HTTP <status> <message>` of the last error. Files uploaded by the first release
+have no stored type; they are given their type again when downloaded.
+
 ### Safety rules (kept by tests)
 
 - No deletes anywhere: no `.remove(`, no `deleteBlob` or `putBlob` in

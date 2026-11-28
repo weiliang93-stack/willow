@@ -123,7 +123,7 @@ const STUB = `<script>
   const client = {
     auth: { getSession: async () => ({ data: { session: { user: { id: "user-1" } } } }) },
     storage: { from: () => ({
-      upload: async (p, blob, opts) => { window.__uploads.push({ p, upsert: opts.upsert, type: opts.contentType }); if (window.__bucket.has(p)) return { error: { status: 409, message: "The resource already exists" } }; window.__bucket.set(p, blob); return { data: { path: p } }; },
+      upload: async (p, blob, opts) => { window.__uploads.push({ p, upsert: opts.upsert, type: opts.contentType, raw: blob instanceof ArrayBuffer }); if (window.__bucket.has(p)) return { error: { status: 409, message: "The resource already exists" } }; window.__bucket.set(p, blob instanceof Blob ? blob : new Blob([blob], { type: opts.contentType })); return { data: { path: p } }; },
       download: async (p) => { window.__downloads.push(p); const b = window.__bucket.get(p); return b ? { data: b } : { error: { status: 404, message: "Object not found" } }; },
       list: async (prefix) => ({ data: [...window.__bucket.entries()].filter(([p]) => p.startsWith(prefix + "/")).map(([p, b]) => ({ name: p.slice(prefix.length + 1), metadata: { size: b.size } })) }),
     }) },
@@ -197,7 +197,7 @@ test("diary media backup in a real browser: upload, restore on a device without 
     await waitFor(s, `/^Done\\./.test(document.getElementById("media-upload-status").textContent)`, "the upload to finish");
     const afterUpload = JSON.parse(await evalIn(s, `JSON.stringify({ bucket: [...window.__bucket.keys()].sort(), uploads: window.__uploads, asked: window.__asked, status: document.getElementById("media-upload-status").textContent })`));
     assert.deepEqual(afterUpload.bucket, ["user-1/photoaaa01", "user-1/photobbb02", "user-1/photoccc03"]);
-    assert.ok(afterUpload.uploads.every((u) => u.upsert === false && u.type === "image/jpeg"));
+    assert.ok(afterUpload.uploads.every((u) => u.upsert === false && u.type === "image/jpeg" && u.raw === true), "raw bytes with a Content-Type, not a Blob");
     assert.match(afterUpload.asked, /Upload 3 photos\/videos/);
     assert.match(afterUpload.status, /^Done\. 3 uploaded/);
 
