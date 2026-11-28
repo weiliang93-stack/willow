@@ -106,7 +106,13 @@ While `bornDate` is null she shows a due-date countdown, antenatal
 appointments, and that prep checklist (add, tick, edit, delete). An
 appointment is hers when a key date has `child` or `person` set to
 `yuna` or `Yuna`, or when a Family calendar event title contains her
-name. Untagged dates stay where they are. Set a birth date and she gets
+name. Family calendar events with antenatal words in the title (antenatal,
+O&G, gynae, obstetric, anomaly scan, OGTT) also count while she is unborn.
+Her page also shows the week, trimester and a list of typical Singapore
+checkpoints (`ANTENATAL_CHECKPOINTS` in `logic.js`, computed from the due
+date; generic windows, not medical advice). Real appointment dates are
+key dates tagged `child: "yuna"` in the state row. Untagged dates stay
+where they are. Set a birth date and she gets
 the same cards as Anya: age, birthday, childcare, milestones, vaccines,
 sleep, and notes. Childcare still reads `state.childcare` for Anya.
 Another child uses `kid.childcare` only, so Yuna does not inherit
