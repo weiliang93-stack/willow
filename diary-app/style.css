@@ -402,6 +402,30 @@ button.secondary:hover {
   margin: 0 0 10px;
 }
 
+/* Photos & videos backup */
+.media-panel .hint {
+  margin: 0 0 10px;
+}
+
+.media-panel button + button {
+  margin-left: 8px;
+}
+
+#media-upload-progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 10px 0 0;
+}
+
+#media-upload-progress.hidden {
+  display: none;
+}
+
+#media-upload-status {
+  margin: 8px 0 0;
+}
+
 #export-downloads {
   display: flex;
   flex-direction: column;
