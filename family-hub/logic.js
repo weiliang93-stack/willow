@@ -183,6 +183,153 @@
     };
   }
 
+  // Trip card: stays, flights and cars stored on a trip. Every field is
+  // optional and blank fields are simply not shown. Nothing is guessed.
+  const TRIP_CARD_LEAD_DAYS = 7;
+
+  function plainText(value) {
+    return value == null ? "" : String(value).trim();
+  }
+
+  function clockText(value) {
+    const text = plainText(value);
+    return /^\d{1}:\d{2}$/.test(text) ? `0${text}` : text;
+  }
+
+  function isoOrEmpty(value) {
+    const text = plainText(value);
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+  }
+
+  function telHref(value) {
+    const text = plainText(value);
+    return /^\+?[\d\s()-]{6,}$/.test(text) ? `tel:${text.replace(/[^\d+]/g, "")}` : "";
+  }
+
+  function mapsLink(stay) {
+    const direct = safeUrl(stay.mapsUrl);
+    if (direct) return direct;
+    const query = [plainText(stay.name), plainText(stay.address)].filter(Boolean).join(", ");
+    return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : "";
+  }
+
+  function relativeDay(today, iso) {
+    const days = diffDays(today, iso);
+    if (days === 0) return "today";
+    if (days === 1) return "tomorrow";
+    if (days > 1) return `in ${days} days`;
+    return "";
+  }
+
+  function tripStays(trip, today) {
+    const stays = (Array.isArray(trip.stays) ? trip.stays : [])
+      .filter((raw) => raw && typeof raw === "object" && plainText(raw.name) && isoOrEmpty(raw.checkIn) && isoOrEmpty(raw.checkOut))
+      .map((raw, index) => ({
+        id: plainText(raw.id) || `stay-${index}`,
+        name: plainText(raw.name),
+        address: plainText(raw.address),
+        mapsUrl: mapsLink(raw),
+        phone: plainText(raw.phone),
+        telHref: telHref(raw.phone),
+        checkIn: raw.checkIn,
+        checkInTime: clockText(raw.checkInTime),
+        checkOut: raw.checkOut,
+        checkOutTime: clockText(raw.checkOutTime),
+        bookingRef: plainText(raw.bookingRef),
+        notes: plainText(raw.notes),
+        nights: Math.max(diffDays(raw.checkIn, raw.checkOut), 0),
+      }))
+      .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.checkOut.localeCompare(b.checkOut));
+    const tonight = stays.find((stay) => stay.checkIn <= today && today < stay.checkOut) || null;
+    const leaving = stays.find((stay) => stay.checkOut === today && stay !== tonight) || null;
+    const next = stays.find((stay) => stay.checkIn > today) || null;
+    const out = [];
+    if (leaving) out.push({ ...leaving, role: "checkout", label: "Check out today" });
+    if (tonight) {
+      const night = diffDays(tonight.checkIn, today) + 1;
+      out.push({
+        ...tonight,
+        role: "tonight",
+        label: tonight.checkIn === today ? "Checking in today" : "Tonight",
+        nightNote: tonight.nights > 1 ? `Night ${night} of ${tonight.nights}` : "",
+      });
+    }
+    if (next) out.push({ ...next, role: "next", label: "Next stay", when: relativeDay(today, next.checkIn) });
+    return out;
+  }
+
+  function tripFlights(trip, today) {
+    return (Array.isArray(trip.flights) ? trip.flights : [])
+      .filter((raw) => raw && typeof raw === "object" && isoOrEmpty(raw.departDate) && (plainText(raw.label) || plainText(raw.from) || plainText(raw.to)))
+      .map((raw, index) => ({
+        id: plainText(raw.id) || `flight-${index}`,
+        label: plainText(raw.label),
+        from: plainText(raw.from),
+        to: plainText(raw.to),
+        departDate: raw.departDate,
+        departTime: clockText(raw.departTime),
+        departNote: plainText(raw.departNote),
+        arriveDate: isoOrEmpty(raw.arriveDate) || raw.departDate,
+        arriveTime: clockText(raw.arriveTime),
+        arriveNote: plainText(raw.arriveNote),
+        bookingRef: plainText(raw.bookingRef),
+        notes: plainText(raw.notes),
+      }))
+      .filter((flight) => flight.departDate >= today)
+      .sort((a, b) => `${a.departDate} ${a.departTime}`.localeCompare(`${b.departDate} ${b.departTime}`))
+      .slice(0, 3)
+      .map((flight) => ({ ...flight, when: relativeDay(today, flight.departDate) }));
+  }
+
+  function tripCars(trip, today) {
+    return (Array.isArray(trip.cars) ? trip.cars : [])
+      .filter((raw) => raw && typeof raw === "object" && (isoOrEmpty(raw.pickupDate) || isoOrEmpty(raw.returnDate)))
+      .map((raw, index) => ({
+        id: plainText(raw.id) || `car-${index}`,
+        company: plainText(raw.company),
+        label: plainText(raw.label),
+        pickupDate: isoOrEmpty(raw.pickupDate),
+        pickupTime: clockText(raw.pickupTime),
+        pickupPlace: plainText(raw.pickupPlace),
+        pickupPhone: plainText(raw.pickupPhone),
+        pickupTel: telHref(raw.pickupPhone),
+        returnDate: isoOrEmpty(raw.returnDate),
+        returnTime: clockText(raw.returnTime),
+        returnPlace: plainText(raw.returnPlace),
+        bookingRef: plainText(raw.bookingRef),
+        notes: plainText(raw.notes),
+      }))
+      .filter((car) => (car.returnDate || car.pickupDate) >= today)
+      .map((car) => ({
+        ...car,
+        pickupWhen: car.pickupDate && car.pickupDate >= today ? relativeDay(today, car.pickupDate) : "",
+        returnWhen: car.returnDate && car.returnDate >= today ? relativeDay(today, car.returnDate) : "",
+      }));
+  }
+
+  // Shows from TRIP_CARD_LEAD_DAYS before the first day until the last day.
+  function tripCardView(state, today) {
+    const trips = (state.trips || [])
+      .filter((trip) => trip && trip.id && isoOrEmpty(trip.start) && isoOrEmpty(trip.end) && trip.end >= today && diffDays(today, trip.start) <= TRIP_CARD_LEAD_DAYS)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    for (const trip of trips) {
+      const stays = tripStays(trip, today);
+      const flights = tripFlights(trip, today);
+      const cars = tripCars(trip, today);
+      if (!stays.length && !flights.length && !cars.length) continue;
+      return {
+        tripId: trip.id,
+        title: `${tripPlace(trip)} trip`,
+        range: `${formatWeekdayDayMonth(trip.start)} – ${formatWeekdayDayMonth(trip.end)}`,
+        bookingRef: plainText(trip.bookingRef),
+        stays,
+        flights,
+        cars,
+      };
+    }
+    return null;
+  }
+
   function occursOn(item, iso) {
     if (!item) return false;
     if (Array.isArray(item.skipDates) && item.skipDates.includes(iso)) return false;
@@ -958,6 +1105,8 @@
     tripPlace,
     featuredTrip,
     tripHero,
+    tripCardView,
+    mapsLink,
     occursOn,
     eventsOn,
     homeAgenda,

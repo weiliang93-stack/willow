@@ -630,3 +630,13 @@ main {
   body { background: var(--linen); }
   .stage { width: 100%; }
 }
+
+/* Trip card */
+.trip-card .section-head { margin-bottom: 4px; }
+.trip-item { padding: 10px 0; border-top: 1px solid rgba(60, 48, 34, 0.1); }
+.subhead + .trip-item { border-top: 0; }
+.trip-item h3 { margin: 2px 0 2px; font-size: 16px; }
+.trip-role { margin: 0; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.trip-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.trip-actions a.text-btn { text-decoration: none; }
+.ref-btn b { font-weight: 600; }

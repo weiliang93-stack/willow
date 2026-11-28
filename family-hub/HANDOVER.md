@@ -79,7 +79,9 @@ Dates are `YYYY-MM-DD`. "Today" is always the Asia/Singapore calendar
 day, including near midnight. Do not use UTC or the phone's zone.
 
 Do not store policy numbers, account numbers, NRICs, card numbers,
-booking codes, or unit addresses in this document. The Car, Insurance,
+booking codes, or unit addresses in this document. The one exception is
+the trip card's optional `bookingRef` fields, which Wei Liang may keep in the
+live `familyhub` row only. Never commit one to this repo, the seed, or a test. The Car, Insurance,
 and Home links start blank so Wei Liang can paste a Drive folder URL
 in the app. Life Archive already has its folder and index-sheet URLs.
 
@@ -117,6 +119,48 @@ repo does not gain a second copy of her lists.
 The Sunday clinic item has `skipDates: ["2026-11-29"]` because that
 Sunday is the Japan departure. The words in `notes` say the same thing.
 Add another date to `skipDates` if a later Sunday should be skipped too.
+
+### Trip card
+
+A trip in `state.trips` can carry `stays`, `flights` and `cars`. The Home
+tab then shows a "<Place> trip" card from 7 days before the first day to
+the last day. Every field is optional and a blank field is not shown.
+Nothing is guessed. The seed has none of these arrays, and so must the repo:
+real hotels, flights and booking refs go into the live row only, with
+`jsonb_set` on `{trips}` (re-read the row first, change only that key, bump
+`updated_at`).
+
+```json
+{
+  "id": "japan-2026", "title": "Japan trip", "start": "2026-11-29", "end": "2026-12-11",
+  "bookingRef": "",
+  "stays": [{ "id": "s1", "name": "Hotel name", "address": "Street, city", "mapsUrl": "",
+    "phone": "+81 ...", "checkIn": "2026-11-29", "checkInTime": "15:00",
+    "checkOut": "2026-12-01", "checkOutTime": "11:00", "bookingRef": "", "notes": "" }],
+  "flights": [{ "id": "f1", "label": "XX123", "from": "SIN", "to": "KIX",
+    "departDate": "2026-11-29", "departTime": "08:25", "departNote": "Singapore time, T2",
+    "arriveDate": "2026-11-29", "arriveTime": "15:30", "arriveNote": "Osaka time, T1",
+    "bookingRef": "", "notes": "" }],
+  "cars": [{ "id": "c1", "company": "Rental firm", "label": "Car class",
+    "pickupDate": "2026-12-01", "pickupTime": "10:00", "pickupPlace": "Office",
+    "pickupPhone": "", "returnDate": "2026-12-09", "returnTime": "16:00",
+    "returnPlace": "Office", "bookingRef": "", "notes": "" }]
+}
+```
+
+- Dates are `YYYY-MM-DD` and times are local `HH:MM` at the place named. The
+  `*Note` fields say which clock a time is on.
+- Stays: the card shows who is leaving today (check-out time), tonight's
+  stay (check-in or "Night n of m"), and the next stay. The Google Maps link
+  is built from `name` and `address` unless `mapsUrl` is set (http or https
+  only). `phone` becomes a call link when it looks like a number.
+- Flights: the next three that have not departed yet. Cars: any rental whose
+  return date has not passed.
+- Booking refs are tap-to-edit on the card (`data-edit="tripref"`, id
+  `tripId|stay|stayId`). They save into the same trip object.
+- The Korea trip (26 Feb to 4 Mar 2027) reuses this shape. Nothing in the
+  code is Japan-specific.
+
 
 ### First save
 
