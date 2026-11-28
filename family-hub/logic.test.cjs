@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261130/);
+  assert.match(html, /script\.js\?v=20261201/);
 });
 
 test("hub copy does not name Penny", () => {
