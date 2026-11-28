@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261125b/);
+  assert.match(html, /script\.js\?v=20261129/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -404,4 +404,88 @@ test("hub copy does not name Penny", () => {
   const section = claude.slice(claude.indexOf("**family-hub/**"), claude.indexOf("## Sync architecture"));
   files.push(section);
   for (const text of files) assert.equal(/penny/i.test(text), false, text.slice(0, 80));
+});
+
+
+// Trip card. Fictional hotels and numbers only: the real stays live in the
+// familyhub row, never in this repo.
+const TRIP_STATE = {
+  trips: [
+    {
+      id: "demo-trip",
+      title: "Demo trip",
+      start: "2027-01-10",
+      end: "2027-01-16",
+      stays: [
+        { id: "s2", name: "Hotel Beta", address: "2 Beta Road, Beta City", checkIn: "2027-01-12", checkInTime: "14:00", checkOut: "2027-01-14", checkOutTime: "12:00", bookingRef: "B-2" },
+        { id: "s1", name: "Hotel Alpha", address: "1 Alpha Road, Alpha City", mapsUrl: "https://maps.example.com/alpha", phone: "+81 6 0000 0000", checkIn: "2027-01-10", checkInTime: "15:00", checkOut: "2027-01-12", checkOutTime: "11:00", bookingRef: "A-1" },
+        { id: "s3", name: "Hotel Gamma", checkIn: "2027-01-14", checkOut: "2027-01-16" },
+      ],
+      flights: [
+        { id: "f2", label: "XX2", from: "BBB", to: "AAA", departDate: "2027-01-16", departTime: "10:05", arriveTime: "16:00" },
+        { id: "f1", label: "XX1", from: "AAA", to: "BBB", departDate: "2027-01-10", departTime: "8:25", departNote: "local", arriveTime: "15:30", bookingRef: "F-1" },
+      ],
+      cars: [{ id: "c1", company: "Demo Rentals", label: "Compact", pickupDate: "2027-01-12", pickupTime: "10:00", pickupPlace: "Station", returnDate: "2027-01-14", returnTime: "16:00", notes: "Charged on pick-up day" }],
+    },
+  ],
+};
+
+test("trip card shows from 7 days before to the last day, not earlier", () => {
+  assert.equal(logic.tripCardView(TRIP_STATE, "2027-01-02"), null);
+  assert.ok(logic.tripCardView(TRIP_STATE, "2027-01-03"));
+  assert.ok(logic.tripCardView(TRIP_STATE, "2027-01-16"));
+  assert.equal(logic.tripCardView(TRIP_STATE, "2027-01-17"), null);
+  assert.equal(logic.tripCardView({ trips: [{ id: "bare", title: "Bare trip", start: "2027-01-10", end: "2027-01-16" }] }, "2027-01-10"), null);
+});
+
+test("trip card before the trip leads with the first stay and the upcoming flight", () => {
+  const view = logic.tripCardView(TRIP_STATE, "2027-01-08");
+  assert.equal(view.title, "Demo trip");
+  assert.deepEqual(view.stays.map((s) => [s.role, s.name, s.when]), [["next", "Hotel Alpha", "in 2 days"]]);
+  assert.deepEqual(view.flights.map((f) => [f.label, f.when, f.departTime]), [["XX1", "in 2 days", "08:25"], ["XX2", "in 8 days", "10:05"]]);
+  assert.equal(view.stays[0].checkInTime, "15:00");
+  assert.equal(view.stays[0].mapsUrl, "https://maps.example.com/alpha");
+  assert.equal(view.stays[0].telHref, "tel:+81600000000");
+  assert.equal(view.stays[0].bookingRef, "A-1");
+});
+
+test("trip card on a change-over day shows check-out, tonight and the next stay", () => {
+  const view = logic.tripCardView(TRIP_STATE, "2027-01-12");
+  assert.deepEqual(view.stays.map((s) => [s.role, s.name, s.label]), [
+    ["checkout", "Hotel Alpha", "Check out today"],
+    ["tonight", "Hotel Beta", "Checking in today"],
+    ["next", "Hotel Gamma", "Next stay"],
+  ]);
+  assert.equal(view.stays[0].checkOutTime, "11:00");
+  assert.equal(view.cars[0].pickupWhen, "today");
+  assert.equal(view.cars[0].returnWhen, "in 2 days");
+});
+
+test("trip card mid-stay, generated maps link, blank fields stay blank, past flights drop", () => {
+  const view = logic.tripCardView(TRIP_STATE, "2027-01-13");
+  assert.deepEqual(view.stays.map((s) => [s.role, s.name, s.nightNote || ""]), [["tonight", "Hotel Beta", "Night 2 of 2"], ["next", "Hotel Gamma", ""]]);
+  assert.equal(view.stays[0].mapsUrl, "https://www.google.com/maps/search/?api=1&query=Hotel%20Beta%2C%202%20Beta%20Road%2C%20Beta%20City");
+  assert.equal(view.stays[1].address, "");
+  assert.equal(view.stays[1].bookingRef, "");
+  assert.equal(view.stays[1].mapsUrl, "https://www.google.com/maps/search/?api=1&query=Hotel%20Gamma");
+  assert.deepEqual(view.flights.map((f) => f.label), ["XX2"]);
+});
+
+test("trip card last day shows check-out and the flight home, with no next stay", () => {
+  const view = logic.tripCardView(TRIP_STATE, "2027-01-16");
+  assert.deepEqual(view.stays.map((s) => [s.role, s.name]), [["checkout", "Hotel Gamma"]]);
+  assert.deepEqual(view.flights.map((f) => [f.label, f.when]), [["XX2", "today"]]);
+  assert.deepEqual(view.cars, []);
+});
+
+test("trip card ignores unsafe map links and bad phone text", () => {
+  const state = { trips: [{ id: "t", title: "T trip", start: "2027-01-10", end: "2027-01-12", stays: [{ id: "x", name: "H", mapsUrl: "javascript:alert(1)", phone: "call me", checkIn: "2027-01-10", checkOut: "2027-01-12" }] }] };
+  const stay = logic.tripCardView(state, "2027-01-10").stays[0];
+  assert.match(stay.mapsUrl, /^https:\/\/www\.google\.com\/maps\/search\//);
+  assert.equal(stay.telHref, "");
+});
+
+test("seed carries no trip bookings", () => {
+  const text = JSON.stringify(seed);
+  assert.equal(/"stays"|"flights"|"cars"|bookingRef/.test(text), false);
 });
