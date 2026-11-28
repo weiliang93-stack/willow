@@ -1,15 +1,17 @@
 // Wei Liang's Personal Hub. Same sign-in, sync and save rules as the
 // family hub: read fresh before every write, write only "personalhub",
-// pause edits if the row could not be read. The family hub, training and
-// calendar data are read-only here. Diary, Workout and Budget tabs iframe
-// the existing apps; this file never reads or writes their app_state rows
-// (Health still reads "training" only).
+// pause edits if the row could not be read. The family hub (insurance
+// dates only — not the car), training and calendar data are read-only
+// here. Diary, Workout and Budget tabs iframe the existing apps; this
+// file never reads or writes their app_state rows (Health still reads
+// "training" only). invokeFunction returns { ok, data }; unwrap data
+// the same way the family hub does.
 const L = window.PersonalHubLogic;
 const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "renewals", "habits", "diary", "workout", "budget"];
+const TABS = ["week", "health", "renewals", "diary", "workout", "budget"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
@@ -18,7 +20,6 @@ const EMBED_TABS = {
 const FAMILY_HUB_URL = "../family-hub/";
 const TRAINING_URL = "../training-app/";
 const CALENDAR_URL = "https://calendar.google.com";
-const TASKS_URL = "https://tasks.google.com";
 
 const ui = { tab: "week" };
 let state = null;
@@ -85,13 +86,13 @@ function normalize(raw) {
   if (!Array.isArray(s.workSnapshot.events)) s.workSnapshot.events = [];
   if (!s.health || typeof s.health !== "object") s.health = clone(SEED.health);
   if (!Array.isArray(s.health.scans)) s.health.scans = [];
-  if (!s.tasks || typeof s.tasks !== "object") s.tasks = clone(SEED.tasks);
-  if (!Array.isArray(s.tasks.items)) s.tasks.items = [];
-  if (!Array.isArray(s.tasks.habitTitles)) s.tasks.habitTitles = [];
   if (!Array.isArray(s.renewals)) s.renewals = clone(SEED.renewals);
   if (!Array.isArray(s.docs)) s.docs = [];
-  if (!s.badminton || typeof s.badminton !== "object") s.badminton = clone(SEED.badminton);
-  for (const key of ["confirmed", "pending"]) if (!Array.isArray(s.badminton[key])) s.badminton[key] = [];
+  s.docs = s.docs.filter((d) => d && d.id !== "d-car" && !/\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
+  // Habits and the badminton lineup were removed; drop leftover keys so a
+  // later save does not write them back.
+  delete s.tasks;
+  delete s.badminton;
   return s;
 }
 
@@ -187,12 +188,14 @@ async function loadCalendar() {
   calStatus = "loading";
   const from = L.weekStart(today());
   const result = await SupaSync.invokeFunction("personal-calendar", { from });
-  if (result && result.connected && Array.isArray(result.events)) {
-    calEvents = result.events;
+  // invokeFunction returns { ok, data }, matching family-hub/script.js.
+  const data = result && result.ok ? result.data : null;
+  if (data && data.connected && Array.isArray(data.events)) {
+    calEvents = data.events;
     calStatus = "live";
   } else {
     calEvents = [];
-    calStatus = result && result.connected === false && result.reason === "not_configured" ? "not-configured" : "unreachable";
+    calStatus = data && data.connected === false && data.reason === "not_configured" ? "not-configured" : "unreachable";
   }
   render();
 }
@@ -298,21 +301,32 @@ function calNote() {
 }
 
 // ---- tabs ----------------------------------------------------------------
+function shiftLine(next) {
+  if (!next) return "No upcoming clinic, locum or TM shift in view.";
+  return `${esc(L.formatWeekday(next.date))} ${esc(L.formatDayMonth(next.date))} · ${esc(timeText(next))}`;
+}
+
 function renderWeek(day) {
-  const weeks = L.workWeeks(workEvents(), day);
-  const next = L.nextShift(workEvents(), day);
-  const habits = L.habitsView(state.tasks, day);
-  const ren = L.renewalsView(state, familyState, day);
-  const soon = ren.soon[0];
-  const hero = `<section class="hero hero-trip">
+  const events = workEvents();
+  const weeks = L.workWeeks(events, day);
+  const next = L.nextShift(events, day);
+  const away = L.currentAway(events, day);
+  let hero;
+  if (away) {
+    const span = away.start === away.end ? esc(L.formatDayMonth(away.start)) : `${esc(L.formatDayMonth(away.start))} – ${esc(L.formatDayMonth(away.end))}`;
+    const follow = next ? `Next shift ${shiftLine(next)}` : "No upcoming shift in view after this.";
+    hero = `<section class="hero hero-trip">
+      <p class="hero-kicker">Away</p>
+      <h2>${esc(away.label)}</h2>
+      <p>${span}. ${follow}</p>
+    </section>`;
+  } else {
+    hero = `<section class="hero hero-trip">
       <p class="hero-kicker">Next shift</p>
       <h2>${next ? esc(next.label) : "No shifts in view"}</h2>
-      <p>${next ? `${esc(L.formatWeekday(next.date))} ${esc(L.formatDayMonth(next.date))} · ${esc(timeText(next))}` : "Nothing on the calendar for these two weeks."}</p>
+      <p>${next ? shiftLine(next) : "Nothing on the calendar for these two weeks."}</p>
     </section>`;
-  const glance = `<div class="glance">
-      <button type="button" data-tab-jump="habits"><b>${habits.length}</b><span>habit tasks</span></button>
-      <button type="button" data-tab-jump="renewals"><b>${soon ? esc(L.formatDayMonth(soon.date)) : "—"}</b><span>${soon ? esc(soon.title) : "no renewal in 60 days"}</span></button>
-    </div>`;
+  }
   const weekHtml = weeks
     .map((w) => {
       const rows = w.days
@@ -334,7 +348,7 @@ function renderWeek(day) {
       return `${sectionHead(w.label, aside)}${rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No work on the calendar.</div>'}`;
     })
     .join("");
-  return `${header("Work week")}${hero}${glance}${calNote()}${weekHtml}
+  return `${header("Work week")}${hero}${calNote()}${weekHtml}
     <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash.</p>`;
 }
 
@@ -398,11 +412,6 @@ function renderHealth(day) {
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
 }
 
-function snapNote(snap, what) {
-  const when = snap && snap.syncedAt ? `${what} as of ${L.formatDayMonth(String(snap.syncedAt).slice(0, 10))}.` : `${what} not loaded yet.`;
-  return `<p class="family-note">${esc(when)} Read-only. ${link(TASKS_URL, "Open Google Tasks")}</p>`;
-}
-
 function renewalRow(item) {
   const editable = item.source === "personal";
   const when = item.date ? `<b>${esc(L.formatDayMonthYear(item.date))}</b><small>${esc(L.relativeDays(item.days))}</small>` : "<small>Add date</small>";
@@ -416,12 +425,16 @@ function renderRenewals(day) {
   const famNote =
     readStatus.family === "ready"
       ? ""
-      : `<p class="family-note">${{ loading: "Loading car and insurance dates…", "signed-out": "Sign in to see car and insurance dates." }[readStatus.family] || "Couldn't read car and insurance dates from the Family Hub."}</p>`;
+      : `<p class="family-note">${{ loading: "Loading insurance dates…", "signed-out": "Sign in to see insurance dates." }[readStatus.family] || "Couldn't read insurance dates from the Family Hub."}</p>`;
   const block = (title, list, aside) => (list.length ? `${sectionHead(title, aside ? `<span class="aside">${esc(aside)}</span>` : "")}<div class="card list-card">${list.map(renewalRow).join("")}</div>` : "");
   const undated = v.undated.map((r) => renewalRow({ ...r, sub: r.source === "insurance" ? "No renewal date in the sheet" : r.notes || "", days: null })).join("");
-  const docs = (state.docs || []).slice();
+  const isCarDoc = (d) => d && (d.id === "d-car" || /\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
+  const docs = (state.docs || []).filter((d) => !isCarDoc(d));
   if (familyState && Array.isArray(familyState.docs)) {
-    for (const d of familyState.docs) if (["d-car", "d-insurance", "d-archive"].includes(d.id) && !docs.some((x) => x.url === d.url)) docs.push({ ...d, readOnly: true });
+    for (const d of familyState.docs) {
+      if (isCarDoc(d) || !["d-insurance", "d-archive"].includes(d.id) || docs.some((x) => x.url === d.url)) continue;
+      docs.push({ ...d, readOnly: true });
+    }
   }
   const docHtml = docs
     .filter((d) => L.safeUrl(d.url))
@@ -436,33 +449,7 @@ function renderRenewals(day) {
     ${sectionHead("Later", "", plusButton("renewal"))}<div class="card list-card">${v.later.map(renewalRow).join("") || '<p class="empty-line">Nothing later.</p>'}</div>
     ${undated ? `${sectionHead("No date yet", "")}<div class="card list-card">${undated}</div>` : ""}
     ${sectionHead("Documents", '<span class="aside">Drive</span>', plusButton("doc"))}<div class="doc-grid">${docHtml || '<p class="empty-line">No links yet.</p>'}</div>
-    <p class="footnote">Dates only. Car and insurance dates come from the Family Hub; edit them there. No document, policy or card numbers are kept here.</p>`;
-}
-
-function renderHabits(day) {
-  const b = L.badmintonView(state, workEvents(), day);
-  let game;
-  if (b.game) {
-    const head = `${L.formatWeekday(b.game.date)} ${L.formatDayMonth(b.game.date)}${b.game.time ? ` · ${b.game.time}` : ""}${b.game.venue ? ` · ${b.game.venue}` : ""}`;
-    game = `<h2>${b.status === "full" ? "Lineup full" : `${b.confirmed.length + 1} of ${b.needed + 1} in`}</h2><p>${esc(head)}</p>`;
-  } else if (b.calendarGame) {
-    game = `<h2>On the calendar</h2><p>${esc(L.formatWeekday(b.calendarGame.date))} ${esc(L.formatDayMonth(b.calendarGame.date))} · ${esc(timeText(b.calendarGame))}</p>`;
-  } else {
-    game = `<h2>No game lined up</h2><p>${b.last ? `Last game ${esc(L.formatDayMonth(b.last.date))}${b.last.venue ? ` at ${esc(b.last.venue)}` : ""}` : "Ask Willow to start a lineup chase."}</p>`;
-  }
-  const people = (label, list) => (list.length ? `<div class="date-row"><span class="date-title">${esc(label)}<small>${esc(list.join(", "))}</small></span></div>` : "");
-  const lineup = people("Confirmed", b.game ? b.confirmed : []) + people("Waiting on", b.game ? b.pending : []) + (b.last && !b.game ? people("Last lineup", b.last.players || []) : "");
-  const habits = L.habitsView(state.tasks, day);
-  const habitHtml = habits.length
-    ? habits.map((h) => `<div class="date-row"><i class="dot habit"></i><span class="date-title">${esc(h.title)}${h.notes ? `<small>${esc(h.notes)}</small>` : ""}</span><span class="date-when"><small>${esc(h.dueToday ? "Today" : h.overdue ? "Missed" : "")}</small></span></div>`).join("")
-    : '<p class="empty-line">No habit tasks loaded.</p>';
-  return `${header("Badminton & habits")}
-    <section class="hero hero-baby"><p class="hero-kicker">Badminton · needs ${b.needed} others</p>${game}</section>
-    ${sectionHead("Lineup", "", `<button type="button" class="text-btn" data-edit="badminton" data-id="b">Edit</button>`)}
-    <div class="card list-card">${lineup || '<p class="empty-line">No lineup saved.</p>'}</div>
-    ${sectionHead("Habits", `<span class="aside">${habits.length} open</span>`)}
-    ${snapNote(state.tasks, "Habit tasks")}
-    <div class="card list-card">${habitHtml}</div>`;
+    <p class="footnote">Dates only. His insurance dates come from the Family Hub; edit them there. The car is only in the Family Hub. No document, policy or card numbers are kept here.</p>`;
 }
 
 function isEmbedTab(tab) {
@@ -493,7 +480,7 @@ function render() {
     ensureEmbed(ui.tab);
   } else if (state) {
     const day = today();
-    const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals, habits: renderHabits };
+    const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals };
     const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
     main.innerHTML = banner + pages[ui.tab](day);
   }
@@ -546,17 +533,6 @@ function openEditor(mode, id) {
   } else if (mode === "scan") {
     title.textContent = "Add a full scale scan";
     fields.append(field("date", "date", "Date", today()), field("weightKg", "number", "Weight (kg)", ""), field("bodyFatPct", "number", "Body fat (%)", ""), field("leanKg", "number", "Lean mass (kg)", ""));
-  } else if (mode === "badminton") {
-    const b = state.badminton;
-    const next = b.next || {};
-    title.textContent = "Badminton lineup";
-    fields.append(
-      field("date", "date", "Next game date", next.date),
-      field("time", "text", "Time", next.time),
-      field("venue", "text", "Venue", next.venue),
-      field("confirmed", "text", "Confirmed (comma separated)", b.confirmed.join(", ")),
-      field("pending", "text", "Waiting on (comma separated)", b.pending.join(", "))
-    );
   } else {
     return;
   }
@@ -599,11 +575,6 @@ function onEditorSubmit(event) {
     } else if (mode === "scan") {
       draft.health.scans = draft.health.scans.filter((s) => s.date !== data.date);
       draft.health.scans.push({ date: data.date, weightKg: Number(data.weightKg), bodyFatPct: Number(data.bodyFatPct), leanKg: Number(data.leanKg), source: "hub" });
-    } else if (mode === "badminton") {
-      const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
-      draft.badminton.next = L.isISODate(data.date) ? { date: data.date, time: data.time, venue: data.venue } : null;
-      draft.badminton.confirmed = split(data.confirmed);
-      draft.badminton.pending = split(data.pending);
     }
   });
 }

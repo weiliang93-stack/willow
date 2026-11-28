@@ -25,9 +25,9 @@
 .dot.personal { background: #6e9a78; }
 .dot.habit { background: #d2a24e; }
 
-/* Seven tabs, overriding the family hub's five-column bar. */
+/* Six tabs, overriding the family hub's five-column bar. */
 .tabbar {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0;
 }
 .tabbar button {
