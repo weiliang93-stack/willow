@@ -7,7 +7,7 @@ const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "business", "renewals", "habits"];
+const TABS = ["week", "health", "renewals", "habits"];
 const FAMILY_HUB_URL = "../family-hub/";
 const TRAINING_URL = "../training-app/";
 const CALENDAR_URL = "https://calendar.google.com";
@@ -81,7 +81,6 @@ function normalize(raw) {
   if (!s.tasks || typeof s.tasks !== "object") s.tasks = clone(SEED.tasks);
   if (!Array.isArray(s.tasks.items)) s.tasks.items = [];
   if (!Array.isArray(s.tasks.habitTitles)) s.tasks.habitTitles = [];
-  if (!s.tasks.overrides || typeof s.tasks.overrides !== "object") s.tasks.overrides = {};
   if (!Array.isArray(s.renewals)) s.renewals = clone(SEED.renewals);
   if (!Array.isArray(s.docs)) s.docs = [];
   if (!s.badminton || typeof s.badminton !== "object") s.badminton = clone(SEED.badminton);
@@ -295,8 +294,7 @@ function calNote() {
 function renderWeek(day) {
   const weeks = L.workWeeks(workEvents(), day);
   const next = L.nextShift(workEvents(), day);
-  const groups = L.groupTasks(state.tasks, day);
-  const openBiz = groups.inspire.length + groups.medilist.length + groups.admindoctor.length;
+  const habits = L.habitsView(state.tasks, day);
   const ren = L.renewalsView(state, familyState, day);
   const soon = ren.soon[0];
   const hero = `<section class="hero hero-trip">
@@ -305,7 +303,7 @@ function renderWeek(day) {
       <p>${next ? `${esc(L.formatWeekday(next.date))} ${esc(L.formatDayMonth(next.date))} · ${esc(timeText(next))}` : "Nothing on the calendar for these two weeks."}</p>
     </section>`;
   const glance = `<div class="glance">
-      <button type="button" data-tab-jump="business"><b>${openBiz}</b><span>business tasks</span></button>
+      <button type="button" data-tab-jump="habits"><b>${habits.length}</b><span>habit tasks</span></button>
       <button type="button" data-tab-jump="renewals"><b>${soon ? esc(L.formatDayMonth(soon.date)) : "—"}</b><span>${soon ? esc(soon.title) : "no renewal in 60 days"}</span></button>
     </div>`;
   const weekHtml = weeks
@@ -393,29 +391,9 @@ function renderHealth(day) {
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
 }
 
-function taskRows(items, day) {
-  if (!items.length) return '<p class="empty-line">No open tasks.</p>';
-  return items
-    .map((t) => {
-      const due = L.isISODate(t.due) ? (t.overdue ? `Overdue · ${L.formatDayMonth(t.due)}` : t.dueToday ? "Today" : L.formatDayMonthYear(t.due)) : "No date";
-      const href = L.safeUrl(t.url);
-      const title = href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(t.title)}</a>` : esc(t.title);
-      return `<div class="date-row${t.overdue ? " is-overdue" : ""}"><span class="date-title">${title}</span><span class="date-when"><small>${esc(due)}</small></span></div>`;
-    })
-    .join("");
-}
-
 function snapNote(snap, what) {
   const when = snap && snap.syncedAt ? `${what} as of ${L.formatDayMonth(String(snap.syncedAt).slice(0, 10))}.` : `${what} not loaded yet.`;
   return `<p class="family-note">${esc(when)} Read-only. ${link(TASKS_URL, "Open Google Tasks")}</p>`;
-}
-
-function renderBusiness(day) {
-  const groups = L.groupTasks(state.tasks, day);
-  const sections = L.BUSINESSES.map((b) => `${sectionHead(b.label, `<span class="aside">${groups[b.id].length} open</span>`)}<div class="card list-card">${taskRows(groups[b.id], day)}</div>`).join("");
-  return `${header("Business")}${snapNote(state.tasks, "Tasks")}${sections}
-    ${sectionHead("Other tasks", `<span class="aside">${groups.personal.length} open</span>`)}<div class="card list-card">${taskRows(groups.personal, day)}</div>
-    <p class="footnote">Tasks are grouped by words in the title. Nothing here contacts anyone.</p>`;
 }
 
 function renewalRow(item) {
@@ -483,7 +461,7 @@ function renderHabits(day) {
 function render() {
   if (!state) return;
   const day = today();
-  const pages = { week: renderWeek, health: renderHealth, business: renderBusiness, renewals: renderRenewals, habits: renderHabits };
+  const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals, habits: renderHabits };
   const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
   document.getElementById("main").innerHTML = banner + pages[ui.tab](day);
   document.querySelectorAll(".tabbar button").forEach((button) => {

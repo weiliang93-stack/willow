@@ -87,25 +87,19 @@ test("strength reads the top set per day from the training log", () => {
   assert.equal(L.trainingDays(log, TODAY, 28), 2, "23 and 24 Nov; October is outside 4 weeks");
 });
 
-test("tasks group by business, habits by title, overrides win", () => {
+test("habit tasks are those named in habitTitles; done items are left out", () => {
   const snap = {
     items: [
       { id: "1", title: "Renew clinic licence", due: "2026-11-20" },
-      { id: "2", title: "MediList newsletter", due: "2026-11-25" },
-      { id: "3", title: "Admin Doctor pricing page" },
       { id: "4", title: "Meditate", due: "2026-11-25" },
-      { id: "5", title: "Post newsletter" },
-      { id: "6", title: "Old done thing", done: true },
+      { id: "6", title: "Meditate", done: true, due: "2026-11-24" },
+      { id: "7", title: "Daily Cardio", due: "2026-11-20" },
     ],
-    habitTitles: ["Meditate"],
-    overrides: { "Post newsletter": "medilist" },
+    habitTitles: ["Meditate", "Daily Cardio"],
   };
-  const g = L.groupTasks(snap, TODAY);
-  assert.deepEqual(g.inspire.map((t) => [t.id, t.overdue]), [["1", true]]);
-  assert.deepEqual(g.medilist.map((t) => t.id), ["2", "5"]);
-  assert.deepEqual(g.admindoctor.map((t) => t.id), ["3"]);
-  assert.deepEqual(g.habit.map((t) => [t.id, t.dueToday]), [["4", true]]);
-  assert.equal(g.personal.length, 0);
+  const habits = L.habitsView(snap, TODAY);
+  assert.deepEqual(habits.map((t) => [t.id, t.dueToday, t.overdue]), [["7", false, true], ["4", true, false]]);
+  assert.equal(L.isHabit({ title: "Renew clinic licence" }, snap.habitTitles), false);
 });
 
 test("renewals: his own policies and car dates only, no amounts or numbers", () => {

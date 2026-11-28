@@ -10,12 +10,6 @@
   const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MAIN_LIFTS = ["Squat", "Deadlift", "Overhead Press", "Bent Over Row", "Lat Pulldown", "Incline Bench Press"];
-  const BUSINESSES = [
-    { id: "inspire", label: "Inspire Medical", words: ["inspire", "clinic", "healthier sg", "hsg", "plato"] },
-    { id: "medilist", label: "GP MediList", words: ["medilist", "medi list", "gp list"] },
-    { id: "admindoctor", label: "The Admin Doctor", words: ["admin doctor", "admindoctor", "tad "] },
-  ];
-
   function sgToday(now) {
     return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" })
       .format(now instanceof Date ? now : new Date());
@@ -245,36 +239,19 @@
     return set.size;
   }
 
-  // ---- Tasks -----------------------------------------------------------
-  function taskGroup(task, overrides, habitTitles) {
-    const title = String((task && task.title) || "").trim();
-    const key = title.toLowerCase();
-    const map = overrides && typeof overrides === "object" ? overrides : {};
-    if (map[title]) return map[title];
-    if ((habitTitles || []).some((h) => String(h).trim().toLowerCase() === key)) return "habit";
-    const hay = ` ${key} ${String(task.notesTag || "").toLowerCase()} `;
-    for (const biz of BUSINESSES) if (biz.words.some((w) => hay.includes(w))) return biz.id;
-    return "personal";
+  // ---- Habits (from the tasks snapshot) --------------------------------
+  function isHabit(task, habitTitles) {
+    const key = String((task && task.title) || "").trim().toLowerCase();
+    return Boolean(key) && (habitTitles || []).some((h) => String(h).trim().toLowerCase() === key);
   }
 
-  function groupTasks(snapshot, today) {
-    const tasks = (snapshot && Array.isArray(snapshot.items) ? snapshot.items : []).filter((t) => t && t.title && !t.done);
-    const overrides = (snapshot && snapshot.overrides) || {};
-    const habits = (snapshot && snapshot.habitTitles) || [];
-    const groups = {};
-    for (const id of ["inspire", "medilist", "admindoctor", "personal", "habit"]) groups[id] = [];
-    for (const task of tasks) {
-      const id = taskGroup(task, overrides, habits);
-      (groups[id] || groups.personal).push({
-        ...task,
-        overdue: isISODate(task.due) && task.due < today,
-        dueToday: task.due === today,
-      });
-    }
-    for (const id of Object.keys(groups)) {
-      groups[id].sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")) || a.title.localeCompare(b.title));
-    }
-    return groups;
+  function habitsView(snapshot, today) {
+    const titles = (snapshot && snapshot.habitTitles) || [];
+    const items = (snapshot && Array.isArray(snapshot.items) ? snapshot.items : [])
+      .filter((t) => t && t.title && !t.done && isHabit(t, titles))
+      .map((t) => ({ ...t, overdue: isISODate(t.due) && t.due < today, dueToday: t.due === today }));
+    items.sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")) || a.title.localeCompare(b.title));
+    return items;
   }
 
   // ---- Renewals --------------------------------------------------------
@@ -338,15 +315,9 @@
     };
   }
 
-  function habitsView(snapshot, today) {
-    const groups = groupTasks(snapshot, today);
-    return groups.habit;
-  }
-
   return {
     TZ,
     MAIN_LIFTS,
-    BUSINESSES,
     sgToday,
     parseISO,
     isoOf,
@@ -369,10 +340,9 @@
     scanSummary,
     strengthView,
     trainingDays,
-    taskGroup,
-    groupTasks,
+    isHabit,
+    habitsView,
     renewalsView,
     badmintonView,
-    habitsView,
   };
 });
