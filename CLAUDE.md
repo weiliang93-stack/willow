@@ -36,6 +36,12 @@ without the user needing to re-explain anything — read this first.
   per-entry merge (`mergeEntries`, keyed by each entry's own
   `updatedAt`/`createdAt`) rather than the whole-state last-write-wins
   approach the other two apps use.
+  Photo/video bytes stay in this browser's IndexedDB and are also backed
+  up to the private Supabase Storage bucket `diary-media` (object path
+  `<auth user id>/<attachment id>`; schema in `shared/diary-media-storage.sql`).
+  See `diary-app/README.md` before touching `media-store.js` / `media-sync.js`:
+  the backup is strictly additive (no deletes, never writes entries or
+  `app_state`, never changes local IndexedDB on a failure).
 - **investment-planner/** — synced to Supabase (`app_state` app
   `"investment"`); not connected to the Telegram bot, but
   `sheet-investment-sync` (see below) writes account balances into it
