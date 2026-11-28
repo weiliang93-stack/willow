@@ -24,3 +24,17 @@ and `pullState("expenses_automation")` and must never push those rows.
 `FAMILY_CAL_ICS_URL` is never committed. The fixed-cost cron is scheduled
 by hand and is not committed. No Google OAuth client. Plain-English
 notes: `family-hub/HANDOVER.md`.
+
+## Personal hub
+
+`personal-hub/` is Wei Liang's own phone page (Week, Health, Renewals,
+Habits, Diary, Workout, Budget). After merge it is served at
+https://weiliang93-stack.github.io/willow/personal-hub/
+
+Its Supabase row is `app_state.app = "personalhub"`. It may read
+`familyhub` and `training` and must never push those rows, or `diary` or
+`expenses`. Diary, Workout and Budget embed the existing `diary-app`,
+`training-app` and `expense-tracker` as same-origin iframes; those apps
+keep owning their own saves. No money figures belong in the hub's own
+code or row. `personal-calendar` is on-demand; `PERSONAL_CAL_ICS_URL` is
+never committed. Notes: `personal-hub/README.md`.

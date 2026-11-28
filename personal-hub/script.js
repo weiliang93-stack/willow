@@ -1,13 +1,20 @@
 // Wei Liang's Personal Hub. Same sign-in, sync and save rules as the
 // family hub: read fresh before every write, write only "personalhub",
 // pause edits if the row could not be read. The family hub, training and
-// calendar data are read-only here.
+// calendar data are read-only here. Diary, Workout and Budget tabs iframe
+// the existing apps; this file never reads or writes their app_state rows
+// (Health still reads "training" only).
 const L = window.PersonalHubLogic;
 const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "renewals", "habits"];
+const TABS = ["week", "health", "renewals", "habits", "diary", "workout", "budget"];
+const EMBED_TABS = {
+  diary: { src: "../diary-app/", title: "Diary" },
+  workout: { src: "../training-app/", title: "Workout log" },
+  budget: { src: "../expense-tracker/", title: "Budget tracker" },
+};
 const FAMILY_HUB_URL = "../family-hub/";
 const TRAINING_URL = "../training-app/";
 const CALENDAR_URL = "https://calendar.google.com";
@@ -458,12 +465,38 @@ function renderHabits(day) {
     <div class="card list-card">${habitHtml}</div>`;
 }
 
+function isEmbedTab(tab) {
+  return Object.prototype.hasOwnProperty.call(EMBED_TABS, tab);
+}
+
+function ensureEmbed(tab) {
+  const frame = document.getElementById(`embed-${tab}-frame`);
+  if (!frame) return;
+  if (!frame.getAttribute("src")) frame.src = frame.dataset.src || EMBED_TABS[tab].src;
+}
+
 function render() {
-  if (!state) return;
-  const day = today();
-  const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals, habits: renderHabits };
-  const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
-  document.getElementById("main").innerHTML = banner + pages[ui.tab](day);
+  const embed = isEmbedTab(ui.tab);
+  if (!state && !embed) return;
+  const stage = document.querySelector(".stage");
+  const app = document.getElementById("app-content");
+  if (stage) stage.classList.toggle("is-embed", embed);
+  if (app) app.classList.toggle("is-embed", embed);
+  const main = document.getElementById("main");
+  if (main) main.hidden = embed;
+  document.querySelectorAll(".embed-panel").forEach((panel) => {
+    const on = embed && panel.dataset.embed === ui.tab;
+    panel.hidden = !on;
+    panel.classList.toggle("is-on", on);
+  });
+  if (embed) {
+    ensureEmbed(ui.tab);
+  } else if (state) {
+    const day = today();
+    const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals, habits: renderHabits };
+    const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
+    main.innerHTML = banner + pages[ui.tab](day);
+  }
   document.querySelectorAll(".tabbar button").forEach((button) => {
     const on = button.dataset.tab === ui.tab;
     button.classList.toggle("is-on", on);

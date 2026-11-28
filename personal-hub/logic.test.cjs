@@ -156,3 +156,23 @@ test("safe links only", () => {
   assert.equal(L.safeUrl("javascript:alert(1)"), "");
   assert.equal(L.safeUrl("https://drive.google.com/x"), "https://drive.google.com/x");
 });
+
+test("hub shells diary, training and expenses; it does not take over their rows", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  for (const tab of ["week", "health", "renewals", "habits", "diary", "workout", "budget"]) {
+    assert.match(html, new RegExp(`data-tab="${tab}"`));
+  }
+  assert.match(html, /data-src="\.\.\/diary-app\/"/);
+  assert.match(html, /data-src="\.\.\/training-app\/"/);
+  assert.match(html, /data-src="\.\.\/expense-tracker\/"/);
+  assert.doesNotMatch(html, /data-src="\.\.\/money\//);
+  assert.match(script, /const TABS = \["week", "health", "renewals", "habits", "diary", "workout", "budget"\]/);
+  assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["'](?:expenses|diary|training|investment)["']/);
+  assert.doesNotMatch(script, /pullState\(\s*["'](?:expenses|diary|investment)["']/);
+  assert.match(script, /pullState\(\s*["']training["']\)|pullState\("training"\)/, "Health still reads the training row");
+  assert.doesNotMatch(script, /formatMoney|monthlyBudget|currentBalance/);
+  assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(html, /\?v=20261129c/);
+});

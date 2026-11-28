@@ -416,6 +416,26 @@ without the user needing to re-explain anything — read this first.
   committed; until it is set the page says the Family calendar is not
   connected. No OAuth client. Zhen Ling does not have her own login yet.
   Handover for later edits: `family-hub/HANDOVER.md`.
+- **personal-hub/** — Wei Liang's own phone page, a sibling of the family
+  hub, at `personal-hub/` (live after merge:
+  https://weiliang93-stack.github.io/willow/personal-hub/). Tabs are Week,
+  Health, Renewals, Habits, Diary, Workout, and Budget. It writes only
+  `app_state.app = "personalhub"` and may read `familyhub` and `training`
+  (never write them). Diary, Workout and Budget are same-origin `<iframe>`s
+  of `diary-app/`, `training-app/` and `expense-tracker/` respectively —
+  the same unmodified-embed pattern as `money/` — loaded on first visit to
+  that tab. The hub does not `pullState` or `pushState` `diary` or
+  `expenses`, and it still does not write `training`; each embedded app
+  keeps doing its own whole-state (or diary per-entry merge) saves, so
+  Telegram `/diary` and `/exp` and the sheet syncs are untouched. The
+  Budget tab frames expense-tracker rather than the money shell, so the
+  hub does not nest a second tab bar or copy any money figures into its
+  own code or row. Session carry-over is the same as `money/`: Supabase
+  stores the JWT in `localStorage`, which same-origin iframes on GitHub
+  Pages already share, so signing in on the hub signs the embedded apps
+  in too. `personal-calendar` is the on-demand Week-tab function; its
+  iCal secret `PERSONAL_CAL_ICS_URL` is never committed. Notes:
+  `personal-hub/README.md`.
 
 ## Sync architecture (shared/)
 
