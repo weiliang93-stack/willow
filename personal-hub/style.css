@@ -1,0 +1,26 @@
+/* Personal Hub extras. The base look comes from ../family-hub/style.css,
+   so both hubs stay the same family. Only additions live here. */
+.pill.cover { background: #efe4f4; color: #6c4a80; }
+.pill.locum { background: #e3ecf6; color: #2c4f75; }
+.pill.tm { background: #e7f0e9; color: #3f6b4f; }
+.agenda-row.is-past { opacity: 0.55; }
+.glance { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+.glance button { text-align: left; border: 0; background: var(--card); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); cursor: pointer; }
+.glance b { display: block; font-family: var(--display); font-size: 24px; font-weight: 560; }
+.glance span { display: block; font-size: 12.5px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { background: var(--card); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); }
+.tile span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.tile b { display: block; font-family: var(--display); font-size: 24px; font-weight: 560; margin-top: 2px; }
+.tile small { color: var(--soft); }
+.spark-card { margin: 10px 0 0; padding: 12px 14px; color: #2a78d6; }
+.spark-card span { display: block; font-size: 12.5px; color: var(--soft); margin-bottom: 4px; }
+.spark { width: 100%; height: 34px; display: block; }
+.lift-row .spark { width: 64px; height: 26px; flex: 0 0 64px; color: #3f6b4f; margin: 0 8px; }
+.link-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 2px 0; }
+.date-row.is-overdue .date-when small { color: #b5502d; font-weight: 600; }
+.date-title a { color: inherit; text-decoration: none; }
+.dot.car { background: #d07a56; }
+.dot.insurance { background: #6d88a8; }
+.dot.personal { background: #6e9a78; }
+.dot.habit { background: #d2a24e; }

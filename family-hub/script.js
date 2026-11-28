@@ -600,7 +600,7 @@ function renderHome(day) {
     : `<span class="aside">${esc(L.formatWeekSpan(week))}</span>`;
   return `
     <header class="top">
-      <p class="kicker">Loh Family Hub</p>
+      <p class="kicker">Loh Family Hub · <a class="hub-switch" href="../personal-hub/">Personal Hub →</a></p>
       <div class="title-row"><h1>This week</h1>${membersHtml()}</div>
     </header>
     ${heroHtml}

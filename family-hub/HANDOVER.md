@@ -912,6 +912,10 @@ where app = 'familyhub'
   Calendar OAuth client.
 - Do not change Auth or Row Level Security in order to add Zhen Ling
   inside this piece of work. That is a later, separate change.
+- The Personal Hub (`personal-hub/`) reads `car` and `insurance.policies`
+  (`name`, `person`, `status`, `nextDue`, `category`, `frequency`) and the
+  Car, Insurance and Life Archive entries in `docs` from this row,
+  read-only. Keep those key names if you reshape the row.
 - `teleconsult-check-roster` reads the clinic roster. It is not the
   Family calendar. Leave it alone.
 
