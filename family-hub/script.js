@@ -989,6 +989,29 @@ function bornChildHtml(day, kid) {
     </div>`;
 }
 
+function pregnancyCardHtml(day, kid) {
+  const t = L.pregnancyTimeline(kid.dueDate, day);
+  if (!t || !t.checkpoints.length) return "";
+  const pct = Math.round(t.progress * 100);
+  const rows = t.checkpoints
+    .map((item) => {
+      const when = `${L.formatDayMonthYear(item.from)} to ${L.formatDayMonthYear(item.to)}`;
+      const tag = item.status === "now" ? "Now" : item.status === "past" ? "Window passed" : `Weeks ${item.fromWeek}-${item.toWeek}`;
+      return `<div class="date-row preg-row ${esc(item.status)}"><span class="date-title">${esc(item.label)}<small>${esc(when)}</small></span><span class="date-when">${esc(tag)}</span></div>`;
+    })
+    .join("");
+  return `
+    <section class="card preg-card">
+      <p class="hero-kicker">${esc(t.trimester)} trimester</p>
+      <h2>${esc(t.label)}</h2>
+      <div class="preg-bar" role="img" aria-label="${pct} percent of the way to the due date"><span style="width:${pct}%"></span></div>
+      <p class="preg-sub">${t.weeksToGo} weeks${t.extraDays ? ` ${t.extraDays} days` : ""} to go${t.next ? ` · Next: ${esc(t.next.label)}` : ""}</p>
+    </section>
+    ${sectionHead("Typical checkpoints", "")}
+    <div class="card list-card">${rows}</div>
+    <p class="fine-print">Typical Singapore timing, for orientation only. Her doctor sets the real schedule. Not medical advice.</p>`;
+}
+
 function unbornChildHtml(day, kid) {
   const countdown = L.dueCountdown(kid.dueDate, day) || "Due date not set";
   const appointments = L.antenatalFor(state, kid, familyEvents);
@@ -1017,6 +1040,7 @@ function unbornChildHtml(day, kid) {
       <h2>${esc(countdown)}</h2>
       <p>${kid.dueDate ? esc(L.formatLong(kid.dueDate)) : ""}</p>
     </section>
+    ${pregnancyCardHtml(day, kid)}
     ${sectionHead("Antenatal appointments", "")}
     <div class="card list-card">${appointmentHtml}</div>
     ${sectionHead("Baby prep", "", plusButton("kidprep"))}
