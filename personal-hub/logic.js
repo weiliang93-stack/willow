@@ -160,7 +160,7 @@
       const days = [];
       for (let i = 0; i < 7; i += 1) {
         const date = addDays(from, i);
-        const items = list.filter((e) => e.date === date && (WORK_KINDS.has(e.kind) || e.kind === "away" || e.kind === "off"));
+        const items = list.filter((e) => e.date === date && (WORK_KINDS.has(e.kind) || e.kind === "away" || e.kind === "off" || e.kind === "badminton"));
         for (const item of items) item.clash = items.some((other) => other !== item && isClash(item, other));
         days.push({ date, items, isToday: date === today, isPast: date < today });
       }
@@ -173,6 +173,20 @@
 
   function nextShift(events, today) {
     return normalizeEvents(events).find((e) => SHIFT_KINDS.has(e.kind) && e.date >= today) || null;
+  }
+
+  // If today falls inside a multi-day "away" block, return the full span
+  // so the week hero can show the trip instead of jumping to the next shift.
+  function currentAway(events, today) {
+    const list = normalizeEvents(events).filter((e) => e.kind === "away").sort((a, b) => a.date.localeCompare(b.date));
+    const todayEvent = list.find((e) => e.date === today);
+    if (!todayEvent) return null;
+    const dates = new Set(list.filter((e) => e.label === todayEvent.label).map((e) => e.date));
+    let start = today;
+    let end = today;
+    while (dates.has(addDays(start, -1))) start = addDays(start, -1);
+    while (dates.has(addDays(end, 1))) end = addDays(end, 1);
+    return { label: todayEvent.label, start, end };
   }
 
   // ---- Health ----------------------------------------------------------
@@ -239,21 +253,6 @@
     return set.size;
   }
 
-  // ---- Habits (from the tasks snapshot) --------------------------------
-  function isHabit(task, habitTitles) {
-    const key = String((task && task.title) || "").trim().toLowerCase();
-    return Boolean(key) && (habitTitles || []).some((h) => String(h).trim().toLowerCase() === key);
-  }
-
-  function habitsView(snapshot, today) {
-    const titles = (snapshot && snapshot.habitTitles) || [];
-    const items = (snapshot && Array.isArray(snapshot.items) ? snapshot.items : [])
-      .filter((t) => t && t.title && !t.done && isHabit(t, titles))
-      .map((t) => ({ ...t, overdue: isISODate(t.due) && t.due < today, dueToday: t.due === today }));
-    items.sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")) || a.title.localeCompare(b.title));
-    return items;
-  }
-
   // ---- Renewals --------------------------------------------------------
   // Dates only. Amounts, policy numbers and document numbers are never read.
   function renewalsView(personal, family, today) {
@@ -262,12 +261,6 @@
       if (!isISODate(date)) return;
       items.push({ id, title, date, source, sub: sub || "", days: diffDays(today, date) });
     };
-    const car = family && family.car;
-    if (car) {
-      add("car-coe", "COE expiry", car.coeExpiry, "car", car.model || "Car");
-      if (car.roadTax) add("car-roadtax", "Road tax", car.roadTax.end, "car", "Renew before this date");
-      if (car.insurance) add("car-insurance", "Car insurance", car.insurance.end, "car", car.insurance.insurer || "");
-    }
     const policies = family && family.insurance && Array.isArray(family.insurance.policies) ? family.insurance.policies : [];
     for (const [i, p] of policies.entries()) {
       if (!p || p.person !== "Wei Liang" || String(p.status || "active").toLowerCase() !== "active") continue;
@@ -288,30 +281,6 @@
       soon: items.filter((x) => x.days >= 0 && x.days <= 60),
       later: items.filter((x) => x.days > 60),
       undated,
-    };
-  }
-
-  // ---- Badminton -------------------------------------------------------
-  function badmintonView(state, events, today) {
-    const b = (state && state.badminton) || {};
-    const needed = Number.isInteger(b.needed) ? b.needed : 3;
-    const confirmed = Array.isArray(b.confirmed) ? b.confirmed.filter(Boolean) : [];
-    const pending = Array.isArray(b.pending) ? b.pending.filter(Boolean) : [];
-    const games = normalizeEvents(events).filter((e) => e.kind === "badminton");
-    const nextCal = games.find((g) => g.date >= today) || null;
-    const game = b.next && isISODate(b.next.date) && b.next.date >= today ? b.next : null;
-    const last = b.last && isISODate(b.last.date) ? b.last : null;
-    let status = "none";
-    if (game) status = confirmed.length >= needed ? "full" : "chasing";
-    return {
-      status,
-      game,
-      calendarGame: nextCal,
-      last,
-      needed,
-      confirmed,
-      pending,
-      missing: Math.max(0, needed - confirmed.length),
     };
   }
 
@@ -336,13 +305,11 @@
     normalizeEvents,
     workWeeks,
     nextShift,
+    currentAway,
     realScans,
     scanSummary,
     strengthView,
     trainingDays,
-    isHabit,
-    habitsView,
     renewalsView,
-    badmintonView,
   };
 });

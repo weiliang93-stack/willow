@@ -87,22 +87,7 @@ test("strength reads the top set per day from the training log", () => {
   assert.equal(L.trainingDays(log, TODAY, 28), 2, "23 and 24 Nov; October is outside 4 weeks");
 });
 
-test("habit tasks are those named in habitTitles; done items are left out", () => {
-  const snap = {
-    items: [
-      { id: "1", title: "Renew clinic licence", due: "2026-11-20" },
-      { id: "4", title: "Meditate", due: "2026-11-25" },
-      { id: "6", title: "Meditate", done: true, due: "2026-11-24" },
-      { id: "7", title: "Daily Cardio", due: "2026-11-20" },
-    ],
-    habitTitles: ["Meditate", "Daily Cardio"],
-  };
-  const habits = L.habitsView(snap, TODAY);
-  assert.deepEqual(habits.map((t) => [t.id, t.dueToday, t.overdue]), [["7", false, true], ["4", true, false]]);
-  assert.equal(L.isHabit({ title: "Renew clinic licence" }, snap.habitTitles), false);
-});
-
-test("renewals: his own policies and car dates only, no amounts or numbers", () => {
+test("renewals: his own policies only, no car, no amounts or numbers", () => {
   const family = {
     car: { model: "Example car", coeExpiry: "2034-01-01", roadTax: { end: "2026-11-01", amount: 500 }, insurance: { end: "2026-12-10", insurer: "Example Insurer", premium: 1000 } },
     insurance: {
@@ -116,27 +101,31 @@ test("renewals: his own policies and car dates only, no amounts or numbers", () 
   };
   const personal = { renewals: [{ id: "r1", title: "Passport expiry", date: "" }, { id: "r2", title: "Course renewal", date: "2027-11-01" }] };
   const v = L.renewalsView(personal, family, TODAY);
-  assert.deepEqual(v.past.map((x) => x.id), ["car-roadtax"]);
-  assert.deepEqual(v.soon.map((x) => x.id), ["ins-0", "car-insurance"]);
-  assert.deepEqual(v.later.map((x) => x.id), ["r2", "car-coe"]);
+  assert.deepEqual(v.past, []);
+  assert.deepEqual(v.soon.map((x) => x.id), ["ins-0"]);
+  assert.deepEqual(v.later.map((x) => x.id), ["r2"]);
   assert.deepEqual(v.undated.map((x) => x.title), ["Passport expiry", "Term life"]);
   const text = JSON.stringify(v);
   assert.ok(!text.includes("Spouse") && !text.includes("Old plan"));
-  assert.ok(!/premium|amount|1000|500/.test(text));
+  assert.ok(!/premium|amount|1000|500|car-coe|car-roadtax|car-insurance/.test(text));
 });
 
-test("badminton: chasing until 3 others confirm", () => {
-  const state = { badminton: { needed: 3, next: { date: "2026-11-28", time: "07:00-09:00", venue: "Example Hall" }, confirmed: ["A", "B"], pending: ["C"] } };
-  let b = L.badmintonView(state, [], TODAY);
-  assert.equal(b.status, "chasing");
-  assert.equal(b.missing, 1);
-  state.badminton.confirmed.push("C");
-  b = L.badmintonView(state, [], TODAY);
-  assert.equal(b.status, "full");
-  const past = L.badmintonView({ badminton: { next: { date: "2026-11-01" }, last: { date: "2026-11-01" } } }, [], TODAY);
-  assert.equal(past.status, "none");
-  const cal = L.badmintonView({}, [{ id: "g", title: "Badminton Example", date: "2026-11-29", start: "08:00", end: "10:00" }], TODAY);
-  assert.equal(cal.calendarGame.date, "2026-11-29");
+test("a multi-day trip shows as away, badminton stays on the week, next shift is after it", () => {
+  const events = [];
+  for (let d = 29; d <= 30; d++) events.push({ id: "t" + d, title: "JAPAN TRIP", date: "2026-11-" + d, allDay: true });
+  for (let d = 1; d <= 11; d++) events.push({ id: "tDec" + d, title: "JAPAN TRIP", date: "2026-12-" + String(d).padStart(2, "0"), allDay: true });
+  events.push({ id: "b", title: "Badminton", date: "2026-11-28", start: "07:00", end: "09:00" });
+  events.push({ id: "s", title: "INSPIRE MEDICAL", date: "2026-12-14", allDay: true });
+  const weeks = L.workWeeks(events, "2026-11-29");
+  assert.equal(weeks[0].days[5].items[0].kind, "badminton");
+  assert.equal(weeks[0].days[6].items[0].kind, "away");
+  assert.equal(weeks[1].days[4].items[0].kind, "away"); // Fri 4 Dec
+  const away = L.currentAway(events, "2026-11-29");
+  assert.deepEqual(away, { label: "JAPAN TRIP", start: "2026-11-29", end: "2026-12-11" });
+  assert.equal(L.currentAway(events, TODAY), null);
+  const next = L.nextShift(events, "2026-11-29");
+  assert.equal(next.date, "2026-12-14");
+  assert.equal(next.label, "Inspire Medical Clinic");
 });
 
 test("seed and repo files carry no identifiers or money", () => {
@@ -161,18 +150,19 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-  for (const tab of ["week", "health", "renewals", "habits", "diary", "workout", "budget"]) {
+  for (const tab of ["week", "health", "renewals", "diary", "workout", "budget"]) {
     assert.match(html, new RegExp(`data-tab="${tab}"`));
   }
   assert.match(html, /data-src="\.\.\/diary-app\/"/);
   assert.match(html, /data-src="\.\.\/training-app\/"/);
   assert.match(html, /data-src="\.\.\/expense-tracker\/"/);
   assert.doesNotMatch(html, /data-src="\.\.\/money\//);
-  assert.match(script, /const TABS = \["week", "health", "renewals", "habits", "diary", "workout", "budget"\]/);
+  assert.doesNotMatch(html, /data-tab="habits"/);
+  assert.match(script, /const TABS = \["week", "health", "renewals", "diary", "workout", "budget"\]/);
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["'](?:expenses|diary|training|investment)["']/);
   assert.doesNotMatch(script, /pullState\(\s*["'](?:expenses|diary|investment)["']/);
   assert.match(script, /pullState\(\s*["']training["']\)|pullState\("training"\)/, "Health still reads the training row");
   assert.doesNotMatch(script, /formatMoney|monthlyBudget|currentBalance/);
-  assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261129c/);
+  assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(html, /\?v=20261129d/);
 });

@@ -28,7 +28,7 @@ notes: `family-hub/HANDOVER.md`.
 ## Personal hub
 
 `personal-hub/` is Wei Liang's own phone page (Week, Health, Renewals,
-Habits, Diary, Workout, Budget). After merge it is served at
+Diary, Workout, Budget). After merge it is served at
 https://weiliang93-stack.github.io/willow/personal-hub/
 
 Its Supabase row is `app_state.app = "personalhub"`. It may read
@@ -36,5 +36,6 @@ Its Supabase row is `app_state.app = "personalhub"`. It may read
 `expenses`. Diary, Workout and Budget embed the existing `diary-app`,
 `training-app` and `expense-tracker` as same-origin iframes; those apps
 keep owning their own saves. No money figures belong in the hub's own
-code or row. `personal-calendar` is on-demand; `PERSONAL_CAL_ICS_URL` is
-never committed. Notes: `personal-hub/README.md`.
+code or row. The car stays in the Family Hub only. `personal-calendar`
+is on-demand; `PERSONAL_CAL_ICS_URL` is never committed. Notes:
+`personal-hub/README.md`.

@@ -182,7 +182,17 @@ export function parseIcs(ics: string, fromIso: string, dayCount = 14): FamilyEve
     const uid = props.get("UID")?.value || title;
     const dates: string[] = [];
     if (!rule) {
-      if (start.date >= fromIso && start.date <= until) dates.push(start.date);
+      // All-day events with a DTEND date are exclusive on the end, so a
+      // 29 Nov–11 Dec trip arrives as DTSTART 20261129 / DTEND 20261212.
+      // Expand each day in range so the trip does not vanish after day one.
+      let last = start.date;
+      if (start.allDay && end && end.allDay && end.date && end.date > start.date) {
+        last = addDays(end.date, -1);
+        if (last < start.date) last = start.date;
+      }
+      for (let iso = start.date; iso <= last && iso <= until; iso = addDays(iso, 1)) {
+        if (iso >= fromIso) dates.push(iso);
+      }
     } else {
       let seen = 0;
       const cap = rule.count || 800;
