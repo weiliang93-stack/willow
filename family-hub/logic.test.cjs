@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261129/);
+  assert.match(html, /script\.js\?v=20261130/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -488,4 +488,40 @@ test("trip card ignores unsafe map links and bad phone text", () => {
 test("seed carries no trip bookings", () => {
   const text = JSON.stringify(seed);
   assert.equal(/"stays"|"flights"|"cars"|bookingRef/.test(text), false);
+});
+
+test("pregnancy timeline gives week, trimester and checkpoint status from the due date", () => {
+  const t = logic.pregnancyTimeline("2027-05-10", "2026-11-28");
+  assert.equal(t.week, 16);
+  assert.equal(t.extra, 5);
+  assert.equal(t.label, "Week 16 and 5 days");
+  assert.equal(t.trimester, "Second");
+  const byId = Object.fromEntries(t.checkpoints.map((item) => [item.id, item]));
+  assert.equal(byId["first-screen"].status, "past");
+  assert.equal(byId.anomaly.status, "upcoming");
+  assert.equal(byId.anomaly.from, "2026-12-07");
+  assert.equal(t.next.id, "anomaly");
+  const later = logic.pregnancyTimeline("2027-05-10", "2026-12-20");
+  assert.equal(later.next.id, "anomaly");
+  assert.equal(later.checkpoints.find((item) => item.id === "anomaly").status, "now");
+});
+
+test("pregnancy timeline is empty without a due date and past the due date", () => {
+  assert.equal(logic.pregnancyTimeline("", "2026-11-28"), null);
+  const over = logic.pregnancyTimeline("2027-05-10", "2027-05-12");
+  assert.deepEqual(over.checkpoints, []);
+  assert.equal(over.next, null);
+});
+
+test("antenatalFor also picks up antenatal-looking Family events for an unborn child, without duplicates", () => {
+  const state = { keyDates: [{ id: "k", title: "O&G visit", date: "2026-12-17", child: "yuna" }] };
+  const kid = { id: "yuna", name: "Yuna", dueDate: "2027-05-10", bornDate: null };
+  const rows = logic.antenatalFor(state, kid, [
+    { title: "O&G visit", date: "2026-12-17" },
+    { title: "Antenatal class", date: "2027-02-01" },
+    { title: "Dentist", date: "2027-02-02" },
+  ]);
+  assert.deepEqual(rows.map((row) => row.title), ["O&G visit", "Antenatal class"]);
+  const born = logic.antenatalFor({}, { ...kid, bornDate: "2027-05-09" }, [{ title: "Antenatal class", date: "2027-02-01" }]);
+  assert.equal(born.length, 0);
 });

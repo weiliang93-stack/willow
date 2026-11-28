@@ -640,3 +640,13 @@ main {
 .trip-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
 .trip-actions a.text-btn { text-decoration: none; }
 .ref-btn b { font-weight: 600; }
+
+/* Yuna pregnancy card */
+.preg-card { padding: 16px; margin-bottom: 12px; }
+.preg-card h2 { margin: 2px 0 10px; }
+.preg-bar { height: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.08); overflow: hidden; }
+.preg-bar span { display: block; height: 100%; border-radius: 99px; background: var(--accent, #c4694f); }
+.preg-sub { margin: 10px 0 0; color: var(--soft); font-size: 0.9rem; }
+.preg-row.past { opacity: 0.5; }
+.preg-row.now .date-when { font-weight: 700; color: var(--accent, #c4694f); }
+.fine-print { color: var(--soft); font-size: 0.78rem; margin: 6px 4px 14px; }

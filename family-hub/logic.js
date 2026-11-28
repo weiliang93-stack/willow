@@ -137,6 +137,43 @@
     return { daysUntil, gestationalDays, week, weeksToGo, extraDays, trimester, progress, due };
   }
 
+  // Typical Singapore antenatal checkpoints, by gestational week. Generic
+  // and approximate: her own doctor sets the real dates. Not medical advice.
+  const ANTENATAL_CHECKPOINTS = [
+    { id: "booking", label: "First antenatal visit and dating scan", fromWeek: 8, toWeek: 12 },
+    { id: "first-screen", label: "First-trimester screen (nuchal scan and blood test)", fromWeek: 11, toWeek: 14 },
+    { id: "anomaly", label: "Detailed anomaly scan", fromWeek: 18, toWeek: 22 },
+    { id: "ogtt", label: "Glucose tolerance test (OGTT)", fromWeek: 24, toWeek: 28 },
+    { id: "tdap", label: "Whooping-cough (Tdap) vaccine window, ask her doctor", fromWeek: 27, toWeek: 36 },
+    { id: "gbs", label: "Group B strep (GBS) swab", fromWeek: 35, toWeek: 37 },
+    { id: "weekly", label: "Weekly check-ups usually start", fromWeek: 36, toWeek: 40 },
+  ];
+
+  function pregnancyTimeline(due, today) {
+    if (!due) return null;
+    const base = pregnancy(due, today);
+    if (base.daysUntil < 0) return { ...base, label: "Past the due date", checkpoints: [], next: null };
+    const lmp = addDays(due, -280);
+    const day = Math.max(base.gestationalDays, 0);
+    const week = Math.floor(day / 7);
+    const extra = day % 7;
+    const checkpoints = ANTENATAL_CHECKPOINTS.map((item) => {
+      const from = addDays(lmp, item.fromWeek * 7);
+      const to = addDays(lmp, (item.toWeek + 1) * 7 - 1);
+      const status = today > to ? "past" : today >= from ? "now" : "upcoming";
+      return { ...item, from, to, status };
+    }).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    const next = checkpoints.find((item) => item.status === "now") || checkpoints.find((item) => item.status === "upcoming") || null;
+    return {
+      ...base,
+      week,
+      extra,
+      label: week < 1 ? "Before week 1" : `Week ${week}${extra ? ` and ${extra} day${extra === 1 ? "" : "s"}` : ""}`,
+      checkpoints,
+      next,
+    };
+  }
+
   function tripPlace(trip) {
     return String(trip.title || "Trip").replace(/\s*trip\s*$/i, "").trim() || "Trip";
   }
@@ -1043,6 +1080,8 @@
     return `${Math.abs(days)} days past the due date`;
   }
 
+  const ANTENATAL_TITLE = /\b(antenatal|o&g|ob-?gyn|gynae|gynaecolog|obstetric|anomaly scan|ogtt|glucose tolerance)\b/i;
+
   function antenatalFor(state, kid, events) {
     if (!kid) return [];
     const id = String(kid.id || "").toLowerCase();
@@ -1062,17 +1101,21 @@
         });
       }
     }
-    if (name) {
-      for (const event of events || []) {
-        const title = String((event && event.title) || "");
-        if (!title.toLowerCase().includes(name)) continue;
-        rows.push({
-          title,
-          date: event.date || "",
-          where: event.where || event.time || "",
-          source: "calendar",
-        });
-      }
+    const seen = new Set(rows.map((row) => `${row.date}|${String(row.title).toLowerCase()}`));
+    for (const event of events || []) {
+      const title = String((event && event.title) || "");
+      const named = name && title.toLowerCase().includes(name);
+      const antenatal = Boolean(kid.dueDate) && !kid.bornDate && ANTENATAL_TITLE.test(title);
+      if (!named && !antenatal) continue;
+      const key = `${event.date || ""}|${title.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        title,
+        date: event.date || "",
+        where: event.where || event.time || "",
+        source: "calendar",
+      });
     }
     rows.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.title.localeCompare(b.title));
     return rows;
@@ -1102,6 +1145,8 @@
     ageParts,
     nextBirthday,
     pregnancy,
+    pregnancyTimeline,
+    ANTENATAL_CHECKPOINTS,
     tripPlace,
     featuredTrip,
     tripHero,
