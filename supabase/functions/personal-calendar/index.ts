@@ -22,7 +22,7 @@ import { toWorkEvents } from "./classify.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const ICS_URL = (Deno.env.get("PERSONAL_CAL_ICS_URL") || "").trim();
-const DAYS = 14;
+const DAYS = 28;
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -64,6 +64,8 @@ Deno.serve(async (req) => {
   if (!ICS_URL) return jsonResponse(200, { connected: false, reason: "not_configured", events: [] });
   if (!allowedIcsUrl(ICS_URL)) return jsonResponse(200, { connected: false, reason: "bad_url", events: [] });
 
+  // 28 days from this Monday covers this week, next week, a two-week
+  // trip, and the next shift after it. parseIcs caps at 31 days.
   let from = singaporeMonday();
   try {
     const body = await req.json();

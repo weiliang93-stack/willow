@@ -77,3 +77,24 @@ END:VEVENT
 END:VCALENDAR`;
   assert.deepEqual(parseIcs(ics, FROM, 14), []);
 });
+
+test("multi-day all-day events fill every day up to an exclusive DTEND", () => {
+  const ics = `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:japan
+DTSTART;VALUE=DATE:20261129
+DTEND;VALUE=DATE:20261212
+SUMMARY:JAPAN TRIP
+END:VEVENT
+END:VCALENDAR`;
+  const events = parseIcs(ics, FROM, 28);
+  const days = events.map((event) => event.date);
+  assert.equal(days[0], "2026-11-29");
+  assert.equal(days[days.length - 1], "2026-12-11");
+  assert.equal(days.length, 13);
+  assert.ok(events.every((event) => event.allDay && event.title === "JAPAN TRIP"));
+  // A 14-day window from this Monday still includes the overlap days.
+  const clipped = parseIcs(ics, FROM, 14).map((event) => event.date);
+  assert.equal(clipped[0], "2026-11-29");
+  assert.equal(clipped[clipped.length - 1], "2026-12-06");
+});
