@@ -218,5 +218,11 @@
     });
   }
 
-  window.SupaSync = { configured, pullState, pushState, pushStateNow, mountAuthGate, signOut, invokeFunction };
+  // The signed-in supabase-js client (or null in local-only mode), for apps
+  // that need an API beyond app_state, e.g. diary-app's Storage bucket.
+  function getClient() {
+    return client;
+  }
+
+  window.SupaSync = { configured, pullState, pushState, pushStateNow, mountAuthGate, signOut, invokeFunction, getClient };
 })();
