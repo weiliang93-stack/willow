@@ -37,8 +37,12 @@ without the user needing to re-explain anything — read this first.
   `updatedAt`/`createdAt`) rather than the whole-state last-write-wins
   approach the other two apps use.
   Photo/video bytes stay in this browser's IndexedDB and are also backed
-  up to the private Supabase Storage bucket `diary-media` (object path
-  `<auth user id>/<attachment id>`; schema in `shared/diary-media-storage.sql`).
+  up to the private Cloudflare R2 bucket `diary-media` via the JWT-gated
+  Worker `https://diary-media.willow-lwl.workers.dev` (object path
+  `<auth user id>/<attachment id>`; see `workers/diary-media/`). The
+  original Supabase Storage bucket (schema in `shared/diary-media-storage.sql`)
+  is kept as a read fallback. The Worker refuses uploads that would take
+  total usage past 9.5 GB, so the free 10 GB R2 allowance is never crossed.
   See `diary-app/README.md` before touching `media-store.js` / `media-sync.js`:
   the backup is strictly additive (no deletes, never writes entries or
   `app_state`, never changes local IndexedDB on a failure).

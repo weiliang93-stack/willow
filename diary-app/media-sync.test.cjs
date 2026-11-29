@@ -106,7 +106,7 @@ function fakeClient({ uid = "user-1", remote = new Map(), hooks = {} } = {}) {
   return {
     calls,
     remote,
-    auth: { async getSession() { return { data: { session: uid ? { user: { id: uid } } : null } }; } },
+    auth: { async getSession() { return { data: { session: uid ? { user: { id: uid }, access_token: "tok" } : null } }; } },
     storage: {
       from(bucket) {
         assert.equal(bucket, "diary-media");
@@ -180,13 +180,13 @@ test("plan: skips what is already uploaded, counts what is not on this device, p
   assert.equal(store.log.del + store.log.put, 0);
 });
 
-test("plan flags a projected total over the 1 GB free plan", async () => {
+test("plan flags a projected total over the 9.5 GB pause cap", async () => {
   const store = spyStore({ pic1: blobOf(5 * MB) });
-  const client = fakeClient({ remote: new Map([["user-1/big", { size: MediaSync.FREE_TIER_BYTES - MB }]]) });
+  const client = fakeClient({ remote: new Map([["user-1/big", { size: MediaSync.CAP_BYTES - MB }]]) });
   const sync = MediaSync.create({ client, store, sleep: noSleep });
   const plan = await sync.plan([att("pic1")]);
   assert.equal(plan.overFreeTier, true);
-  assert.ok(plan.projectedBytes > MediaSync.FREE_TIER_BYTES);
+  assert.ok(plan.projectedBytes > MediaSync.CAP_BYTES);
 });
 
 test("plan needs a signed-in user and never throws when the listing fails", async () => {
@@ -269,9 +269,9 @@ test("the real HTTP status and message from the server are shown when uploads ke
   assert.equal(store.data.size, 4);
 });
 
-test("files over the 50 MB free-plan limit are skipped before they are read into memory", async () => {
+test("files over the 100 MB upload limit are skipped before they are read into memory", async () => {
   const huge = blobOf(MB);
-  Object.defineProperty(huge, "size", { value: 60 * MB });
+  Object.defineProperty(huge, "size", { value: 101 * MB });
   huge.arrayBuffer = async () => { throw new Error("must not be read"); };
   const store = spyStore({ big001: huge, pic001: blobOf(MB) });
   const client = fakeClient();
@@ -329,8 +329,8 @@ test("quota hit: stops, keeps what is uploaded, explains it, local data untouche
   assert.equal(summary.remaining, 2);
   assert.equal(client.remote.size, 2, "videos are last, so photos were saved first");
   const text = MediaSync.describeSummary(summary, plan);
-  assert.match(text, /storage limit was reached/);
-  assert.match(text, /1 GB/);
+  assert.match(text, /9\.5 GB of the free 10 GB/);
+  assert.match(text, /uploads paused so you're never charged/);
   assert.match(text, /nothing on this device was changed/);
   assert.deepEqual(store.log, { put: 0, add: 0, del: 0 });
 });
@@ -490,7 +490,8 @@ test("page wiring: the button, script order, and cache-busting", () => {
   const order = ["media-store.js", "media-sync.js", "thumbnail.js", "dayone-import.js", "script.js"].map((f) => html.indexOf(`src="${f}?v=`));
   assert.ok(order.every((i) => i > 0));
   assert.deepEqual([...order].sort((a, b) => a - b), order, "scripts load in dependency order");
-  assert.match(html, /shared\/supabase-sync\.js\?v=20261129f/);
+  assert.match(html, /shared\/supabase-sync\.js\?v=20261129r2/);
+  assert.match(html, /id="media-usage-status"/);
   const sync = fs.readFileSync(path.join(__dirname, "..", "shared", "supabase-sync.js"), "utf8");
   assert.match(sync, /getClient/);
 });
@@ -506,4 +507,158 @@ test("storage SQL: private bucket, owner-only select and insert, no update or de
   assert.doesNotMatch(code, /to (anon|public)/i);
   assert.equal((code.match(/auth\.uid\(\)/g) || []).length, 2);
   assert.doesNotMatch(code, /app_state/);
+});
+
+function jsonRes(status, body, headers = {}) {
+  const h = { "Content-Type": "application/json", ...headers };
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "X",
+    headers: { get(name) { return h[name] || h[name.toLowerCase()] || null; } },
+    async json() { return body; },
+    async arrayBuffer() { return new TextEncoder().encode(JSON.stringify(body)).buffer; },
+  };
+}
+
+function bytesRes(status, bytes, type = "image/jpeg") {
+  const buf = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).buffer;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "X",
+    headers: { get(name) { return name.toLowerCase() === "content-type" ? type : null; } },
+    async json() { return {}; },
+    async arrayBuffer() { return buf; },
+  };
+}
+
+// In-memory R2 Worker: same routes and cap rules as workers/diary-media/worker.js.
+function fakeR2({ remote = new Map(), usedBytes = 0, capBytes = MediaSync.CAP_BYTES, token = "tok", hooks = {} } = {}) {
+  const calls = { get: [], put: [], list: 0, usage: 0 };
+  async function fetchImpl(url, opts = {}) {
+    const u = new URL(url, "https://diary-media.test");
+    const headers = opts.headers || {};
+    const auth = headers.Authorization || headers.authorization || "";
+    if (auth !== `Bearer ${token}`) return jsonRes(401, { error: "auth", message: "Sign in required" });
+    if (u.pathname === "/usage") {
+      calls.usage += 1;
+      if (hooks.usage) { const err = hooks.usage(); if (err) return jsonRes(err.status || 500, err); }
+      return jsonRes(200, { usedBytes, capBytes, freeTierBytes: MediaSync.FREE_TIER_BYTES, objectCount: remote.size });
+    }
+    if (u.pathname === "/list") {
+      calls.list += 1;
+      if (hooks.list) { const err = hooks.list(); if (err) return jsonRes(err.status || 500, err); }
+      const objects = [...remote.entries()].map(([id, b]) => ({ id, size: b.size || b.byteLength || 0 }));
+      return jsonRes(200, { objects, usedBytes, capBytes, freeTierBytes: MediaSync.FREE_TIER_BYTES, objectCount: remote.size });
+    }
+    const m = u.pathname.match(/^\/object\/([A-Za-z0-9_-]{4,64})$/);
+    if (!m) return jsonRes(404, { error: "not-found", message: "Not found" });
+    const id = m[1];
+    if ((opts.method || "GET") === "GET") {
+      calls.get.push(id);
+      if (hooks.get) { const err = hooks.get(id); if (err) return jsonRes(err.status || 500, err); }
+      const b = remote.get(id);
+      if (!b) return jsonRes(404, { error: "not-found", message: "Not found" });
+      const buf = b instanceof Blob ? await b.arrayBuffer() : b;
+      return bytesRes(200, buf, (b.type || "image/jpeg"));
+    }
+    if (opts.method === "PUT") {
+      const size = opts.body && opts.body.byteLength != null ? opts.body.byteLength : Number(headers["Content-Length"] || 0);
+      calls.put.push({ id, size, type: headers["Content-Type"], raw: opts.body instanceof ArrayBuffer });
+      if (hooks.put) { const err = hooks.put(id, calls.put.length); if (err) return jsonRes(err.status || 500, err); }
+      if (remote.has(id)) return jsonRes(409, { error: "exists", message: "Already uploaded" });
+      if (usedBytes + size > capBytes) {
+        return jsonRes(402, { error: "cap", message: MediaSync.CAP_MESSAGE, usedBytes, capBytes });
+      }
+      remote.set(id, new Blob([opts.body], { type: headers["Content-Type"] || "application/octet-stream" }));
+      usedBytes += size;
+      return jsonRes(200, { ok: true, id, size, usedBytes, capBytes });
+    }
+    return jsonRes(404, { error: "not-found", message: "Not found" });
+  }
+  return { fetchImpl, calls, remote, get usedBytes() { return usedBytes; } };
+}
+
+function r2Sync({ store, remote, usedBytes, capBytes, hooks, clientHooks } = {}) {
+  const r2 = fakeR2({ remote, usedBytes, capBytes, hooks });
+  const client = fakeClient({ hooks: clientHooks });
+  const sync = MediaSync.create({ client, store, sleep: noSleep, r2Url: "https://diary-media.test", fetchImpl: r2.fetchImpl });
+  return { r2, client, sync };
+}
+
+test("R2: plan lists the Worker, not Supabase, and flags the 9.5 GB cap", async () => {
+  const store = spyStore({ pic1: blobOf(2 * MB), done1: blobOf(1 * MB) });
+  const { sync, client } = r2Sync({ store, remote: new Map([["done1", blobOf(1 * MB)]]), usedBytes: MediaSync.CAP_BYTES - MB });
+  const plan = await sync.plan([att("pic1"), att("done1"), att("gone1")]);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.pending.map((p) => p.id), ["pic1"]);
+  assert.equal(plan.alreadyRemote, 1);
+  assert.equal(plan.notLocal, 1);
+  assert.equal(plan.overFreeTier, true);
+  assert.equal(plan.usedBytes, MediaSync.CAP_BYTES - MB);
+  assert.equal(client.calls.list.length, 0, "Supabase is not listed when R2 is configured");
+});
+
+test("R2: uploads go to the Worker as raw bytes; Supabase is not written", async () => {
+  const store = spyStore({ pic001: blobOf(MB), vid001: blobOf(2 * MB, "video/quicktime") });
+  const { sync, r2, client } = r2Sync({ store });
+  const plan = await sync.plan([att("pic001"), att("vid001", "video", "video/quicktime")]);
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 2);
+  assert.ok(r2.calls.put.every((c) => c.raw === true));
+  assert.deepEqual(r2.calls.put.map((c) => c.type), ["image/jpeg", "video/quicktime"]);
+  assert.equal(client.calls.upload.length, 0);
+  assert.equal(store.log.del + store.log.put, 0);
+});
+
+test("R2: reads from R2 first, then falls back to Supabase, and caches the result", async () => {
+  const store = spyStore();
+  const sb = new Map([["user-1/onlysb", blobOf(12, "image/jpeg")]]);
+  const r2 = fakeR2({ remote: new Map([["onlyr2", blobOf(10, "image/jpeg")]]) });
+  const client = fakeClient({ remote: sb });
+  const sync = MediaSync.create({ client, store, sleep: noSleep, r2Url: "https://diary-media.test", fetchImpl: r2.fetchImpl, mimeFor: () => "image/jpeg" });
+  const fromR2 = await sync.fetchRemote("onlyr2");
+  assert.equal(fromR2.size, 10);
+  assert.equal(r2.calls.get[0], "onlyr2");
+  assert.equal(client.calls.download.length, 0);
+  const fromSb = await sync.fetchRemote("onlysb");
+  assert.equal(fromSb.size, 12);
+  assert.ok(r2.calls.get.includes("onlysb"));
+  assert.deepEqual(client.calls.download, ["user-1/onlysb"]);
+  assert.equal(store.data.size, 2);
+  assert.equal(store.log.add, 2);
+});
+
+test("R2: a cap refusal stops the run, keeps local data, and uses the never-charged message", async () => {
+  const store = spyStore({ pic001: blobOf(MB), pic002: blobOf(MB), pic003: blobOf(MB) });
+  const { sync, r2 } = r2Sync({ store, usedBytes: MediaSync.CAP_BYTES - MB, capBytes: MediaSync.CAP_BYTES });
+  const plan = await sync.plan([att("pic001"), att("pic002"), att("pic003")]);
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 1);
+  assert.equal(summary.stoppedReason, "quota");
+  assert.equal(r2.remote.size, 1);
+  const text = MediaSync.describeSummary(summary, plan);
+  assert.equal(text.includes(MediaSync.CAP_MESSAGE), true);
+  assert.match(text, /nothing on this device was changed/);
+  assert.deepEqual(store.log, { put: 0, add: 0, del: 0 });
+  const usage = await sync.getUsage();
+  assert.equal(usage.atCap, true);
+  assert.equal(MediaSync.describeUsage(usage), MediaSync.CAP_MESSAGE);
+});
+
+test("R2: a 60 MB file is accepted (the old 50 MB Supabase limit no longer applies)", async () => {
+  const store = spyStore({ vid001: blobOf(60 * MB, "video/quicktime") });
+  const { sync, r2 } = r2Sync({ store });
+  const plan = await sync.plan([att("vid001", "video", "video/quicktime")]);
+  const summary = await sync.run(plan);
+  assert.equal(summary.uploaded, 1);
+  assert.equal(r2.calls.put[0].size, 60 * MB);
+  assert.deepEqual(summary.tooLarge, []);
+});
+
+test("describeUsage shows current use and the pause point", () => {
+  const text = MediaSync.describeUsage({ ok: true, usedBytes: 763357765, capBytes: MediaSync.CAP_BYTES, atCap: false });
+  assert.match(text, /Cloud storage: 728 MB of the free 10 GB/);
+  assert.match(text, /pause at 9\.5 GB/);
 });

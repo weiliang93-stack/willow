@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Diary</title>
-  <link rel="stylesheet" href="style.css?v=20261129f">
+  <link rel="stylesheet" href="style.css?v=20261129r2">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -104,13 +104,14 @@
       <p class="hint">
         Photos and videos live in the browser they were added or imported in, so other devices (and the Personal
         Hub) show &ldquo;not on this device&rdquo;. Tap once, on the device and browser where they do show, to copy
-        them to your private cloud storage; every device you sign in on can then load them. Files already uploaded
-        are skipped, nothing on this device is deleted, and you can stop and tap again to resume. Keep this screen
-        open while it runs.
+        them to your private cloud storage (Cloudflare R2, 10 GB free); every device you sign in on can then load
+        them. Files already uploaded are skipped, nothing on this device is deleted, and you can stop and tap again
+        to resume. Keep this screen open while it runs. Uploads pause at 9.5 GB so you are never charged.
       </p>
       <button type="button" id="media-upload-btn">Upload photos &amp; videos from this device</button>
       <button type="button" id="media-upload-stop-btn" class="secondary hidden">Stop</button>
       <progress id="media-upload-progress" class="hidden" max="1" value="0"></progress>
+      <p id="media-usage-status" class="hint"></p>
       <p id="media-upload-status" class="hint" role="status"></p>
     </section>
 
@@ -132,12 +133,12 @@
 
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="../shared/supabase-sync.js?v=20261129f"></script>
+  <script src="../shared/supabase-sync.js?v=20261129r2"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="media-store.js?v=20261129f"></script>
-  <script src="media-sync.js?v=20261129f"></script>
-  <script src="thumbnail.js?v=20261129f"></script>
-  <script src="dayone-import.js?v=20261129f"></script>
-  <script src="script.js?v=20261129f"></script>
+  <script src="media-store.js?v=20261129r2"></script>
+  <script src="media-sync.js?v=20261129r2"></script>
+  <script src="thumbnail.js?v=20261129r2"></script>
+  <script src="dayone-import.js?v=20261129r2"></script>
+  <script src="script.js?v=20261129r2"></script>
 </body>
 </html>

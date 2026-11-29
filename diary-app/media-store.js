@@ -10,7 +10,7 @@
 //
 // Cloud backup (media-sync.js) is strictly additive on top of this:
 // getBlob() still answers from IndexedDB first. Only on a local miss does
-// it ask the optional remote fallback (a private Supabase Storage bucket)
+// it ask the optional remote fallback (R2 first, then the private Supabase Storage bucket)
 // and, if that has the file, caches it here for next time. Nothing here is
 // ever deleted or overwritten because of a remote failure. Thumbnail cache
 // keys ("<id>::thumb:v2") never go to the remote.
