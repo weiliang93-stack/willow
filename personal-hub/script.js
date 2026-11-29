@@ -91,6 +91,7 @@ function normalize(raw) {
   if (!s.health || typeof s.health !== "object") s.health = clone(SEED.health);
   if (!Array.isArray(s.health.scans)) s.health.scans = [];
   if (s.money != null && (typeof s.money !== "object" || Array.isArray(s.money))) delete s.money;
+  if (s.health.recovery != null && (typeof s.health.recovery !== "object" || Array.isArray(s.health.recovery))) delete s.health.recovery;
   if (!Array.isArray(s.renewals)) s.renewals = clone(SEED.renewals);
   if (!Array.isArray(s.docs)) s.docs = [];
   s.docs = s.docs.filter((d) => d && d.id !== "d-car" && !/\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
@@ -377,6 +378,31 @@ function signed(n, unit) {
   return `${s}${unit}`;
 }
 
+function renderRecovery(day) {
+  const view = L.recoveryView(state.health.recovery, day);
+  if (!view) return '<div class="card empty-card">No recovery snapshot saved yet. Run the refresh in README.md (Recovery).</div>';
+  const tiles = view.metrics
+    .map((m) => {
+      if (!m.available) return `<div class="tile tile-na"><span>${esc(m.label)}</span><b>Not available</b><small>No readings in the snapshot</small></div>`;
+      const age = m.latest.daysAgo <= 0 ? "today" : L.relativeDays(-m.latest.daysAgo);
+      const stale = m.latest.daysAgo > 3 ? " is-stale" : "";
+      const win = (w, label) => (w.n ? `${label} avg ${w.avg}${m.unit} (${w.n})` : `${label}: no readings`);
+      const delta = m.trend == null ? "" : ` · 7d vs 30d ${signed(m.trend, m.unit)}`;
+      return `<div class="tile${stale}"><span>${esc(m.label)}</span><b>${esc(m.latest.value)}${esc(m.unit)}</b>
+        <small>${esc(L.formatDayMonth(m.latest.date))} (${esc(age)})</small>
+        <small>${esc(win(m.w7, "7d"))}</small><small>${esc(win(m.w30, "30d") + delta)}</small></div>`;
+    })
+    .join("");
+  const sparks = view.metrics
+    .filter((m) => m.series.length > 1)
+    .map((m) => `<div class="card spark-card"><span>${esc(m.label)}, last ${m.series.length} readings</span>${spark(m.series, "value")}</div>`)
+    .join("");
+  const foot = view.anyData
+    ? `Newest reading ${esc(L.formatDayMonthYear(view.newest))}${view.syncedAt ? `, snapshot refreshed ${esc(L.formatDayMonthYear(view.syncedAt.slice(0, 10)))}` : ""}${view.source ? ` from ${esc(view.source)}` : ""}. Averages cover the 7 and 30 days up to today, with the number of readings in brackets; "no readings" means nothing was recorded in that window.`
+    : "The snapshot has no readings yet.";
+  return `<div class="tile-grid">${tiles}</div>${sparks}<p class="footnote">${foot}</p>`;
+}
+
 function renderHealth(day) {
   const scan = L.scanSummary(state.health.scans, day);
   const tiles = scan
@@ -416,6 +442,7 @@ function renderHealth(day) {
   return `${header("Health")}
     ${sectionHead("Body composition", "", plusButton("scan"))}${tiles}
     ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight, last ${scan.series.length} scans</span>${spark(scan.series, "weightKg")}</div>` : ""}
+    ${sectionHead("Recovery", '<span class="aside">Sleep, resting HR, HRV</span>')}${renderRecovery(day)}
     ${sectionHead("Strength", '<span class="aside">Main lifts</span>')}${strength}
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
 }

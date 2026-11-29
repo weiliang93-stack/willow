@@ -174,3 +174,65 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261130b/);
 });
+
+test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
+  const recovery = {
+    source: "Wellness Project (fictional)",
+    syncedAt: "2026-11-25T09:00:00+08:00",
+    sleep: [
+      { date: "2026-10-30", hours: 5, score: 80 },
+      { date: "2026-11-20", hours: 6, score: null },
+      { date: "2026-11-24", hours: 8, score: 90 },
+      { date: "2026-11-25", hours: 7, score: 85 },
+    ],
+    rhr: [{ date: "2026-11-24", bpm: 50 }, { date: "2026-11-25", bpm: 52 }],
+    hrv: [],
+  };
+  const v = L.recoveryView(recovery, TODAY);
+  const by = Object.fromEntries(v.metrics.map((m) => [m.key, m]));
+  assert.equal(v.anyData, true);
+  assert.equal(v.newest, "2026-11-25");
+  assert.equal(by.sleepHours.latest.value, 7);
+  assert.equal(by.sleepHours.latest.daysAgo, 0);
+  assert.equal(by.sleepHours.w7.n, 3);
+  assert.equal(by.sleepHours.w7.avg, 7);
+  assert.equal(by.sleepHours.w30.n, 4, "30-day window starts 27 Oct, so 30 Oct counts");
+  assert.equal(by.sleepHours.w30.avg, 6.5);
+  assert.equal(by.sleepHours.trend, 0.5);
+  assert.equal(by.sleepScore.w7.n, 2, "null scores are skipped, not counted as zero");
+  assert.equal(by.sleepScore.latest.value, 85);
+  assert.equal(by.rhr.w30.avg, 51);
+  assert.equal(by.hrv.available, false);
+  assert.equal(by.hrv.latest, null);
+  assert.equal(by.hrv.w7.avg, null);
+  assert.equal(by.hrv.trend, null);
+});
+
+test("recovery view: stale data keeps the latest reading but has no window average", () => {
+  const v = L.recoveryView({ rhr: [{ date: "2026-10-20", bpm: 55 }] }, TODAY);
+  const rhr = v.metrics.find((m) => m.key === "rhr");
+  assert.equal(rhr.latest.daysAgo, 36);
+  assert.equal(rhr.w7.n, 0);
+  assert.equal(rhr.w7.avg, null);
+  assert.equal(rhr.w30.avg, null);
+  assert.equal(rhr.trend, null);
+  assert.equal(v.metrics.find((m) => m.key === "sleepHours").available, false);
+});
+
+test("recovery view: missing or malformed snapshot", () => {
+  assert.equal(L.recoveryView(undefined, TODAY), null);
+  assert.equal(L.recoveryView([], TODAY), null);
+  const empty = L.recoveryView({ sleep: "bad", rhr: [{ date: "nope", bpm: 50 }, { date: "2026-11-25", bpm: "x" }] }, TODAY);
+  assert.equal(empty.anyData, false);
+  assert.equal(empty.newest, null);
+  assert.ok(empty.metrics.every((m) => !m.available));
+});
+
+test("recovery card is wired into the Health tab and the public repo holds no snapshot", () => {
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const seedText = fs.readFileSync(path.join(__dirname, "seed.js"), "utf8");
+  assert.match(script, /renderRecovery\(day\)/);
+  assert.match(script, /Not available/);
+  assert.equal(seed.PERSONAL_HUB_SEED ? seed.PERSONAL_HUB_SEED.health.recovery : seed.health.recovery, undefined);
+  assert.doesNotMatch(seedText, /recovery/i);
+});
