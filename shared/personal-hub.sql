@@ -31,3 +31,28 @@ set state = (state - 'tasks' - 'badminton'),
     updated_at = now()
 where app = 'personalhub'
   and (state ? 'tasks' or state ? 'badminton');
+
+-- 4. Refresh the Money snapshots (money.savings, money.bucketList,
+--    money.investments, money.miles). Read the Google Sheets first (read
+--    only), back up the row to a file, then run this. It merges only the
+--    `money` key and bumps updated_at; every other key is left as it is.
+--    Values below are fictional: use real ones at run time, never commit
+--    them. A blank cell is null, never 0. Leave out Anya, Zhen Ling and
+--    joint rows. Refresh a single snapshot by replacing the object under
+--    its own key; keys you leave out keep their current value.
+update app_state
+set state = jsonb_set(state, '{money}', coalesce(state->'money', '{}'::jsonb) || $money$
+{ "savings": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-01",
+    "savings": 0, "investments": 0, "cpfOa": 0, "cpfSa": 0, "cpfMa": 0, "total": 0 },
+  "bucketList": { "syncedAt": "2026-01-05T09:00:00+08:00", "items": ["Example item"],
+    "fund": { "amount": 0, "month": "2026-01" }, "monthlyContribution": { "amount": 0, "month": "2026-01" } },
+  "investments": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-05",
+    "positions": [{ "ticker": "EXAMPLE", "qty": 0, "price": 0, "currency": "USD", "valueSgd": 0,
+      "portfolioPct": 0, "costSgd": 0, "gainLossPct": 0, "gainLossSgd": 0 }],
+    "totals": { "valueSgd": 0, "costSgd": 0, "gainLossSgd": 0, "gainLossPct": 0, "xirr": 0 } },
+  "miles": { "syncedAt": "2026-01-05T09:00:00+08:00",
+    "rows": [{ "name": "Example", "points": 0, "miles": 0, "expiry": "2027-01-01", "expiring": 0 }],
+    "totalMiles": 0 } }
+$money$::jsonb, true),
+    updated_at = now()
+where app = 'personalhub';
