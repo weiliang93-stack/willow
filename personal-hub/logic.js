@@ -214,6 +214,72 @@
     };
   }
 
+  // Recovery card: reshapes the snapshot stored at health.recovery. The
+  // snapshot holds daily points per metric: sleep [{date, hours, score}],
+  // rhr [{date, bpm}], hrv [{date, ms}]. Nothing is estimated: a metric with
+  // no points is "not available", and a window with no points has no average.
+  const RECOVERY_METRICS = [
+    { key: "sleepHours", label: "Sleep", unit: "h", list: "sleep", field: "hours", digits: 1 },
+    { key: "sleepScore", label: "Sleep score", unit: "", list: "sleep", field: "score", digits: 0 },
+    { key: "rhr", label: "Resting HR", unit: " bpm", list: "rhr", field: "bpm", digits: 0 },
+    { key: "hrv", label: "HRV", unit: " ms", list: "hrv", field: "ms", digits: 0 },
+  ];
+
+  function roundTo(n, digits) {
+    const f = Math.pow(10, digits);
+    return Math.round(n * f) / f;
+  }
+
+  function recoveryPoints(recovery, metric) {
+    const list = recovery && Array.isArray(recovery[metric.list]) ? recovery[metric.list] : [];
+    const byDate = new Map();
+    for (const p of list) {
+      if (!p || !isISODate(p.date)) continue;
+      const v = p[metric.field];
+      if (typeof v !== "number" || !isFinite(v) || (metric.field === "hours" && v <= 0)) continue;
+      byDate.set(p.date, v);
+    }
+    return [...byDate.entries()].map(([date, value]) => ({ date, value })).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function windowAverage(points, today, days, digits) {
+    const from = addDays(today, -(days - 1));
+    const inside = points.filter((p) => p.date >= from && p.date <= today);
+    if (!inside.length) return { avg: null, n: 0, from, to: today };
+    const sum = inside.reduce((a, p) => a + p.value, 0);
+    return { avg: roundTo(sum / inside.length, digits), n: inside.length, from, to: today };
+  }
+
+  function recoveryView(recovery, today) {
+    if (!recovery || typeof recovery !== "object" || Array.isArray(recovery)) return null;
+    const metrics = RECOVERY_METRICS.map((m) => {
+      const points = recoveryPoints(recovery, m);
+      const last = points.length ? points[points.length - 1] : null;
+      const w7 = windowAverage(points, today, 7, m.digits);
+      const w30 = windowAverage(points, today, 30, m.digits);
+      const trend = w7.avg != null && w30.avg != null && w7.n > 0 && w30.n > 0 ? roundTo(w7.avg - w30.avg, m.digits) : null;
+      return {
+        key: m.key,
+        label: m.label,
+        unit: m.unit,
+        available: !!last,
+        latest: last ? { date: last.date, value: last.value, daysAgo: diffDays(last.date, today) } : null,
+        w7,
+        w30,
+        trend,
+        series: points.slice(-30),
+      };
+    });
+    const dates = metrics.filter((m) => m.latest).map((m) => m.latest.date);
+    return {
+      source: typeof recovery.source === "string" ? recovery.source : "",
+      syncedAt: typeof recovery.syncedAt === "string" ? recovery.syncedAt : "",
+      newest: dates.length ? dates.sort()[dates.length - 1] : null,
+      metrics,
+      anyData: metrics.some((m) => m.available),
+    };
+  }
+
   // Reads the training app's own log (one row per set) without changing it.
   function strengthView(log, today, lifts) {
     const names = Array.isArray(lifts) && lifts.length ? lifts : MAIN_LIFTS;
@@ -308,6 +374,7 @@
     currentAway,
     realScans,
     scanSummary,
+    recoveryView,
     strengthView,
     trainingDays,
     renewalsView,
