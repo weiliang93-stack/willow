@@ -9,7 +9,7 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs:
 | Renewals | His own insurance renewals, personal key dates, Drive links | `familyhub.insurance` (read-only), `renewals` and `docs` in the row. The car stays in the Family Hub only. |
 | Diary | The existing diary app, embedded unchanged | `../diary-app/` iframe; that app owns the `diary` row |
 | Workout | The existing training app, embedded unchanged | `../training-app/` iframe; that app owns the `training` row |
-| Budget | The existing expense tracker, embedded unchanged | `../expense-tracker/` iframe; that app owns the `expenses` row |
+| Money | A read-only summary (savings and investments, IBKR holdings, bucket list, miles, trip spend) with the existing expense tracker embedded unchanged below it. Replaces the old Budget tab. | Summary cards: `money.*` snapshots in the row and the trip rows of `expenses_automation` (read-only). Tracker: `../expense-tracker/` iframe; that app owns the `expenses` row |
 
 Live after merge: https://weiliang93-stack.github.io/willow/personal-hub/
 
@@ -19,10 +19,12 @@ Sign in with the existing willow Supabase account (same as the other apps).
 
 - `index.html` — shell and tabs. Loads `../family-hub/style.css` for the shared look, then `style.css` for additions. Bump `?v=` on every change.
 - `logic.js` — dates, shift classification and clashes, scans, strength, renewals. No network.
-- `script.js` — sign-in, reads, rendering, editor. Diary, Workout and Budget are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
+- `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots and trip rows, formats figures, builds the card HTML. All money code lives here and nowhere else.
+- `money.test.cjs` — `node --test personal-hub/money.test.cjs` (fictional data)
+- `script.js` — sign-in, reads, rendering, editor. Diary, Workout and the tracker under the Money cards are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
 - `seed.js` — generic starting document (written once if no row exists).
 - `logic.test.cjs` — `node --test personal-hub/logic.test.cjs`
-- `embed-layout.test.cjs` — phone-width layout check for the six-tab bar and full-height embeds. Needs a local Chrome (`google-chrome`). It writes a fixture screenshot under `screenshots/` (stub content, not committed).
+- `embed-layout.test.cjs` — phone-width layout check for the six-tab bar, the full-height embeds and the Money panel (cards above a usable tracker frame). Needs a local Chrome (`google-chrome`). It writes a fixture screenshot under `screenshots/` (stub content, not committed).
 - `../supabase/functions/personal-calendar/` — on-demand primary-calendar read. `node --experimental-strip-types --test supabase/functions/personal-calendar/classify.test.ts`
 - `../shared/personal-hub.sql` — insert template and `jsonb_set` refresh snippets.
 
@@ -30,7 +32,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
 
 - The repo is public. Code, schema and fictional test data only. Real scans, names and dates go into the live row by SQL.
 - The page writes only `app_state` where `app = 'personalhub'`. It reads `familyhub` and `training` and never writes them. It does not read or write `diary` or `expenses`.
-- No money records in this hub's own code or row: no expenses, income, investments or net worth, and no amounts from insurance data. The Budget tab only frames the existing expense-tracker, which keeps doing its own saves. Prefer that app over the money shell so this tab does not nest a second tab bar or pull investment figures into the hub.
+- Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page reads the `expenses_automation` row for trip spend and never writes it, and it never reads or writes the `expenses` row (the embedded tracker does its own saves). No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
 - Telegram `/diary` and `/exp`, and the sheet syncs, are untouched: they still talk to the same app rows the embedded apps already own.
 - Never store NRICs, passport numbers, policy numbers, card numbers or booking codes. Passport is the expiry date only.
 - Nothing on this page contacts anyone (no MediList leads, no patients).
@@ -53,6 +55,19 @@ Sign in with the existing willow Supabase account (same as the other apps).
 ```
 
 Event `kind`: `clinic`, `cover`, `locum`, `tm-wc`, `tm-fhg`, `meeting`, `badminton`, `away`, `off`.
+
+The Money tab also reads `money` (written by SQL only, same style as scans):
+
+```json
+"money": {
+  "savings": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-01", "savings": 0, "investments": 0, "cpfOa": 0, "cpfSa": 0, "cpfMa": 0, "total": 0 },
+  "bucketList": { "syncedAt": "…", "items": ["Example item"], "fund": { "amount": 0, "month": "2026-01" }, "monthlyContribution": { "amount": 0, "month": "2026-01" } },
+  "investments": { "syncedAt": "…", "asOf": "2026-01-05", "positions": [{ "ticker": "EXAMPLE", "qty": 0, "price": 0, "currency": "USD", "valueSgd": 0, "portfolioPct": 0, "costSgd": 0, "gainLossPct": 0, "gainLossSgd": 0 }], "totals": { "valueSgd": 0, "costSgd": 0, "gainLossSgd": 0, "gainLossPct": 0, "xirr": 0 } },
+  "miles": { "syncedAt": "…", "rows": [{ "name": "Example", "points": 0, "miles": 0, "expiry": "2027-01-01", "expiring": 0 }], "totalMiles": 0 }
+}
+```
+
+Every number may be `null`; the card then says "Not available". `expiry` is an ISO date or the sheet's own text (for example `NIL`).
 
 Edit in the app: personal renewals, Drive links and full scans. The work snapshot and his insurance dates are read-only on the page. Insurance dates are read from the Family Hub, not stored here.
 
@@ -84,6 +99,28 @@ Refresh (by hand or by an agent; there is no cron):
 4. Reload the page. The footnote shows the newest reading date and when the snapshot was refreshed.
 
 If the Apple Health import into the Wellness Project stops (it has gaps), the card keeps showing the last readings with their dates and says "no readings" for the windows. Re-run the refresh after the import resumes.
+
+## Money snapshot refresh
+
+The cards show whatever the last sync wrote. There is no cron; an agent or Wei Liang refreshes it on request (monthly after he updates the sheets is enough). Read the sheets only (Drive connector `sheets_read_range`, `sheets_get_spreadsheet`); never write to them.
+
+Sources and rules (find things by label or date, not by a fixed cell, because rows and columns shift):
+
+| Key | Sheet and tab | What to read |
+|---|---|---|
+| `money.savings` | TeoLoh Financial Planning, `Balances` | The WEI LIANG block (rows Savings, Investments, CPF OA, CPF SA, CPF MA, Total, about A5:B10). Use the month column with the latest date in the "Updated On" header row that has values (read with raw numbers). Record that header date as `asOf`. Never read the ZHEN LING or JOINT ACCOUNT rows. |
+| `money.bucketList` | TeoLoh Financial Planning, `Rich Life`; LWL Income & Expenses & Savings, latest monthly tab | Items: column C (Wei Liang), under BUCKET LIST, rows 2 to 14. Never column B. Fund: the "Bucket List" label under "Annual Funds"; monthly amount: the "Bucket List" label under "Savings Breakdown". The latest tab is the newest month by title (titles are not consistent); the month comes from cell A1. |
+| `money.investments` | LWL Portfolio Tracking Spreadsheet, `Summary` | The holdings table (header row 1: Ticker, QTY, Current Price, Currency, SGD Equivalent, Portfolio %, SGD Cost Basis and the gain columns) down to the first blank ticker, plus the Total Value, Total Cost, Gain/Loss, Gain/Loss % and XIRR cells found by label. Leave out the Equity Summary advisory lines. Prices are live quotes, so `asOf` is the sync day. |
+| `money.miles` | TeoLoh Financial Planning, `Miles` | Rows of the LWL block only (A1:E9: Points, Miles, Expiry date, Expiring Points/Miles; stop at the Total row). The TZL block below is not his. Dates come back as serial numbers; store ISO dates, and keep text such as `NIL` or `NA` as text. |
+
+Steps:
+
+1. Back up the `personalhub` row to a file first.
+2. Build the four snapshot objects with a `syncedAt` each. A blank cell is `null`, never zero. Anything you cannot find stays out and the card says "Not available".
+3. Run the `money` snippet in `shared/personal-hub.sql`. It merges only the `money` key and bumps `updated_at`; every other key is untouched. Re-read the row first.
+4. Compare the other top-level keys before and after (they must be identical), then reload the page.
+
+Trip spend is not snapshotted: the page reads `expenses_automation.excludedExpenses` rows with `type = 'trip'` live, grouped by trip name, read-only.
 
 ## Deploy steps (only after the PR is merged and Wei Liang says go)
 

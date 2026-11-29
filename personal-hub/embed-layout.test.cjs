@@ -177,8 +177,8 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
 
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const tabbarMatch = html.match(/<nav class="tabbar"[\s\S]*?<\/nav>/);
-  const embedsMatch = html.match(/<section id="embed-diary"[\s\S]*?<\/section>\s*<section id="embed-workout"[\s\S]*?<\/section>\s*<section id="embed-budget"[\s\S]*?<\/section>/);
-  assert.ok(tabbarMatch && embedsMatch, "index.html has the tab bar and three embed panels");
+  const embedsMatch = html.match(/<section id="embed-diary"[\s\S]*?<\/section>\s*<section id="embed-workout"[\s\S]*?<\/section>\s*<section id="embed-money"[\s\S]*?<\/section>/);
+  assert.ok(tabbarMatch && embedsMatch, "index.html has the tab bar and three embed panels (the third is Money: summary above the tracker)");
 
   const fixture = `<!DOCTYPE html>
 <html lang="en">
@@ -199,15 +199,16 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
   </div>
   <script>
     const stub = "data:text/html;charset=utf-8," + encodeURIComponent(
-      "<!DOCTYPE html><title>stub</title><body style=\\"margin:0;min-height:100%;background:#efe4d6;display:flex;align-items:center;justify-content:center;font:600 18px Outfit,sans-serif;color:#2a2622\\">Budget app</body>"
+      "<!DOCTYPE html><title>stub</title><body style=\\"margin:0;min-height:100%;background:#efe4d6;display:flex;align-items:center;justify-content:center;font:600 18px Outfit,sans-serif;color:#2a2622\\">Expense tracker app</body>"
     );
-    const panel = document.getElementById("embed-budget");
+    const panel = document.getElementById("embed-money");
     panel.hidden = false;
     panel.classList.add("is-on");
-    const frame = document.getElementById("embed-budget-frame");
+    document.getElementById("money-summary").innerHTML = '<div class="section-head"><h2>Savings</h2></div><div class="card list-card money-card"><div class="money-row"><span class="money-label">Fixture row</span><b class="money-value">Not available</b></div></div>'.repeat(6);
+    const frame = document.getElementById("embed-money-frame");
     frame.src = stub;
     document.querySelectorAll(".tabbar button").forEach((button) => {
-      const on = button.dataset.tab === "budget";
+      const on = button.dataset.tab === "money";
       button.classList.toggle("is-on", on);
     });
     function measure() {
@@ -215,6 +216,8 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
       const vh = window.innerHeight;
       const tabbar = document.querySelector(".tabbar").getBoundingClientRect();
       const iframe = frame.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      const summary = document.getElementById("money-summary").getBoundingClientRect();
       const tabs = [...document.querySelectorAll(".tabbar button")].map((button) => {
         const r = button.getBoundingClientRect();
         return { tab: button.dataset.tab, x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
@@ -224,6 +227,8 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
         tabCount: tabs.length,
         tabs,
         tabbar: { x: tabbar.x, y: tabbar.y, w: tabbar.width, h: tabbar.height, top: tabbar.top, bottom: tabbar.bottom },
+        panel: { top: pr.top, bottom: pr.bottom, h: pr.height, scrollH: panel.scrollHeight, clientH: panel.clientHeight },
+        summary: { top: summary.top, bottom: summary.bottom, h: summary.height },
         iframe: { x: iframe.x, y: iframe.y, w: iframe.width, h: iframe.height, top: iframe.top, bottom: iframe.bottom },
       };
       let hold = document.getElementById("layout-metrics");
@@ -246,7 +251,7 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
   const fixturePath = path.join(ROOT, fixtureName);
   fs.writeFileSync(fixturePath, fixture);
   fs.mkdirSync(SHOT_DIR, { recursive: true });
-  const shotPath = path.join(SHOT_DIR, "phone-390x844-budget.png");
+  const shotPath = path.join(SHOT_DIR, "phone-390x844-money.png");
 
   const server = await startServer(ROOT);
   const port = server.address().port;
@@ -256,7 +261,7 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
     assert.ok(m.vw >= 360 && m.vw <= 430, `viewport width should be phone-like, got ${m.vw}`);
     assert.equal(m.tabCount, 6);
     const names = m.tabs.map((tab) => tab.tab);
-    assert.deepEqual(names, ["week", "health", "renewals", "diary", "workout", "budget"]);
+    assert.deepEqual(names, ["week", "health", "renewals", "diary", "workout", "money"]);
     for (const tab of m.tabs) {
       assert.ok(tab.w >= 20, `${tab.tab} should be wide enough to tap, got ${tab.w}`);
       assert.ok(tab.x >= -1, `${tab.tab} overflows left (${tab.x})`);
@@ -264,8 +269,10 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
       assert.ok(tab.y >= 0 && tab.bottom <= m.vh + 1, `${tab.tab} is not fully in the viewport`);
     }
     assert.ok(m.tabbar.bottom <= m.vh + 1 && m.tabbar.top < m.vh, "tab bar is on screen");
-    assert.ok(m.iframe.h > 200, `embed should be full-height, got ${m.iframe.h}`);
-    assert.ok(m.iframe.bottom <= m.tabbar.top + 2, `iframe (${m.iframe.bottom}) must not cover the tab bar (${m.tabbar.top})`);
+    assert.ok(m.iframe.h >= 500, `tracker frame should stay usable, got ${m.iframe.h}`);
+    assert.ok(m.summary.h > 100 && m.summary.top <= m.iframe.top, "summary cards sit above the tracker");
+    assert.ok(m.panel.scrollH > m.panel.clientH, "panel scrolls so the tracker is reachable below the cards");
+    assert.ok(m.panel.bottom <= m.tabbar.top + 2, `panel (${m.panel.bottom}) must not cover the tab bar (${m.tabbar.top})`);
     assert.ok(fs.statSync(shotPath).size > 1000, "screenshot was written");
   } finally {
     server.close();
