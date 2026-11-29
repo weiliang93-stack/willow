@@ -731,8 +731,17 @@ function setupMediaSync() {
   const client = typeof SupaSync.getClient === "function" ? SupaSync.getClient() : null;
   if (!client || typeof MediaSync === "undefined") return;
   mediaSync = MediaSync.create({ client, store: MediaStore, mimeFor: (id) => (uniqueAttachments().find((a) => a.id === id) || {}).mimeType || "" });
-  // On a local miss MediaStore.getBlob asks the private bucket and caches a hit.
+  // On a local miss MediaStore.getBlob asks R2 first, then the Supabase bucket, and caches a hit.
   MediaStore.setRemoteFallback((id) => mediaSync.fetchRemote(id));
+  refreshMediaUsage();
+}
+
+function refreshMediaUsage() {
+  const el = document.getElementById("media-usage-status");
+  if (!el || !mediaSync || typeof mediaSync.getUsage !== "function") return;
+  mediaSync.getUsage().then((u) => {
+    if (u && u.ok) el.textContent = MediaSync.describeUsage(u);
+  }).catch(() => {});
 }
 
 function uniqueAttachments() {
@@ -749,7 +758,7 @@ function backupInBackground(attachments) {
     .uploadPending(attachments)
     .then((s) => {
       if (mediaUploadRunning || !s.ok) return;
-      if (s.stoppedReason === "quota") mediaUploadStatusEl.textContent = "Cloud storage is full (free plan: 1 GB), so new photos and videos are only on this device. Free up space or upgrade, then tap “Upload photos & videos from this device”.";
+      if (s.stoppedReason === "quota") mediaUploadStatusEl.textContent = MediaSync.CAP_MESSAGE + " New photos and videos stay on this device."
       else if (s.failed || s.stoppedReason) mediaUploadStatusEl.textContent = "Some new photos or videos haven't been backed up yet. Tap “Upload photos & videos from this device” to finish.";
     })
     .catch(() => {});
@@ -794,16 +803,23 @@ mediaUploadBtn.addEventListener("click", async () => {
     const found = [`${plan.pending.length} to upload (${MediaSync.formatBytes(plan.pendingBytes)})`];
     if (plan.alreadyRemote) found.push(`${plan.alreadyRemote} already uploaded`);
     if (plan.notLocal) found.push(`${plan.notLocal} not on this device`);
+    if (plan.atCap) {
+      mediaUploadStatusEl.textContent = MediaSync.CAP_MESSAGE;
+      refreshMediaUsage();
+      return;
+    }
+
     if (!plan.pending.length) {
       mediaUploadStatusEl.textContent = plan.notLocal && !plan.alreadyRemote
         ? `Nothing to upload from this device: ${plan.notLocal} photos/videos aren't here. Open the diary on the device and browser where they show up, then tap again.`
         : `Nothing left to upload. ${found.join(", ")}.`;
+      refreshMediaUsage();
       return;
     }
 
     let question = `Upload ${plan.pending.length} photos/videos (${MediaSync.formatBytes(plan.pendingBytes)}) to your private cloud storage?\n\nKeep this screen open until it finishes. Nothing on this device is deleted.`;
     if (plan.overFreeTier) {
-      question += `\n\nHeads up: with what is already uploaded that comes to ${MediaSync.formatBytes(plan.projectedBytes)}, over the 1 GB free plan. Photos go first, then videos. If the limit is hit, uploading stops and everything uploaded so far is kept.`;
+      question += `\n\nHeads up: with what is already uploaded that comes to ${MediaSync.formatBytes(plan.projectedBytes)}, over the 9.5 GB pause point of the free 10 GB. Photos go first, then videos. If the cap is hit, uploading stops so you are never charged, and everything uploaded so far is kept.`;
     }
     if (!plan.remoteKnown) question += "\n\nCouldn't check what is already uploaded; duplicates are skipped safely.";
     if (!confirm(question)) {
@@ -821,6 +837,7 @@ mediaUploadBtn.addEventListener("click", async () => {
       },
     });
     mediaUploadStatusEl.textContent = MediaSync.describeSummary(summary, plan);
+    refreshMediaUsage();
   } catch (err) {
     mediaUploadStatusEl.textContent = `Upload stopped: ${err.message}. Nothing on this device was changed. Tap again to resume.`;
   } finally {

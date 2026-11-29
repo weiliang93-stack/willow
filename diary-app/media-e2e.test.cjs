@@ -117,6 +117,7 @@ const STUB = `<script>
   const mk = (id, n) => ({ id: "entry" + n, date: today, title: "", text: "fictional entry " + n, createdAt: "2026-01-0" + n + "T00:00:00Z", updatedAt: "2026-01-0" + n + "T00:00:00Z",
     attachments: id ? [{ id, name: id + ".jpg", mimeType: "image/jpeg", kind: "image" }] : [] });
   localStorage.setItem("diaryApp.entries", JSON.stringify([mk("photoaaa01", 1), mk("photobbb02", 2), mk("photoccc03", 3), mk("photogone04", 4)]));
+  window.DIARY_R2_WORKER_URL = "";
   window.__bucket = new Map();
   window.__uploads = [];
   window.__downloads = [];
