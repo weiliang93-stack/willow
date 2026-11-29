@@ -25,6 +25,21 @@ $scans$::jsonb, true),
     updated_at = now()
 where app = 'personalhub';
 
+-- 2b. Refresh the Recovery snapshot (health.recovery). Back up the row first,
+--     re-read it, then run this. It replaces only {health,recovery}; every
+--     other key, including health.scans, is left as it is. Values below are
+--     fictional; use real ones at run time, never commit them. One point per
+--     day, drop days with no value (never write zeros), "score" may be null.
+update app_state
+set state = jsonb_set(state, '{health,recovery}', $recovery$
+{ "source": "Wellness Project (Apple Health import)", "syncedAt": "2026-01-05T09:00:00+08:00",
+  "sleep": [{ "date": "2026-01-04", "hours": 7.2, "score": 82 }],
+  "rhr":   [{ "date": "2026-01-04", "bpm": 52 }],
+  "hrv":   [{ "date": "2026-01-04", "ms": 48 }] }
+$recovery$::jsonb, true),
+    updated_at = now()
+where app = 'personalhub';
+
 -- 3. Drop leftover habit / badminton keys from an older row.
 update app_state
 set state = (state - 'tasks' - 'badminton'),

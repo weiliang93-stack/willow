@@ -5,7 +5,7 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs:
 | Tab | Shows | Source |
 |---|---|---|
 | Week | Clinic, locum and TM shifts for this week and next, next shift, trips as "away", clashes, badminton games from the calendar | `personal-calendar` Edge Function (live), else `workSnapshot` in the row |
-| Health | Latest full scale scan with change, weight sparkline, top set per main lift | `health.scans` in the row; strength read live from the `training` row |
+| Health | Latest full scale scan with change, weight sparkline, Recovery card (sleep, sleep score, resting HR, HRV with 7- and 30-day averages), top set per main lift | `health.scans` and `health.recovery` in the row; strength read live from the `training` row |
 | Renewals | His own insurance renewals, personal key dates, Drive links | `familyhub.insurance` (read-only), `renewals` and `docs` in the row. The car stays in the Family Hub only. |
 | Diary | The existing diary app, embedded unchanged | `../diary-app/` iframe; that app owns the `diary` row |
 | Workout | The existing training app, embedded unchanged | `../training-app/` iframe; that app owns the `training` row |
@@ -70,6 +70,35 @@ The Money tab also reads `money` (written by SQL only, same style as scans):
 Every number may be `null`; the card then says "Not available". `expiry` is an ISO date or the sheet's own text (for example `NIL`).
 
 Edit in the app: personal renewals, Drive links and full scans. The work snapshot and his insurance dates are read-only on the page. Insurance dates are read from the Family Hub, not stored here.
+
+## Recovery (`health.recovery`)
+
+The Recovery card on the Health tab reads a snapshot stored in the live row. The repo never holds real values; the snapshot is written by SQL, the same way as scans.
+
+Shape (fictional values):
+
+```json
+{ "source": "Wellness Project (Apple Health import)", "syncedAt": "2026-01-05T09:00:00+08:00",
+  "sleep": [{ "date": "2026-01-04", "hours": 7.2, "score": 82 }],
+  "rhr":   [{ "date": "2026-01-04", "bpm": 52 }],
+  "hrv":   [{ "date": "2026-01-04", "ms": 48 }] }
+```
+
+Rules the card follows:
+
+- One point per day and metric, newest 30 or so days. `score` may be `null`.
+- A metric with no points shows "Not available". Nothing is estimated or filled in.
+- The big number is the latest reading with its date. The 7-day and 30-day averages cover the days up to today (Singapore), with the number of readings in brackets. If the snapshot is older than the window it says "no readings" instead of averaging old data.
+- "7d vs 30d" is the 7-day average minus the 30-day average, shown only when both windows have readings.
+
+Refresh (by hand or by an agent; there is no cron):
+
+1. Pull the last 30 days from the Wellness Project connector: `list_sleep` (duration, score) and `list_wearable_data` (resting heart rate, HRV), each in a window of at most 31 days. The connector's free tier allows 3 analysis calls a day, so fetch both in one session. Drop days with no value rather than writing zeros.
+2. Back up the `personalhub` row to a file first.
+3. Run the `health.recovery` snippet in `shared/personal-hub.sql`. It uses `jsonb_set` on that one path and bumps `updated_at`, so no other key changes. Re-read the row right before writing; if the page edited it meanwhile, only your path is replaced.
+4. Reload the page. The footnote shows the newest reading date and when the snapshot was refreshed.
+
+If the Apple Health import into the Wellness Project stops (it has gaps), the card keeps showing the last readings with their dates and says "no readings" for the windows. Re-run the refresh after the import resumes.
 
 ## Money snapshot refresh
 
