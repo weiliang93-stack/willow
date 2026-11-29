@@ -133,7 +133,7 @@ test("seed and repo files carry no identifiers or money", () => {
   assert.ok(!/[STFG]\d{7}[A-Z]/.test(text), "no NRIC-shaped strings");
   assert.ok(!/\b[A-Z]\d{7}[A-Z]\b/.test(text), "no passport-shaped strings");
   assert.ok(!/\$\s?\d/.test(text), "no amounts");
-  for (const file of ["script.js", "logic.js", "seed.js", "index.html", "README.md"]) {
+  for (const file of ["script.js", "logic.js", "money.js", "seed.js", "index.html", "README.md"]) {
     const body = fs.readFileSync(path.join(__dirname, file), "utf8");
     assert.ok(!/calendar\.google\.com\/calendar\/ical\//.test(body), `${file} has no iCal address`);
     assert.ok(!/[STFG]\d{7}[A-Z]/.test(body), `${file} has no NRIC-shaped strings`);
@@ -150,7 +150,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-  for (const tab of ["week", "health", "renewals", "diary", "workout", "budget"]) {
+  for (const tab of ["week", "health", "renewals", "diary", "workout", "money"]) {
     assert.match(html, new RegExp(`data-tab="${tab}"`));
   }
   assert.match(html, /data-src="\.\.\/diary-app\/"/);
@@ -158,11 +158,19 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(html, /data-src="\.\.\/expense-tracker\/"/);
   assert.doesNotMatch(html, /data-src="\.\.\/money\//);
   assert.doesNotMatch(html, /data-tab="habits"/);
-  assert.match(script, /const TABS = \["week", "health", "renewals", "diary", "workout", "budget"\]/);
+  assert.match(script, /const TABS = \["week", "health", "renewals", "diary", "workout", "money"\]/);
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["'](?:expenses|diary|training|investment)["']/);
   assert.doesNotMatch(script, /pullState\(\s*["'](?:expenses|diary|investment)["']/);
   assert.match(script, /pullState\(\s*["']training["']\)|pullState\("training"\)/, "Health still reads the training row");
-  assert.doesNotMatch(script, /formatMoney|monthlyBudget|currentBalance/);
+  assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["']expenses_automation["']/);
+  // Money code lives only in money.js: no figure formatting or finance fields elsewhere.
+  const logicSrc = fs.readFileSync(path.join(__dirname, "logic.js"), "utf8");
+  for (const [name, src] of [["script.js", script], ["logic.js", logicSrc]]) {
+    assert.doesNotMatch(src, /formatMoney|monthlyBudget|currentBalance|excludedExpenses|tripSpend\(/, `${name} has no money code`);
+  }
+  assert.match(html, /<script src="money\.js\?v=/, "money.js is loaded before script.js");
+  assert.ok(html.indexOf("money.js") < html.indexOf("script.js?v="), "money.js loads first");
+  assert.match(script, /M\.summaryHtml\(/);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261129d/);
+  assert.match(html, /\?v=20261130b/);
 });

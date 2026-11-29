@@ -2,20 +2,23 @@
 // family hub: read fresh before every write, write only "personalhub",
 // pause edits if the row could not be read. The family hub (insurance
 // dates only — not the car), training and calendar data are read-only
-// here. Diary, Workout and Budget tabs iframe the existing apps; this
+// here. Diary and Workout tabs iframe the existing apps and the Money tab
+// shows a read-only summary above the existing expense tracker; this
 // file never reads or writes their app_state rows (Health still reads
-// "training" only). invokeFunction returns { ok, data }; unwrap data
+// "training" only; Money reads the trip rows of "expenses_automation",
+// read-only). invokeFunction returns { ok, data }; unwrap data
 // the same way the family hub does.
 const L = window.PersonalHubLogic;
+const M = window.PersonalHubMoney;
 const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "renewals", "diary", "workout", "budget"];
+const TABS = ["week", "health", "renewals", "diary", "workout", "money"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
-  budget: { src: "../expense-tracker/", title: "Budget tracker" },
+  money: { src: "../expense-tracker/", title: "Expense tracker" },
 };
 const FAMILY_HUB_URL = "../family-hub/";
 const TRAINING_URL = "../training-app/";
@@ -29,7 +32,8 @@ let seededThisSession = false;
 let saveChain = Promise.resolve();
 let familyState = null;
 let trainingLog = null;
-let readStatus = { family: "loading", training: "loading" };
+let readStatus = { family: "loading", training: "loading", trips: "loading" };
+let tripRows = null;
 let calEvents = [];
 let calStatus = "loading";
 let toastTimer = 0;
@@ -86,6 +90,7 @@ function normalize(raw) {
   if (!Array.isArray(s.workSnapshot.events)) s.workSnapshot.events = [];
   if (!s.health || typeof s.health !== "object") s.health = clone(SEED.health);
   if (!Array.isArray(s.health.scans)) s.health.scans = [];
+  if (s.money != null && (typeof s.money !== "object" || Array.isArray(s.money))) delete s.money;
   if (!Array.isArray(s.renewals)) s.renewals = clone(SEED.renewals);
   if (!Array.isArray(s.docs)) s.docs = [];
   s.docs = s.docs.filter((d) => d && d.id !== "d-car" && !/\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
@@ -138,14 +143,15 @@ function signedIn() {
 async function boot(user) {
   currentUser = user || null;
   revealApp();
-  const saved = localStorage.getItem(TAB_KEY);
+  const savedRaw = localStorage.getItem(TAB_KEY);
+  const saved = savedRaw === "budget" ? "money" : savedRaw;
   if (TABS.includes(saved)) ui.tab = saved;
 
   if (!signedIn()) {
     state = normalize(loadLocal() || clone(SEED));
     editsPaused = false;
     calStatus = "signed-out";
-    readStatus = { family: "signed-out", training: "signed-out" };
+    readStatus = { family: "signed-out", training: "signed-out", trips: "signed-out" };
     render();
     return;
   }
@@ -177,10 +183,12 @@ async function boot(user) {
 }
 
 async function loadReadOnly() {
-  const [family, training] = await Promise.all([SupaSync.pullState("familyhub"), SupaSync.pullState("training")]);
+  const [family, training, automation] = await Promise.all([SupaSync.pullState("familyhub"), SupaSync.pullState("training"), SupaSync.pullState("expenses_automation")]);
+  // Read-only: only the trip rows are summarised on the Money tab.
+  tripRows = automation && automation.state ? M.tripSpendFromRow(automation.state) : null;
   familyState = family && family.state ? family.state : null;
   trainingLog = training && training.state && Array.isArray(training.state.log) ? training.state.log : null;
-  readStatus = { family: familyState ? "ready" : "unavailable", training: trainingLog ? "ready" : "unavailable" };
+  readStatus = { family: familyState ? "ready" : "unavailable", training: trainingLog ? "ready" : "unavailable", trips: tripRows ? "ready" : "unavailable" };
   render();
 }
 
@@ -462,6 +470,14 @@ function ensureEmbed(tab) {
   if (!frame.getAttribute("src")) frame.src = frame.dataset.src || EMBED_TABS[tab].src;
 }
 
+function renderMoneySummary() {
+  const box = document.getElementById("money-summary");
+  if (!box) return;
+  box.innerHTML = state
+    ? `${header("Money")}${M.summaryHtml(state.money, tripRows, readStatus.trips, today())}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
+    : `${header("Money")}<div class="card empty-card">Loading…</div>`;
+}
+
 function render() {
   const embed = isEmbedTab(ui.tab);
   if (!state && !embed) return;
@@ -477,6 +493,7 @@ function render() {
     panel.classList.toggle("is-on", on);
   });
   if (embed) {
+    if (ui.tab === "money") renderMoneySummary();
     ensureEmbed(ui.tab);
   } else if (state) {
     const day = today();
