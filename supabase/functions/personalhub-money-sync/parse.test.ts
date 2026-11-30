@@ -3,7 +3,7 @@
 // All data here is fictional.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { latestMonthTab, parseBucketFund, parseBucketItems, parseInvestments, parseMiles, parseSavings, serialToISO } from "./parse.ts";
+import { parseInvestments, parseMiles, parseSavings, serialToISO } from "./parse.ts";
 
 test("serial dates", () => {
   assert.equal(serialToISO(46296), "2026-10-01");
@@ -49,45 +49,6 @@ test("savings: missing block or rows throws instead of guessing", () => {
   const g = balances.map((r) => r.slice());
   g[6] = ["", "Something else", 1, 2, 3];
   assert.throws(() => parseSavings(g), /missing rows: cpfOa/);
-});
-
-const richLife = [
-  ["", "ZHEN LING", "WEI LIANG"],
-  ["BUCKET LIST", "Her one", "Fiji"],
-  ["", "Her two", "Aurora"],
-  ["", "", ""],
-  ["", "", "Safari"],
-  ["FRIENDS & FAMILY", "Her dinner", "His dinner"],
-];
-
-test("bucket items come from the Wei Liang column only, to the next section", () => {
-  assert.deepEqual(parseBucketItems(richLife), ["Fiji", "Aurora", "Safari"]);
-  assert.throws(() => parseBucketItems([["", "ZHEN LING"]]), /WEI LIANG/);
-});
-
-test("latest monthly tab by title", () => {
-  const t = latestMonthTab(["Fixed Expense", "Saving Goals", "October 2026", "Sep 2026", "Oct 2020 ", "July 2025"]);
-  assert.deepEqual(t, { title: "October 2026", ym: "2026-10" });
-  assert.equal(latestMonthTab(["Fixed Expense"]), null);
-});
-
-const month = [
-  [46296],
-  [],
-  ["Budget Analysis", "", "", "", "Savings Breakdown"],
-  ["Income Breakdown", "Amount", "%income", "", "Total savings", 50],
-  ["Fixed Expense", 1, 0.1, "", "Fixed Annual", 2, 0.1],
-  ["", "", "", "", "Bucket List", 0, 0],
-  [],
-  ["Net worth", "", "", "", "", "", "Annual Funds:", 7],
-  ["Current Assets", "", "", "", "", "", "Emergency Funds", 10],
-  ["", "", "", "", "", "", "Bucket List", 95],
-];
-
-test("bucket fund: both labelled rows, month from A1", () => {
-  const b = parseBucketFund(month, "October 2026");
-  assert.deepEqual(b, { fund: 95, monthlyContribution: 0, month: "2026-10" });
-  assert.throws(() => parseBucketFund([[1]], "October 2026"), /Annual Funds/);
 });
 
 const summary = [

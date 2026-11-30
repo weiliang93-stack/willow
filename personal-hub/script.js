@@ -5,8 +5,7 @@
 // here. Diary and Workout tabs iframe the existing apps and the Money tab
 // shows a read-only summary above the existing expense tracker; this
 // file never reads or writes their app_state rows (Health still reads
-// "training" only; Money reads the trip rows of "expenses_automation",
-// read-only). invokeFunction returns { ok, data }; unwrap data
+// "training" only; the Money cards read only this app's own row). invokeFunction returns { ok, data }; unwrap data
 // the same way the family hub does.
 const L = window.PersonalHubLogic;
 const M = window.PersonalHubMoney;
@@ -32,8 +31,7 @@ let seededThisSession = false;
 let saveChain = Promise.resolve();
 let familyState = null;
 let trainingLog = null;
-let readStatus = { family: "loading", training: "loading", trips: "loading" };
-let tripRows = null;
+let readStatus = { family: "loading", training: "loading" };
 let calEvents = [];
 let calStatus = "loading";
 let toastTimer = 0;
@@ -152,7 +150,7 @@ async function boot(user) {
     state = normalize(loadLocal() || clone(SEED));
     editsPaused = false;
     calStatus = "signed-out";
-    readStatus = { family: "signed-out", training: "signed-out", trips: "signed-out" };
+    readStatus = { family: "signed-out", training: "signed-out" };
     render();
     return;
   }
@@ -184,12 +182,10 @@ async function boot(user) {
 }
 
 async function loadReadOnly() {
-  const [family, training, automation] = await Promise.all([SupaSync.pullState("familyhub"), SupaSync.pullState("training"), SupaSync.pullState("expenses_automation")]);
-  // Read-only: only the trip rows are summarised on the Money tab.
-  tripRows = automation && automation.state ? M.tripSpendFromRow(automation.state) : null;
+  const [family, training] = await Promise.all([SupaSync.pullState("familyhub"), SupaSync.pullState("training")]);
   familyState = family && family.state ? family.state : null;
   trainingLog = training && training.state && Array.isArray(training.state.log) ? training.state.log : null;
-  readStatus = { family: familyState ? "ready" : "unavailable", training: trainingLog ? "ready" : "unavailable", trips: tripRows ? "ready" : "unavailable" };
+  readStatus = { family: familyState ? "ready" : "unavailable", training: trainingLog ? "ready" : "unavailable" };
   render();
 }
 
@@ -552,7 +548,7 @@ function renderMoneySummary() {
   const box = document.getElementById("money-summary");
   if (!box) return;
   box.innerHTML = state
-    ? `${header("Money")}${M.summaryHtml(state.money, tripRows, readStatus.trips, today(), moneySync)}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
+    ? `${header("Money")}${M.summaryHtml(state.money, today(), moneySync)}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
     : `${header("Money")}<div class="card empty-card">Loading…</div>`;
 }
 

@@ -1,10 +1,11 @@
 // Money tab summary for Wei Liang's Personal Hub. All money code lives in
 // this file; script.js and logic.js stay free of it. No network, no DOM.
 // It only reshapes the snapshots stored in the live row under money.savings,
-// money.bucketList, money.investments and money.miles (written by SQL, see
-// shared/personal-hub.sql) plus the trip rows of the expenses_automation
-// row, which the page reads and never writes. Nothing here estimates a
-// figure: a missing value renders as "Not available".
+// money.investments and money.miles (written by the personalhub-money-sync
+// Edge Function, or by SQL as a fallback, see shared/personal-hub.sql).
+// Nothing here estimates a figure: a missing value renders as "Not available".
+// The bucket list and trip spend cards were removed at Wei Liang's request;
+// an old money.bucketList in the row is left alone and never shown.
 (function (root, factory) {
   const api = factory();
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -34,11 +35,6 @@
     if (!isISODate(iso)) return "";
     const [y, m, d] = iso.split("-").map(Number);
     return `${d} ${MONTHS[m - 1]} ${y}`;
-  }
-
-  function formatMonth(ym) {
-    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
-    return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
   }
 
   function formatMoney(n, digits) {
@@ -90,23 +86,6 @@
       staleDays: stale(s, today),
       rows,
       total: isNum(s.total) ? s.total : null,
-    };
-  }
-
-  function bucketView(money, today) {
-    const b = section(money, "bucketList");
-    if (!b) return null;
-    const items = (Array.isArray(b.items) ? b.items : []).map((x) => String(x || "").trim()).filter(Boolean);
-    const fund = b.fund && typeof b.fund === "object" ? b.fund : {};
-    const contrib = b.monthlyContribution && typeof b.monthlyContribution === "object" ? b.monthlyContribution : {};
-    return {
-      items,
-      fund: isNum(fund.amount) ? fund.amount : null,
-      fundMonth: typeof fund.month === "string" ? fund.month : "",
-      contribution: isNum(contrib.amount) ? contrib.amount : null,
-      contributionMonth: typeof contrib.month === "string" ? contrib.month : "",
-      syncedDay: syncedDay(b),
-      staleDays: stale(b, today),
     };
   }
 
@@ -164,42 +143,12 @@
     return { syncedDay: syncedDay(m), staleDays: stale(m, today), rows, totalMiles: isNum(m.totalMiles) ? m.totalMiles : null };
   }
 
-  // Trip spend per trip from the expenses_automation row. Rows of type
-  // "trip" only; other exclusions (fixed, combined, wife_personal) are left out.
-  function tripSpend(excluded) {
-    if (!Array.isArray(excluded)) return null;
-    const byTrip = new Map();
-    for (const e of excluded) {
-      if (!e || e.type !== "trip") continue;
-      const name = typeof e.trip === "string" && e.trip.trim() ? e.trip.trim() : "Unnamed trip";
-      if (!byTrip.has(name)) byTrip.set(name, { name, count: 0, total: 0, counted: 0, first: "", last: "" });
-      const t = byTrip.get(name);
-      t.count += 1;
-      if (isNum(e.amount)) {
-        t.total += e.amount;
-        t.counted += 1;
-      }
-      if (isISODate(e.date)) {
-        if (!t.first || e.date < t.first) t.first = e.date;
-        if (!t.last || e.date > t.last) t.last = e.date;
-      }
-    }
-    return [...byTrip.values()]
-      .map((t) => ({ ...t, total: t.counted ? Math.round(t.total * 100) / 100 : null }))
-      .sort((a, b) => (a.first || "9999").localeCompare(b.first || "9999") || a.name.localeCompare(b.name));
-  }
-
-  function tripSpendFromRow(automationState) {
-    return automationState && typeof automationState === "object" ? tripSpend(automationState.excludedExpenses) : null;
-  }
-
   // ---- Sync now -----------------------------------------------------------
   // The button calls the personalhub-money-sync Edge Function. These helpers
   // only turn its reply (statuses and dates, never figures) into words.
   const SYNC_MIN_SECONDS = 60;
   const SYNC_SECTIONS = [
     ["savings", "Savings"],
-    ["bucketList", "Bucket list"],
     ["investments", "Investments"],
     ["miles", "Miles"],
   ];
@@ -234,7 +183,7 @@
     const skipped = SYNC_SECTIONS.filter(([key]) => !secs[key] || secs[key].status !== "ok").map(([, name]) => name);
     const when = formatSyncTime(data && data.syncedAt);
     if (!written.length) return { kind: "error", text: "Nothing was updated. The sheets could not be read." };
-    const head = skipped.length ? `Updated ${written.length} of ${SYNC_SECTIONS.length} cards` : "All four cards updated";
+    const head = skipped.length ? `Updated ${written.length} of ${SYNC_SECTIONS.length} cards` : "All cards updated";
     return {
       kind: skipped.length ? "warn" : "ok",
       text: `${head}${when ? ` at ${when}` : ""}.${skipped.length ? ` Not updated, still showing the earlier copy: ${skipped.join(", ")}.` : ""}`,
@@ -288,17 +237,6 @@
       ${foot(["TeoLoh Financial Planning, Balances, Wei Liang rows only, latest month column.", v.syncedDay ? `Synced ${formatDate(v.syncedDay)}.` : "", staleNote(v.staleDays)])}`;
   }
 
-  function bucketHtml(v) {
-    if (!v) return empty("Bucket list", "No snapshot has been synced yet.");
-    const list = v.items.length
-      ? `<div class="card list-card money-card">${v.items.map((x, i) => `<div class="money-row"><span class="money-label">${esc(x)}</span><span class="money-index">${i + 1}</span></div>`).join("")}</div>`
-      : `<div class="card empty-card">${NA}. No items in the snapshot.</div>`;
-    return `${head("Bucket list", v.items.length ? `${v.items.length} items` : "")}
-      <div class="card list-card money-card">${row("Bucket List fund", v.fund == null ? NA : formatMoney(v.fund), v.fundMonth ? `${formatMonth(v.fundMonth)} tab, Annual Funds` : "")}${row("Put aside that month", v.contribution == null ? NA : formatMoney(v.contribution), v.contributionMonth ? `${formatMonth(v.contributionMonth)} tab, Savings Breakdown` : "")}</div>
-      ${list}
-      ${foot(["Items from Rich Life, Wei Liang's column. Fund from the latest monthly tab of LWL Income & Expenses & Savings.", v.syncedDay ? `Synced ${formatDate(v.syncedDay)}.` : "", staleNote(v.staleDays)])}`;
-  }
-
   function investmentsHtml(v) {
     if (!v) return empty("IBKR holdings", "No snapshot has been synced yet.");
     const rows = v.positions.length
@@ -344,30 +282,12 @@
       ${foot(["TeoLoh Financial Planning, Miles tab, Wei Liang's rows (A1:E9) only.", v.syncedDay ? `Synced ${formatDate(v.syncedDay)}.` : "", staleNote(v.staleDays)])}`;
   }
 
-  function tripsHtml(trips, status) {
-    const title = "Trip spend";
-    if (status === "loading") return `${head(title)}<div class="card empty-card">Loading trip spend…</div>`;
-    if (status === "signed-out") return `${head(title)}<div class="card empty-card">Sign in to see trip spend.</div>`;
-    if (!trips) return empty(title, "The expense automation row could not be read.");
-    if (!trips.length) return `${head(title)}<div class="card empty-card">No trip spend recorded.</div>`;
-    const rows = trips
-      .map((t) => {
-        const span = t.first ? (t.last && t.last !== t.first ? `${formatDate(t.first)} to ${formatDate(t.last)}` : formatDate(t.first)) : "";
-        return row(t.name, t.total == null ? NA : formatMoney(t.total, 2), [`${t.count} ${t.count === 1 ? "expense" : "expenses"}`, span].filter(Boolean).join(" · "));
-      })
-      .join("");
-    return `${head(title, "Excluded from the monthly budget")}<div class="card list-card money-card">${rows}</div>
-      ${foot(["Read live from the expense automation rows marked as trips. This page never changes them."])}`;
-  }
-
-  function summaryHtml(money, trips, tripStatus, today, sync) {
+  function summaryHtml(money, today, sync) {
     return [
       syncBarHtml(sync, money),
       savingsHtml(savingsView(money, today)),
       investmentsHtml(investmentsView(money, today)),
-      bucketHtml(bucketView(money, today)),
       milesHtml(milesView(money, today)),
-      tripsHtml(trips, tripStatus),
     ].join("");
   }
 
@@ -378,11 +298,8 @@
     formatPct,
     formatDate,
     savingsView,
-    bucketView,
     investmentsView,
     milesView,
-    tripSpend,
-    tripSpendFromRow,
     summaryHtml,
     SYNC_MIN_SECONDS,
     lastSynced,
