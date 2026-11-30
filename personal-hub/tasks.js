@@ -44,6 +44,14 @@
     return "Couldn't update that task. It was put back; try again.";
   }
 
+  // The user's own calendar date from the device clock, YYYY-MM-DD (not UTC,
+  // not Singapore): he is in Japan some weeks. The function checks it.
+  function localDay(date) {
+    const d = date instanceof Date ? date : new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
   const MAX_TITLE = 200;
 
   // Check the add form before calling the function. The function checks again.
@@ -121,5 +129,5 @@
     return `${head}${body}${form}${more}${msg}`;
   }
 
-  return { fromResponse, errorText, toggleError, checkNew, addError, addedText, dueText, cardHtml, MAX_TITLE };
+  return { fromResponse, errorText, toggleError, localDay, checkNew, addError, addedText, dueText, cardHtml, MAX_TITLE };
 });
