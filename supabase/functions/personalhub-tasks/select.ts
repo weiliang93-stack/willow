@@ -53,3 +53,44 @@ export function selectDue(lists: { list: GList; tasks: GTask[] }[], today: strin
   items.sort((a, b) => b.overdueDays - a.overdueDays || a.listTitle.localeCompare(b.listTitle) || a.title.localeCompare(b.title));
   return { items: items.slice(0, cap), truncated: items.length > cap };
 }
+
+// A real calendar date, YYYY-MM-DD (2026-02-31 is rejected).
+export function validDay(day: unknown): day is string {
+  if (typeof day !== "string" || !ISO_DAY.test(day)) return false;
+  const [y, m, d] = day.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+export const MAX_NEW_TITLE = 200;
+
+// Input check for "add a task". The title is trimmed and its whitespace
+// collapsed; empty or over-long titles are refused (never silently cut). The
+// due date is optional and defaults to today (Singapore day, passed in).
+export function parseNewTask(body: { title?: unknown; due?: unknown }, today: string): { ok: true; title: string; due: string } | { ok: false; error: string } {
+  const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
+  if (!title) return { ok: false, error: "title required" };
+  if (title.length > MAX_NEW_TITLE) return { ok: false, error: "title too long" };
+  const due = body.due === undefined || body.due === null || body.due === "" ? today : body.due;
+  if (!validDay(due)) return { ok: false, error: "bad due date" };
+  return { ok: true, title, due };
+}
+
+// Google Tasks keeps a due date as midnight UTC of the date.
+export function dueTimestamp(day: string): string {
+  return `${day}T00:00:00.000Z`;
+}
+
+// Light throttle for creating tasks: at least `gapMs` between adds and at most
+// `max` per `windowMs`. Held in memory per function instance, so it is a
+// guard against a stuck button or a loop, not a hard quota.
+export function makeAddLimiter(max = 20, windowMs = 600_000, gapMs = 1500) {
+  let stamps: number[] = [];
+  return function allow(now: number): boolean {
+    stamps = stamps.filter((t) => now - t < windowMs);
+    if (stamps.length >= max) return false;
+    if (stamps.length && now - stamps[stamps.length - 1] < gapMs) return false;
+    stamps.push(now);
+    return true;
+  };
+}

@@ -220,6 +220,32 @@ async function toggleTask(input) {
   render();
 }
 
+// Add a task from the card's form. The new task is created in his default
+// Google Tasks list by the function, then the list is reloaded so it shows.
+async function addTask(form) {
+  if (tasks.adding) return;
+  const checked = TK.checkNew(form.elements.title.value, form.elements.due.value);
+  const draft = { title: form.elements.title.value, due: form.elements.due.value };
+  if (!checked.ok) {
+    tasks = { ...tasks, draft, msg: checked.error };
+    render();
+    return;
+  }
+  tasks = { ...tasks, adding: true, draft, msg: "" };
+  render();
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "add", title: checked.title, ...(checked.due ? { due: checked.due } : {}) });
+  if (!res.ok) {
+    tasks = { ...tasks, adding: false, draft, msg: TK.addError(res.error) };
+    render();
+    return;
+  }
+  const msg = TK.addedText(res, checked.due, tasks.today);
+  const list = await SupaSync.invokeFunction("personalhub-tasks", { action: "list" });
+  const fresh = TK.fromResponse(list);
+  tasks = fresh.status === "ready" ? { ...fresh, busy: {}, msg, at: Date.now() } : { ...tasks, adding: false, draft: undefined, msg: `${msg} Refresh to see the list.` };
+  render();
+}
+
 async function loadCalendar() {
   calStatus = "loading";
   const from = L.weekStart(today());
@@ -706,6 +732,12 @@ document.getElementById("main").addEventListener("click", onClick);
 document.getElementById("main").addEventListener("change", (event) => {
   const box = event.target.closest("input[data-task]");
   if (box) toggleTask(box);
+});
+document.getElementById("main").addEventListener("submit", (event) => {
+  const form = event.target.closest("form[data-task-add]");
+  if (!form) return;
+  event.preventDefault();
+  addTask(form);
 });
 document.getElementById("tabbar").addEventListener("click", onClick);
 document.getElementById("editor-form").addEventListener("submit", onEditorSubmit);

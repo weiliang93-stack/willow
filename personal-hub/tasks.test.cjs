@@ -63,3 +63,44 @@ test("tick errors say what to do, never raw codes", () => {
   assert.match(T.toggleError("not signed in"), /Sign in again/);
   assert.match(T.toggleError("boom"), /put back/);
 });
+
+test("the card has an add form once loaded, due date defaults to the function's today", () => {
+  const ready = T.fromResponse(ok([task()]));
+  assert.equal(ready.today, "2026-11-30");
+  const html = T.cardHtml({ ...ready, busy: {} });
+  assert.match(html, /<form class="card task-add" data-task-add/);
+  assert.match(html, /name="title" maxlength="200" placeholder="Add a task"/);
+  assert.match(html, /type="date" name="due" value="2026-11-30"/);
+  assert.match(html, /type="submit"[^>]*>Add</);
+  assert.match(T.cardHtml({ status: "ready", items: [] }), /task-add/, "also when nothing is due");
+  for (const status of ["loading", "off", "error", "signed-out"]) assert.doesNotMatch(T.cardHtml({ status, items: [] }), /task-add/, `no form while ${status}`);
+});
+
+test("add form keeps the draft (escaped), and locks while adding", () => {
+  const html = T.cardHtml({ status: "ready", items: [], today: "2026-11-30", draft: { title: 'Buy "milk" <now>', due: "2026-12-02" } });
+  assert.match(html, /value="Buy &quot;milk&quot; &lt;now&gt;"/);
+  assert.match(html, /value="2026-12-02"/);
+  const busy = T.cardHtml({ status: "ready", items: [], today: "2026-11-30", adding: true });
+  assert.equal((busy.match(/task-add[\s\S]*$/)[0].match(/disabled/g) || []).length, 3, "title, date and button are all disabled");
+  assert.match(busy, /Adding…/);
+  assert.match(T.cardHtml({ status: "ready", items: [], today: "2026-11-30", draft: { title: "x", due: "" } }), /type="date" name="due" value=""/, "a cleared date stays cleared (function defaults it to today)");
+});
+
+test("new task input is checked before the call", () => {
+  assert.deepEqual(T.checkNew("  Call   lab ", "2026-12-01"), { ok: true, title: "Call lab", due: "2026-12-01" });
+  assert.deepEqual(T.checkNew("x", ""), { ok: true, title: "x", due: "" });
+  assert.equal(T.checkNew("   ", "").ok, false);
+  assert.equal(T.checkNew("a".repeat(200), "").ok, true);
+  assert.equal(T.checkNew("a".repeat(201), "").ok, false);
+  assert.equal(T.checkNew("x", "01/12/2026").ok, false);
+});
+
+test("add replies and errors are in plain words", () => {
+  assert.match(T.addError("needs_write_scope"), /read-only/);
+  assert.match(T.addError("too many adds, wait a moment"), /Wait a moment/);
+  assert.match(T.addError("not authorized"), /Sign in again/);
+  assert.match(T.addError("boom"), /still here/);
+  assert.equal(T.addedText({ ok: true, data: { shown: true } }, "2026-11-30", "2026-11-30"), "Task added.");
+  assert.match(T.addedText({ ok: true, data: { shown: false } }, "2026-12-09", "2026-11-30"), /Task added for 2026-12-09/);
+  assert.equal(T.addedText({ ok: true, data: {} }, "2026-11-30", "2026-11-30"), "Task added.");
+});

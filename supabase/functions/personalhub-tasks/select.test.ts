@@ -3,7 +3,7 @@
 // All data here is fictional.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canToggle, cleanTitle, dueDay, selectDue, validId } from "./select.ts";
+import { canToggle, cleanTitle, dueDay, dueTimestamp, makeAddLimiter, parseNewTask, selectDue, validDay, validId } from "./select.ts";
 
 const TODAY = "2026-11-30";
 
@@ -62,4 +62,31 @@ test("ids and titles are cleaned before use", () => {
   assert.equal(validId(5), false);
   assert.equal(cleanTitle("  "), "(untitled task)");
   assert.equal(cleanTitle("x".repeat(300)).length, 200);
+});
+
+test("a new task needs a title of at most 200 characters and a real date", () => {
+  assert.deepEqual(parseNewTask({ title: "  Call   lab " }, TODAY), { ok: true, title: "Call lab", due: TODAY }, "due defaults to today");
+  assert.deepEqual(parseNewTask({ title: "x", due: "2026-12-05" }, TODAY), { ok: true, title: "x", due: "2026-12-05" });
+  assert.deepEqual(parseNewTask({ title: "x", due: "" }, TODAY), { ok: true, title: "x", due: TODAY });
+  assert.deepEqual(parseNewTask({ title: "   " }, TODAY), { ok: false, error: "title required" });
+  assert.deepEqual(parseNewTask({}, TODAY), { ok: false, error: "title required" });
+  assert.deepEqual(parseNewTask({ title: 42 }, TODAY), { ok: false, error: "title required" });
+  assert.equal(parseNewTask({ title: "a".repeat(200) }, TODAY).ok, true);
+  assert.deepEqual(parseNewTask({ title: "a".repeat(201) }, TODAY), { ok: false, error: "title too long" });
+  assert.deepEqual(parseNewTask({ title: "x", due: "2026-02-31" }, TODAY), { ok: false, error: "bad due date" });
+  assert.deepEqual(parseNewTask({ title: "x", due: "tomorrow" }, TODAY), { ok: false, error: "bad due date" });
+  assert.deepEqual(parseNewTask({ title: "x", due: 20261201 }, TODAY), { ok: false, error: "bad due date" });
+  assert.equal(validDay("2028-02-29"), true);
+  assert.equal(validDay("2027-02-29"), false);
+  assert.equal(dueTimestamp("2026-11-30"), "2026-11-30T00:00:00.000Z");
+});
+
+test("adds are throttled: a gap between them and a cap per window", () => {
+  const allow = makeAddLimiter(3, 10_000, 1000);
+  assert.equal(allow(0), true);
+  assert.equal(allow(500), false, "too soon");
+  assert.equal(allow(1500), true);
+  assert.equal(allow(3000), true);
+  assert.equal(allow(5000), false, "cap of 3 per window");
+  assert.equal(allow(10_001), true, "oldest add has left the window");
 });

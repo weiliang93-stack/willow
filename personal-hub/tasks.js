@@ -26,7 +26,7 @@
         overdueDays: Number.isFinite(t.overdueDays) && t.overdueDays > 0 ? Math.floor(t.overdueDays) : 0,
         done: false,
       }));
-    return { status: "ready", items, truncated: Boolean(data.truncated) };
+    return { status: "ready", items, truncated: Boolean(data.truncated), today: /^\d{4}-\d{2}-\d{2}$/.test(String(data.today || "")) ? data.today : "" };
   }
 
   function errorText(message) {
@@ -44,6 +44,46 @@
     return "Couldn't update that task. It was put back; try again.";
   }
 
+  const MAX_TITLE = 200;
+
+  // Check the add form before calling the function. The function checks again.
+  function checkNew(title, due) {
+    const t = String(title || "").replace(/\s+/g, " ").trim();
+    if (!t) return { ok: false, error: "Type a task first." };
+    if (t.length > MAX_TITLE) return { ok: false, error: `Keep the title under ${MAX_TITLE + 1} characters.` };
+    const d = String(due || "").trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: "Pick a valid due date." };
+    return { ok: true, title: t, due: d };
+  }
+
+  function addError(message) {
+    const text = String(message || "").trim();
+    if (/needs_write_scope/i.test(text)) return "Google Tasks is connected read-only, so tasks can't be added here yet.";
+    if (/too many adds/i.test(text)) return "Too many tasks added just now. Wait a moment and try again.";
+    if (/title too long/i.test(text)) return `Keep the title under ${MAX_TITLE + 1} characters.`;
+    if (/title required/i.test(text)) return "Type a task first.";
+    if (/bad due date/i.test(text)) return "Pick a valid due date.";
+    if (/not signed in|missing authorization|not authorized/i.test(text)) return "Sign in again to add tasks.";
+    return "Couldn't add that task. Your text is still here; try again.";
+  }
+
+  // The reply to a successful add, in words. `due` is the YYYY-MM-DD sent.
+  function addedText(res, due, today) {
+    const shown = res && res.data && typeof res.data.shown === "boolean" ? res.data.shown : !due || !today || due <= today;
+    return shown ? "Task added." : `Task added for ${due}. It shows here when it's due.`;
+  }
+
+  function addForm(st) {
+    const draft = st.draft || {};
+    const busy = Boolean(st.adding);
+    const due = draft.due !== undefined ? draft.due : st.today || "";
+    return `<form class="card task-add" data-task-add autocomplete="off">
+      <input type="text" name="title" maxlength="${MAX_TITLE}" placeholder="Add a task" aria-label="New task title" value="${esc(draft.title || "")}"${busy ? " disabled" : ""}>
+      <input type="date" name="due" value="${esc(due)}" aria-label="Due date"${busy ? " disabled" : ""}>
+      <button type="submit" class="text-btn"${busy ? " disabled" : ""}>${busy ? "Adding…" : "Add"}</button>
+    </form>`;
+  }
+
   function dueText(days) {
     if (days <= 0) return "Due today";
     return `Overdue by ${days} ${days === 1 ? "day" : "days"}`;
@@ -59,7 +99,7 @@
     </label>`;
   }
 
-  // t = { status, items, busy, msg, truncated, reason, text }
+  // t = { status, items, busy, msg, truncated, reason, text, today, adding, draft }
   function cardHtml(t) {
     const st = t || { status: "loading", items: [] };
     const items = Array.isArray(st.items) ? st.items : [];
@@ -75,10 +115,11 @@
     else if (st.status === "error") body = `<div class="card empty-card">${esc(st.text || "Couldn't load tasks.")}</div>`;
     else if (!items.length) body = '<div class="card empty-card">Nothing due today.</div>';
     else body = `<div class="card list-card">${items.map((i) => row(i, Boolean(st.busy && st.busy[i.id]))).join("")}</div>`;
+    const form = st.status === "ready" ? addForm(st) : "";
     const more = st.status === "ready" && st.truncated ? '<p class="footnote">Showing the first 60. Tick some off in Google Tasks to see the rest.</p>' : "";
     const msg = st.msg ? `<p class="footnote task-msg" role="status" aria-live="polite">${esc(st.msg)}</p>` : "";
-    return `${head}${body}${more}${msg}`;
+    return `${head}${body}${form}${more}${msg}`;
   }
 
-  return { fromResponse, errorText, toggleError, dueText, cardHtml };
+  return { fromResponse, errorText, toggleError, checkNew, addError, addedText, dueText, cardHtml, MAX_TITLE };
 });
