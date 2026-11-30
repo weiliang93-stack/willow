@@ -121,8 +121,7 @@
 .money-label { flex: 1; font-weight: 600; }
 .money-label small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; margin-top: 2px; }
 .money-value { font-family: var(--display); font-weight: 560; text-align: right; white-space: nowrap; }
-.money-value.is-na, .money-index { color: var(--soft); font-weight: 400; }
-.money-index { font-size: 12px; }
+.money-value.is-na { color: var(--soft); font-weight: 400; }
 .money-sync { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 2px 0 14px; }
 .money-sync-btn {
   display: inline-flex; align-items: center; gap: 8px;
