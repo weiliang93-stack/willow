@@ -104,3 +104,11 @@ test("add replies and errors are in plain words", () => {
   assert.match(T.addedText({ ok: true, data: { shown: false } }, "2026-12-09", "2026-11-30"), /Task added for 2026-12-09/);
   assert.equal(T.addedText({ ok: true, data: {} }, "2026-11-30", "2026-11-30"), "Task added.");
 });
+
+test("localDay is the device's calendar date, not UTC", () => {
+  // Built from local parts, so it is right in any time zone the tests run in.
+  assert.equal(T.localDay(new Date(2026, 11, 1, 6, 55)), "2026-12-01");
+  assert.equal(T.localDay(new Date(2026, 10, 30, 23, 59)), "2026-11-30");
+  assert.equal(T.localDay(new Date(2026, 0, 5, 0, 0)), "2026-01-05");
+  assert.match(T.localDay(), /^\d{4}-\d{2}-\d{2}$/);
+});

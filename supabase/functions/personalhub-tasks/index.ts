@@ -6,6 +6,10 @@
 //   { action: "reopen",   listId, taskId }     -> undo a tick
 //   { action: "add", title, due? }             -> new task in his default list
 //                                                 (due is YYYY-MM-DD, default today)
+// Every action may carry `today`: the user's local date, YYYY-MM-DD. It is used
+// when it is a real date within 2 days of the server's UTC date, else the
+// Singapore date. "Due today or overdue" compares the date part of Google's
+// due (midnight UTC of the date) with it, never a time-zone conversion.
 //
 // Auth, same pattern as personal-calendar: the app calls it as the signed-in
 // user (SupaSync.invokeFunction); the Bearer token is checked here and the
@@ -31,10 +35,11 @@
 // Deploy: supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { canToggle, dueTimestamp, makeAddLimiter, parseNewTask, selectDue, validId, type GList, type GTask } from "./select.ts";
+import { canToggle, dueTimestamp, makeAddLimiter, parseNewTask, resolveToday, selectDue, validId, type GList, type GTask } from "./select.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const API = "https://tasks.googleapis.com/tasks/v1";
+const MAX_PAGES = 10; // 1000 open tasks per list is far beyond what he has
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -46,10 +51,6 @@ const CORS_HEADERS = {
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
-}
-
-function singaporeDay(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Singapore", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
 type Creds = { refreshToken: string; clientId: string; clientSecret: string };
@@ -107,16 +108,26 @@ async function listDue(today: string) {
   const listsRes = await g("/users/@me/lists?maxResults=100");
   if (!listsRes.ok) throw new Error(`lists_failed_${listsRes.status}`);
   const lists: GList[] = ((await listsRes.json()).items ?? []) as GList[];
-  // Due dates are stored as midnight UTC of the date, so dueMax of the end of
-  // today's date UTC includes everything due today or earlier.
-  const dueMax = encodeURIComponent(`${today}T23:59:59.999Z`);
+  // No dueMax filter on purpose: Google applies it to the due date in a way
+  // that drops tasks due on the cut-off day itself (a dueMax of the end of
+  // 1 Dec returned none of the tasks due 1 Dec, which made the card say
+  // "Nothing due today"). Fetch every open task and compare the DATE PART of
+  // `due` (stored as midnight UTC of the date) with the user's date in selectDue.
   const withTasks = await Promise.all(
     lists
       .filter((l) => validId(l.id))
       .map(async (list) => {
-        const r = await g(`/lists/${encodeURIComponent(list.id)}/tasks?showCompleted=false&showHidden=false&dueMax=${dueMax}&maxResults=100`);
-        if (!r.ok) throw new Error(`tasks_failed_${r.status}`);
-        return { list, tasks: ((await r.json()).items ?? []) as GTask[] };
+        const tasks: GTask[] = [];
+        let pageToken = "";
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const r = await g(`/lists/${encodeURIComponent(list.id)}/tasks?showCompleted=false&showHidden=false&maxResults=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`);
+          if (!r.ok) throw new Error(`tasks_failed_${r.status}`);
+          const data = await r.json();
+          tasks.push(...((data.items ?? []) as GTask[]));
+          pageToken = typeof data.nextPageToken === "string" ? data.nextPageToken : "";
+          if (!pageToken) break;
+        }
+        return { list, tasks };
       }),
   );
   return { ...selectDue(withTasks, today), lists: lists.length };
@@ -158,7 +169,7 @@ Deno.serve(async (req) => {
     /* empty body means "list" */
   }
   const action = typeof body.action === "string" ? body.action : "list";
-  const today = singaporeDay();
+  const today = resolveToday(body.today, Date.now());
 
   try {
     if (action === "list") {

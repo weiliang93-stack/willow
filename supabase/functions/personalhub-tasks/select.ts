@@ -94,3 +94,22 @@ export function makeAddLimiter(max = 20, windowMs = 600_000, gapMs = 1500) {
     return true;
   };
 }
+
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+// Fallback when the app sends no date: the calendar date in Singapore (home).
+export function singaporeDayOf(ms: number): string {
+  return new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+// "Today" for the card is the date on the user's own clock, sent by the app as
+// YYYY-MM-DD (he is in Japan, UTC+9, until 11 Dec; home is UTC+8). Accepted
+// only if it is a real date within 2 days of the server's UTC date, which
+// covers every real time zone with room to spare; otherwise (missing, garbage,
+// a wildly wrong clock) the Singapore date is used. Never a UTC date.
+export function resolveToday(sent: unknown, nowMs: number): string {
+  if (validDay(sent) && Math.abs(dayNumber(sent) - dayNumber(utcDay(nowMs))) <= 2) return sent;
+  return singaporeDayOf(nowMs);
+}

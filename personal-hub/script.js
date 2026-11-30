@@ -196,7 +196,7 @@ async function loadTasks() {
     tasks = { status: "signed-out", items: [], busy: {}, msg: "", at: 0 };
     return;
   }
-  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "list" });
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "list", today: TK.localDay(new Date()) });
   tasks = { ...TK.fromResponse(res), busy: {}, msg: "", at: Date.now() };
   render();
 }
@@ -211,7 +211,7 @@ async function toggleTask(input) {
   tasks.busy[id] = true;
   tasks.msg = "";
   render();
-  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: done ? "complete" : "reopen", listId, taskId: id });
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: done ? "complete" : "reopen", listId, taskId: id, today: TK.localDay(new Date()) });
   delete tasks.busy[id];
   if (!res.ok) {
     item.done = !done;
@@ -233,14 +233,14 @@ async function addTask(form) {
   }
   tasks = { ...tasks, adding: true, draft, msg: "" };
   render();
-  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "add", title: checked.title, ...(checked.due ? { due: checked.due } : {}) });
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "add", title: checked.title, today: TK.localDay(new Date()), ...(checked.due ? { due: checked.due } : {}) });
   if (!res.ok) {
     tasks = { ...tasks, adding: false, draft, msg: TK.addError(res.error) };
     render();
     return;
   }
   const msg = TK.addedText(res, checked.due, tasks.today);
-  const list = await SupaSync.invokeFunction("personalhub-tasks", { action: "list" });
+  const list = await SupaSync.invokeFunction("personalhub-tasks", { action: "list", today: TK.localDay(new Date()) });
   const fresh = TK.fromResponse(list);
   tasks = fresh.status === "ready" ? { ...fresh, busy: {}, msg, at: Date.now() } : { ...tasks, adding: false, draft: undefined, msg: `${msg} Refresh to see the list.` };
   render();
@@ -738,6 +738,13 @@ document.getElementById("main").addEventListener("submit", (event) => {
   if (!form) return;
   event.preventDefault();
   addTask(form);
+});
+// Coming back to the page (phone unlocked, app resumed) on the Week tab: if the
+// card is from an earlier day or more than 2 minutes old, load it again so it
+// never shows yesterday's list.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || ui.tab !== "week" || !signedIn() || tasks.status === "loading" || tasks.adding) return;
+  if (tasks.today !== TK.localDay(new Date()) || Date.now() - tasks.at > 120000) loadTasks();
 });
 document.getElementById("tabbar").addEventListener("click", onClick);
 document.getElementById("editor-form").addEventListener("submit", onEditorSubmit);
