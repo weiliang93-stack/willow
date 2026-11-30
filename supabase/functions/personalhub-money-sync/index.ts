@@ -1,5 +1,5 @@
 // Supabase Edge Function: refreshes the Personal Hub's Money snapshots
-// (money.savings, money.investments, money.miles) from
+// (money.savings, money.bucketList, money.investments, money.miles) from
 // Wei Liang's Google Sheets. Read-only on the sheets; the only thing it
 // writes is the `money` key of his own personalhub row.
 //
@@ -17,12 +17,16 @@
 // Sources, found by label or date, never by a fixed cell:
 //   savings      TeoLoh Financial Planning > Balances, WEI LIANG block, the
 //                latest dated column that is filled in every row
+//   bucketList   LWL Income & Expenses & Savings, latest monthly tab: the
+//                "Bucket List" row under Annual Funds (fund) and under
+//                Savings Breakdown (monthly amount). Amounts only.
 //   investments  LWL Portfolio Tracking Spreadsheet > Summary
 //   miles        TeoLoh > Miles, the LWL block only
 // Zhen Ling, Joint and Anya rows are never read (see parse.ts).
-// money.bucketList is no longer fetched, written or shown (removed at Wei
-// Liang's request). Any existing money.bucketList in the row is left exactly
-// as it is: this function never deletes keys.
+// money.bucketList is amounts only (fund and monthly amount); its items list
+// is never fetched. An older copy of the row may still carry `items`: they
+// are kept as they are (this function never deletes keys), and the page
+// never shows them.
 //
 // Idempotent: each run builds complete snapshots and merges them with
 // personalhub_money_merge (additive jsonb_set on `money`, updated_at
@@ -34,13 +38,14 @@
 // Required secrets (all already set for the other functions):
 //   WILLOW_USER_ID, DB_WEBHOOK_SECRET, GOOGLE_SERVICE_ACCOUNT_EMAIL,
 //   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
-// The service account needs Viewer access on the two sheets below. Their
+// The service account needs Viewer access on the three sheets below. Their
 // ids are not secrets, but can be overridden with the optional secrets
-// PERSONALHUB_TEO_SHEET_ID and PERSONALHUB_PORTFOLIO_SHEET_ID.
+// PERSONALHUB_TEO_SHEET_ID, PERSONALHUB_LWL_SHEET_ID and
+// PERSONALHUB_PORTFOLIO_SHEET_ID.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
-import { parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
+import { latestMonthTab, parseBucketFund, parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET") || "";
@@ -48,6 +53,7 @@ const SERVICE_ACCOUNT_EMAIL = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_EMAIL") || ""
 const SERVICE_ACCOUNT_KEY = (Deno.env.get("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY") || "").replace(/\\n/g, "\n");
 
 const TEO_SHEET_ID = (Deno.env.get("PERSONALHUB_TEO_SHEET_ID") || "1JboHp21d8kCjBpLLxrCV0Q1Ok5hgbrSLYlxK3yb4tkY").trim();
+const LWL_SHEET_ID = (Deno.env.get("PERSONALHUB_LWL_SHEET_ID") || "1xd0alu-lqu2tAk4rvzNkbAphC0CkKtRLSZusE0SofLs").trim();
 const PORTFOLIO_SHEET_ID = (Deno.env.get("PERSONALHUB_PORTFOLIO_SHEET_ID") || "1kfA7UZIJP825aH-03OQOV_dACghmS-9QJhgYRCBrggQ").trim();
 
 const MIN_SECONDS_BETWEEN_MANUAL_RUNS = 60;
@@ -136,6 +142,29 @@ async function run(): Promise<{ money: Record<string, unknown>; sections: Record
     const s = parseSavings(await getValues(token, TEO_SHEET_ID, tab, "A1:ZZ40"));
     const { asOf, ...rest } = s;
     return { value: { source: "TeoLoh Financial Planning · Balances · WEI LIANG", asOf, ...rest }, asOf };
+  });
+
+  await section("bucketList", async () => {
+    const monthTab = latestMonthTab(await getTabTitles(token, LWL_SHEET_ID));
+    if (!monthTab) throw new Error("no monthly tab in LWL Income & Expenses & Savings");
+    const fund = parseBucketFund(await getValues(token, LWL_SHEET_ID, monthTab.title, "A1:J80"), monthTab.title);
+    // Keep whatever else the stored key already holds (an old `items` list):
+    // the merge replaces the whole bucketList object, so carry it over rather
+    // than delete it. If the row can't be read, skip this card instead of
+    // dropping those fields.
+    const { data: row, error } = await supabase.from("app_state").select("state").eq("user_id", USER_ID).eq("app", "personalhub").maybeSingle();
+    if (error || !row) throw new Error("could not read the current bucket list key");
+    const existing = row.state?.money?.bucketList;
+    const kept = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
+    return {
+      value: {
+        ...kept,
+        source: "LWL Income & Expenses & Savings · monthly tab · Bucket List rows (amounts only)",
+        fund: { amount: fund.fund, month: fund.month, label: "Bucket List fund (Annual Funds)" },
+        monthlyContribution: { amount: fund.monthlyContribution, month: fund.month },
+      },
+      asOf: fund.month,
+    };
   });
 
   await section("investments", async () => {
