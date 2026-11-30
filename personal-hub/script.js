@@ -1,23 +1,24 @@
 // Wei Liang's Personal Hub. Same sign-in, sync and save rules as the
 // family hub: read fresh before every write, write only "personalhub",
-// pause edits if the row could not be read. The family hub (insurance
-// dates only — not the car), training and calendar data are read-only
-// here. Diary and Workout tabs iframe the existing apps and the Money tab
-// shows a read-only summary above the existing expense tracker; this
-// file never reads or writes their app_state rows (Health still reads
-// "training" only; the Money cards read only this app's own row). invokeFunction returns { ok, data }; unwrap data
-// the same way the family hub does.
+// pause edits if the row could not be read. Training and calendar data are
+// read-only here. Diary, Workout and Budget tabs iframe the existing apps;
+// this file never reads or writes their app_state rows (Health still reads
+// "training" only). The Money tab is the read-only summary cards plus Sync
+// now and reads only this app's own row. The Renewals tab was removed from
+// the UI; its data stays in the row untouched. invokeFunction returns
+// { ok, data }; unwrap data the same way the family hub does.
 const L = window.PersonalHubLogic;
 const M = window.PersonalHubMoney;
+const TK = window.PersonalHubTasks;
 const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "renewals", "diary", "workout", "money"];
+const TABS = ["week", "health", "diary", "workout", "money", "budget"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
-  money: { src: "../expense-tracker/", title: "Expense tracker" },
+  budget: { src: "../expense-tracker/", title: "Budget tracker" },
 };
 const FAMILY_HUB_URL = "../family-hub/";
 const TRAINING_URL = "../training-app/";
@@ -29,9 +30,11 @@ let currentUser = null;
 let editsPaused = false;
 let seededThisSession = false;
 let saveChain = Promise.resolve();
-let familyState = null;
 let trainingLog = null;
-let readStatus = { family: "loading", training: "loading" };
+let readStatus = { training: "loading" };
+// Today's tasks (Week tab): Google Tasks due today or overdue, via the
+// personalhub-tasks Edge Function. UI state lives here so repaints keep ticks.
+let tasks = { status: "loading", items: [], busy: {}, msg: "", at: 0 };
 let calEvents = [];
 let calStatus = "loading";
 let toastTimer = 0;
@@ -142,15 +145,14 @@ function signedIn() {
 async function boot(user) {
   currentUser = user || null;
   revealApp();
-  const savedRaw = localStorage.getItem(TAB_KEY);
-  const saved = savedRaw === "budget" ? "money" : savedRaw;
-  if (TABS.includes(saved)) ui.tab = saved;
+  ui.tab = L.resolveTab(localStorage.getItem(TAB_KEY), TABS);
 
   if (!signedIn()) {
     state = normalize(loadLocal() || clone(SEED));
     editsPaused = false;
     calStatus = "signed-out";
-    readStatus = { family: "signed-out", training: "signed-out" };
+    readStatus = { training: "signed-out" };
+    tasks = { status: "signed-out", items: [], busy: {}, msg: "", at: 0 };
     render();
     return;
   }
@@ -179,13 +181,42 @@ async function boot(user) {
   render();
   loadReadOnly();
   loadCalendar();
+  loadTasks();
 }
 
 async function loadReadOnly() {
-  const [family, training] = await Promise.all([SupaSync.pullState("familyhub"), SupaSync.pullState("training")]);
-  familyState = family && family.state ? family.state : null;
+  const training = await SupaSync.pullState("training");
   trainingLog = training && training.state && Array.isArray(training.state.log) ? training.state.log : null;
-  readStatus = { family: familyState ? "ready" : "unavailable", training: trainingLog ? "ready" : "unavailable" };
+  readStatus = { training: trainingLog ? "ready" : "unavailable" };
+  render();
+}
+
+async function loadTasks() {
+  if (!signedIn()) {
+    tasks = { status: "signed-out", items: [], busy: {}, msg: "", at: 0 };
+    return;
+  }
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: "list" });
+  tasks = { ...TK.fromResponse(res), busy: {}, msg: "", at: Date.now() };
+  render();
+}
+
+async function toggleTask(input) {
+  const id = input.dataset.task;
+  const listId = input.dataset.list;
+  const item = tasks.items.find((t) => t.id === id && t.listId === listId);
+  if (!item || tasks.busy[id]) return;
+  const done = input.checked;
+  item.done = done;
+  tasks.busy[id] = true;
+  tasks.msg = "";
+  render();
+  const res = await SupaSync.invokeFunction("personalhub-tasks", { action: done ? "complete" : "reopen", listId, taskId: id });
+  delete tasks.busy[id];
+  if (!res.ok) {
+    item.done = !done;
+    tasks.msg = TK.toggleError(res.error);
+  }
   render();
 }
 
@@ -353,7 +384,7 @@ function renderWeek(day) {
       return `${sectionHead(w.label, aside)}${rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No work on the calendar.</div>'}`;
     })
     .join("");
-  return `${header("Work week")}${hero}${calNote()}${weekHtml}
+  return `${header("Work week")}${hero}${TK.cardHtml(tasks)}${calNote()}${weekHtml}
     <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash.</p>`;
 }
 
@@ -443,46 +474,6 @@ function renderHealth(day) {
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
 }
 
-function renewalRow(item) {
-  const editable = item.source === "personal";
-  const when = item.date ? `<b>${esc(L.formatDayMonthYear(item.date))}</b><small>${esc(L.relativeDays(item.days))}</small>` : "<small>Add date</small>";
-  const inner = `<i class="dot ${esc(item.source)}"></i><span class="date-title">${esc(item.title)}${item.sub ? `<small>${esc(item.sub)}</small>` : ""}</span><span class="date-when">${when}</span>`;
-  if (editable) return `<button type="button" class="date-row" data-edit="renewal" data-id="${esc(item.id)}">${inner}</button>`;
-  return `<div class="date-row">${inner}</div>`;
-}
-
-function renderRenewals(day) {
-  const v = L.renewalsView(state, familyState, day);
-  const famNote =
-    readStatus.family === "ready"
-      ? ""
-      : `<p class="family-note">${{ loading: "Loading insurance dates…", "signed-out": "Sign in to see insurance dates." }[readStatus.family] || "Couldn't read insurance dates from the Family Hub."}</p>`;
-  const block = (title, list, aside) => (list.length ? `${sectionHead(title, aside ? `<span class="aside">${esc(aside)}</span>` : "")}<div class="card list-card">${list.map(renewalRow).join("")}</div>` : "");
-  const undated = v.undated.map((r) => renewalRow({ ...r, sub: r.source === "insurance" ? "No renewal date in the sheet" : r.notes || "", days: null })).join("");
-  const isCarDoc = (d) => d && (d.id === "d-car" || /\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
-  const docs = (state.docs || []).filter((d) => !isCarDoc(d));
-  if (familyState && Array.isArray(familyState.docs)) {
-    for (const d of familyState.docs) {
-      if (isCarDoc(d) || !["d-insurance", "d-archive"].includes(d.id) || docs.some((x) => x.url === d.url)) continue;
-      docs.push({ ...d, readOnly: true });
-    }
-  }
-  const docHtml = docs
-    .filter((d) => L.safeUrl(d.url))
-    .map((d) => {
-      const edit = d.readOnly ? "" : `<button type="button" class="icon-hit" data-edit="doc" data-id="${esc(d.id)}" aria-label="Edit">✎</button>`;
-      return `<div class="doc-card"><a href="${esc(L.safeUrl(d.url))}" target="_blank" rel="noopener noreferrer"><strong>${esc(d.title)}</strong><span>${esc(d.subtitle || "Open")}</span></a>${edit}</div>`;
-    })
-    .join("");
-  return `${header("Renewals")}${famNote}
-    ${block("Overdue or passed", v.past, "Check these")}
-    ${block("Next 60 days", v.soon)}
-    ${sectionHead("Later", "", plusButton("renewal"))}<div class="card list-card">${v.later.map(renewalRow).join("") || '<p class="empty-line">Nothing later.</p>'}</div>
-    ${undated ? `${sectionHead("No date yet", "")}<div class="card list-card">${undated}</div>` : ""}
-    ${sectionHead("Documents", '<span class="aside">Drive</span>', plusButton("doc"))}<div class="doc-grid">${docHtml || '<p class="empty-line">No links yet.</p>'}</div>
-    <p class="footnote">Dates only. His insurance dates come from the Family Hub; edit them there. The car is only in the Family Hub. No document, policy or card numbers are kept here.</p>`;
-}
-
 function isEmbedTab(tab) {
   return Object.prototype.hasOwnProperty.call(EMBED_TABS, tab);
 }
@@ -544,12 +535,13 @@ async function runMoneySync() {
   renderMoneySummary();
 }
 
+function renderMoney(day) {
+  return `${header("Money")}${M.summaryHtml(state.money, day, moneySync)}`;
+}
+
+// The Sync now button repaints the page it sits on.
 function renderMoneySummary() {
-  const box = document.getElementById("money-summary");
-  if (!box) return;
-  box.innerHTML = state
-    ? `${header("Money")}${M.summaryHtml(state.money, today(), moneySync)}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
-    : `${header("Money")}<div class="card empty-card">Loading…</div>`;
+  if (ui.tab === "money") render();
 }
 
 function render() {
@@ -567,11 +559,10 @@ function render() {
     panel.classList.toggle("is-on", on);
   });
   if (embed) {
-    if (ui.tab === "money") renderMoneySummary();
     ensureEmbed(ui.tab);
   } else if (state) {
     const day = today();
-    const pages = { week: renderWeek, health: renderHealth, renewals: renderRenewals };
+    const pages = { week: renderWeek, health: renderHealth, money: renderMoney };
     const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
     main.innerHTML = banner + pages[ui.tab](day);
   }
@@ -683,8 +674,19 @@ function onClick(event) {
   const tab = event.target.closest(".tabbar button, [data-tab-jump]");
   if (tab) {
     ui.tab = tab.dataset.tab || tab.dataset.tabJump;
+    if (ui.tab === "week" && signedIn() && Date.now() - tasks.at > 120000 && tasks.status !== "loading") loadTasks();
     render();
     window.scrollTo(0, 0);
+    return;
+  }
+  if (event.target.closest('[data-action="tasks-refresh"]')) {
+    tasks = { ...tasks, status: "loading" };
+    render();
+    loadTasks();
+    return;
+  }
+  if (event.target.closest('[data-action="money-sync"]')) {
+    runMoneySync();
     return;
   }
   if (event.target.closest('[data-action="reload"]')) {
@@ -700,10 +702,11 @@ function onClick(event) {
   if (edit) openEditor(edit.dataset.edit, edit.dataset.id);
 }
 
-document.getElementById("money-summary").addEventListener("click", (event) => {
-  if (event.target.closest('[data-action="money-sync"]')) runMoneySync();
-});
 document.getElementById("main").addEventListener("click", onClick);
+document.getElementById("main").addEventListener("change", (event) => {
+  const box = event.target.closest("input[data-task]");
+  if (box) toggleTask(box);
+});
 document.getElementById("tabbar").addEventListener("click", onClick);
 document.getElementById("editor-form").addEventListener("submit", onEditorSubmit);
 document.getElementById("editor-delete").addEventListener("click", onEditorDelete);
