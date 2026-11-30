@@ -1,15 +1,17 @@
 # Personal Hub
 
-Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs:
+Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs, in this order: Week, Health, Diary, Workout, Money, Budget.
 
 | Tab | Shows | Source |
 |---|---|---|
-| Week | Clinic, locum and TM shifts for this week and next, next shift, trips as "away", clashes, badminton games from the calendar | `personal-calendar` Edge Function (live), else `workSnapshot` in the row |
+| Week | Clinic, locum and TM shifts for this week and next, next shift, trips as "away", clashes, badminton games from the calendar, and a **Today's tasks** card (Google Tasks due today or overdue, each with a checkbox that marks it done) | `personal-calendar` Edge Function (live), else `workSnapshot` in the row. Tasks: `personalhub-tasks` Edge Function (see Today's tasks below) |
 | Health | Latest full scale scan with change, weight sparkline, Recovery card (sleep, sleep score, resting HR, HRV with 7- and 30-day averages), top set per main lift | `health.scans` and `health.recovery` in the row; strength read live from the `training` row |
-| Renewals | His own insurance renewals, personal key dates, Drive links | `familyhub.insurance` (read-only), `renewals` and `docs` in the row. The car stays in the Family Hub only. |
 | Diary | The existing diary app, embedded unchanged | `../diary-app/` iframe; that app owns the `diary` row |
 | Workout | The existing training app, embedded unchanged | `../training-app/` iframe; that app owns the `training` row |
-| Money | A read-only summary (savings and investments, IBKR holdings, bucket list amounts, miles) with the existing expense tracker embedded unchanged below it. Replaces the old Budget tab. | Summary cards: `money.*` snapshots in this app's own row. Tracker: `../expense-tracker/` iframe; that app owns the `expenses` row |
+| Money | The read-only summary cards (savings and investments, IBKR holdings, bucket list amounts, miles) and the Sync now button. | `money.*` snapshots in this app's own row |
+| Budget | The existing expense tracker, embedded unchanged in its own tab (it used to sit under the Money cards). | `../expense-tracker/` iframe; that app owns the `expenses` row |
+
+The Renewals tab was removed from the page at Wei Liang's request. Nothing was deleted: `renewals` and `docs` are still in the row (the page still keeps them when it saves), they are just not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
 
 Live after merge: https://weiliang93-stack.github.io/willow/personal-hub/
 
@@ -21,17 +23,19 @@ Sign in with the existing willow Supabase account (same as the other apps).
 - `logic.js` — dates, shift classification and clashes, scans, strength, renewals. No network.
 - `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots, formats figures, builds the card HTML and the Sync now bar. All money code lives here and nowhere else (`script.js` only holds the click handler).
 - `money.test.cjs` — `node --test personal-hub/money.test.cjs` (fictional data)
-- `script.js` — sign-in, reads, rendering, editor. Diary, Workout and the tracker under the Money cards are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
+- `tasks.js` — the Today's tasks card: reshapes the `personalhub-tasks` reply, builds the card, tick and error wording. `tasks.test.cjs` tests it (fictional data).
+- `script.js` — sign-in, reads, rendering, editor. Diary, Workout and Budget (the tracker) are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
 - `seed.js` — generic starting document (written once if no row exists).
 - `logic.test.cjs` — `node --test personal-hub/logic.test.cjs`
-- `embed-layout.test.cjs` — phone-width layout check for the six-tab bar, the full-height embeds and the Money panel (cards above a usable tracker frame). Needs a local Chrome (`google-chrome`). It writes a fixture screenshot under `screenshots/` (stub content, not committed).
+- `embed-layout.test.cjs` — phone-width layout check for the six-tab bar and the full-height embeds (Budget's tracker frame fills its tab). Needs a local Chrome (`google-chrome`). It writes a fixture screenshot under `screenshots/` (stub content, not committed).
+- `../supabase/functions/personalhub-tasks/` — Google Tasks list and tick. `node --experimental-strip-types --test supabase/functions/personalhub-tasks/select.test.ts`
 - `../supabase/functions/personal-calendar/` — on-demand primary-calendar read. `node --experimental-strip-types --test supabase/functions/personal-calendar/classify.test.ts`
 - `../shared/personal-hub.sql` — insert template and `jsonb_set` refresh snippets.
 
 ## Rules
 
 - The repo is public. Code, schema and fictional test data only. Real scans, names and dates go into the live row by SQL.
-- The page writes only `app_state` where `app = 'personalhub'`. It reads `familyhub` and `training` and never writes them. It does not read or write `diary` or `expenses`.
+- The page writes only `app_state` where `app = 'personalhub'`. It reads `training` and never writes it (it no longer reads `familyhub` or `expenses_automation`). It does not read or write `diary` or `expenses`.
 - Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by the `personalhub-money-sync` Edge Function (monthly and the Sync now button) or by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page no longer reads the `expenses_automation` row (the trip spend card was removed), and it never reads or writes the `expenses` row (the embedded tracker does its own saves). The Bucket list card shows amounts only (the fund and the amount put aside that month, each labelled with the monthly tab it came from). Its old items list may still sit in `money.bucketList` (additive-only rule, nothing deletes it) but nothing fetches or shows it; a test enforces that. No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
 - Telegram `/diary` and `/exp`, and the sheet syncs, are untouched: they still talk to the same app rows the embedded apps already own.
 - Never store NRICs, passport numbers, policy numbers, card numbers or booking codes. Passport is the expiry date only.
@@ -69,7 +73,7 @@ The Money tab also reads `money` (written by SQL only, same style as scans):
 
 Every number may be `null`; the card then says "Not available". `expiry` is an ISO date or the sheet's own text (for example `NIL`).
 
-Edit in the app: personal renewals, Drive links and full scans. The work snapshot and his insurance dates are read-only on the page. Insurance dates are read from the Family Hub, not stored here.
+Edit in the app: full scans. Renewals and Drive links stay in the row but are no longer shown. The work snapshot is read-only on the page. Insurance dates are read from the Family Hub, not stored here.
 
 ## Recovery (`health.recovery`)
 
@@ -138,11 +142,16 @@ Steps:
    3. Dashboard → Edge Functions → Secrets → add `PERSONAL_CAL_ICS_URL`. `WILLOW_USER_ID` is already set.
    4. Reload the hub. The Week tab note changes to "Live from your Google Calendar".
    No cron is needed: it runs only when the page opens (a handful of invocations a day against the 500K/month budget).
-3. **New scale scans.** Add in the app (Health → +), or the monthly health-dashboard run appends to `{health,scans}` with the `jsonb_set` snippet in `shared/personal-hub.sql` (re-read first, change only that key, bump `updated_at`).
+3. **Today's tasks (Google Tasks; the card says "isn't connected yet" until this is done).** Google Tasks has no service-account or secret-address route, so it needs one OAuth consent from Wei Liang for his own account. Nothing here can be done for him; the refresh token never goes in git or a chat.
+   1. Google Cloud console, same project as the Gmail OAuth client: enable the **Google Tasks API**, and add the scope `https://www.googleapis.com/auth/tasks` to the consent screen. (`tasks.readonly` is enough to list; ticking needs the full `tasks` scope. Without it the card lists and says it is read-only.)
+   2. Authorise once as `weiliang93@gmail.com` (OAuth Playground with his own client id and secret, or the same helper used for the Gmail refresh token) and copy the **refresh token**.
+   3. Dashboard → Edge Functions → Secrets → add `GTASKS_REFRESH_TOKEN`. `GTASKS_CLIENT_ID` and `GTASKS_CLIENT_SECRET` are optional; they default to the existing `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+   4. `supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf` (keep `verify_jwt` on). Reload the hub.
+   The function runs only when the Week tab opens or Refresh is pressed, and is owner-only (signed-in user id must equal `WILLOW_USER_ID`). It lists tasks due today or overdue (overdue are flagged), and a tick or untick only works on a task that is currently due today or overdue. Only the task's status is changed. Tasks with no due date are not shown. Titles are never logged.
+4. **New scale scans.** Add in the app (Health → +), or the monthly health-dashboard run appends to `{health,scans}` with the `jsonb_set` snippet in `shared/personal-hub.sql` (re-read first, change only that key, bump `updated_at`).
 
 ## Troubleshooting
 
 - **Edits are paused.** The row could not be read; reload. Nothing is written over a row the page could not see.
 - **Live calendar not connected yet.** Step 2 is not done; the snapshot is shown with its date.
 - **Couldn't reach the calendar.** Check the function logs first. The client must unwrap `invokeFunction`'s `{ ok, data }` before reading `connected` and `events`. A 200 from the function with a missed unwrap looks like a failed fetch.
-- **Couldn't read insurance dates.** The `familyhub` row did not load; reload. Edit those dates in the Family Hub, not here.

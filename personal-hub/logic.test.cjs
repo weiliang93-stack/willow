@@ -150,15 +150,22 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-  for (const tab of ["week", "health", "renewals", "diary", "workout", "money"]) {
+  for (const tab of ["week", "health", "diary", "workout", "money", "budget"]) {
     assert.match(html, new RegExp(`data-tab="${tab}"`));
   }
   assert.match(html, /data-src="\.\.\/diary-app\/"/);
   assert.match(html, /data-src="\.\.\/training-app\/"/);
   assert.match(html, /data-src="\.\.\/expense-tracker\/"/);
+  assert.match(html, /<section id="embed-budget"[^>]*data-embed="budget"[\s\S]*?data-src="\.\.\/expense-tracker\/"/, "the tracker is its own Budget tab");
+  assert.doesNotMatch(html, /id="embed-money"|id="money-summary"|embed-money-frame/, "Money no longer embeds the tracker");
+  assert.doesNotMatch(html, /data-tab="renewals"/, "Renewals is gone from the nav");
+  assert.deepEqual([...html.matchAll(/<button type="button" data-tab="([a-z]+)"/g)].map((m) => m[1]), ["week", "health", "diary", "workout", "money", "budget"], "final tab order");
+  assert.doesNotMatch(script, /renderRenewals|renewalRow|pullState\(\s*["']familyhub["']\)/, "no Renewals page and no Family Hub read");
+  assert.match(script, /money: renderMoney/, "Money is a plain page now");
+  assert.match(script, /EMBED_TABS = \{[\s\S]*budget: \{ src: "\.\.\/expense-tracker\/"/);
   assert.doesNotMatch(html, /data-src="\.\.\/money\//);
   assert.doesNotMatch(html, /data-tab="habits"/);
-  assert.match(script, /const TABS = \["week", "health", "renewals", "diary", "workout", "money"\]/);
+  assert.match(script, /const TABS = \["week", "health", "diary", "workout", "money", "budget"\]/);
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["'](?:expenses|diary|training|investment)["']/);
   assert.doesNotMatch(script, /pullState\(\s*["'](?:expenses|diary|investment)["']/);
   assert.match(script, /pullState\(\s*["']training["']\)|pullState\("training"\)/, "Health still reads the training row");
@@ -171,12 +178,18 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(html, /<script src="money\.js\?v=/, "money.js is loaded before script.js");
   assert.ok(html.indexOf("money.js") < html.indexOf("script.js?v="), "money.js loads first");
   assert.match(script, /M\.summaryHtml\(/);
+  assert.match(html, /<script src="tasks\.js\?v=/, "tasks.js is loaded before script.js");
+  assert.ok(html.indexOf("tasks.js") < html.indexOf("script.js?v="), "tasks.js loads first");
+  assert.match(script, /invokeFunction\("personalhub-tasks", \{ action: "list" \}\)/, "Today's tasks reads through the Edge Function");
+  assert.match(script, /action: done \? "complete" : "reopen"/, "ticking goes through the Edge Function too");
+  assert.match(script, /TK\.cardHtml\(tasks\)/, "the card sits on the Week tab");
+  assert.doesNotMatch(script + html, /tasks\.googleapis|oauth2\.googleapis|GTASKS_|refresh_token/, "no Google endpoint or credential in the browser code");
   assert.doesNotMatch(script, /expenses_automation|tripRows|tripSpendFromRow|readStatus\.trips/, "trip spend is gone and the hub no longer reads the automation row");
   assert.match(script, /invokeFunction\("personalhub-money-sync"/, "Sync now calls the Edge Function");
   assert.match(script, /state\.money = remote\.state\.money/, "Sync now adopts only the money key");
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261130e/);
+  assert.match(html, /\?v=20261130f/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
@@ -239,4 +252,21 @@ test("recovery card is wired into the Health tab and the public repo holds no sn
   assert.match(script, /Not available/);
   assert.equal(seed.PERSONAL_HUB_SEED ? seed.PERSONAL_HUB_SEED.health.recovery : seed.health.recovery, undefined);
   assert.doesNotMatch(seedText, /recovery/i);
+});
+
+test("saved tab: removed and old values land on a valid tab", () => {
+  const tabs = ["week", "health", "diary", "workout", "money", "budget"];
+  assert.equal(L.resolveTab("renewals", tabs), "week");
+  assert.equal(L.resolveTab("budget", tabs), "budget");
+  assert.equal(L.resolveTab("money", tabs), "money");
+  assert.equal(L.resolveTab("habits", tabs), "week");
+  assert.equal(L.resolveTab(null, tabs), "week");
+  assert.equal(L.resolveTab(undefined, tabs), "week");
+  assert.equal(L.resolveTab("__proto__", tabs), "week");
+});
+
+test("renewals data is kept in the row even though the tab is gone", () => {
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(script, /if \(!Array\.isArray\(s\.renewals\)\) s\.renewals = clone\(SEED\.renewals\)/, "normalize keeps the renewals key so whole-state saves don't drop it");
+  assert.doesNotMatch(script, /delete s\.renewals|s\.renewals = \[\]/);
 });
