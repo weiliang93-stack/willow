@@ -350,6 +350,15 @@
     };
   }
 
+  // Which tab to open from the value saved on the phone. Tabs that were
+  // removed land on a valid one ("renewals" was removed; "budget" is the
+  // expense tracker tab again). Anything unknown falls back to the first tab.
+  const RETIRED_TABS = { renewals: "week" };
+  function resolveTab(saved, tabs) {
+    const mapped = typeof saved === "string" && Object.prototype.hasOwnProperty.call(RETIRED_TABS, saved) ? RETIRED_TABS[saved] : saved;
+    return tabs.includes(mapped) ? mapped : tabs[0];
+  }
+
   return {
     TZ,
     MAIN_LIFTS,
@@ -378,5 +387,6 @@
     strengthView,
     trainingDays,
     renewalsView,
+    resolveTab,
   };
 });

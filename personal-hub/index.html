@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..650&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../family-hub/style.css?v=20261201">
-  <link rel="stylesheet" href="style.css?v=20261130e">
+  <link rel="stylesheet" href="style.css?v=20261130f">
 </head>
 <body>
   <div class="stage">
@@ -29,9 +29,8 @@
       <section id="embed-workout" class="embed-panel" data-embed="workout" hidden>
         <iframe id="embed-workout-frame" title="Workout log" data-src="../training-app/"></iframe>
       </section>
-      <section id="embed-money" class="embed-panel money-panel" data-embed="money" hidden>
-        <div id="money-summary" class="money-summary"></div>
-        <iframe id="embed-money-frame" title="Expense tracker" data-src="../expense-tracker/"></iframe>
+      <section id="embed-budget" class="embed-panel" data-embed="budget" hidden>
+        <iframe id="embed-budget-frame" title="Budget tracker" data-src="../expense-tracker/"></iframe>
       </section>
       <nav class="tabbar" id="tabbar" aria-label="Sections">
         <button type="button" data-tab="week">
@@ -41,10 +40,6 @@
         <button type="button" data-tab="health">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>Health</span>
-        </button>
-        <button type="button" data-tab="renewals">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.6h6.6L19 9v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.4 3.8V9H19" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
-          <span>Renewals</span>
         </button>
         <button type="button" data-tab="diary">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.6h10A1.4 1.4 0 0 1 18.4 5v14.4A1.4 1.4 0 0 1 17 20.8H7A1.4 1.4 0 0 1 5.6 19.4V5A1.4 1.4 0 0 1 7 3.6Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 8h6M9 12h6M9 16h3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -57,6 +52,10 @@
         <button type="button" data-tab="money">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="6" width="17.6" height="12.2" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.2 10.2h17.6" stroke="currentColor" stroke-width="1.7"/><path d="M7 14.2h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span>Money</span>
+        </button>
+        <button type="button" data-tab="budget">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V11M10 19.5V5M15 19.5v-6.5M20 19.5V8.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Budget</span>
         </button>
       </nav>
     </div>
@@ -78,10 +77,11 @@
 
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="../shared/supabase-sync.js?v=20261130e"></script>
-  <script src="seed.js?v=20261130e"></script>
-  <script src="logic.js?v=20261130e"></script>
-  <script src="money.js?v=20261130e"></script>
-  <script src="script.js?v=20261130e"></script>
+  <script src="../shared/supabase-sync.js?v=20261130f"></script>
+  <script src="seed.js?v=20261130f"></script>
+  <script src="logic.js?v=20261130f"></script>
+  <script src="money.js?v=20261130f"></script>
+  <script src="tasks.js?v=20261130f"></script>
+  <script src="script.js?v=20261130f"></script>
 </body>
 </html>
