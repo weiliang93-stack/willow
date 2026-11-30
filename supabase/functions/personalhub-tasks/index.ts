@@ -4,39 +4,36 @@
 //   { action: "list" }                         -> tasks due today or overdue
 //   { action: "complete", listId, taskId }     -> mark one of them done
 //   { action: "reopen",   listId, taskId }     -> undo a tick
+//   { action: "add", title, due? }             -> new task in his default list
+//                                                 (due is YYYY-MM-DD, default today)
 //
 // Auth, same pattern as personal-calendar: the app calls it as the signed-in
 // user (SupaSync.invokeFunction); the Bearer token is checked here and the
 // user id must equal WILLOW_USER_ID (owner only). Keep verify_jwt on.
 //
 // Google Tasks has no service-account or secret-address route, so this needs
-// one OAuth refresh token for his own Google account, stored ONLY in Supabase
-// secrets (never in the repo, the response or the logs):
-//   GTASKS_REFRESH_TOKEN   refresh token granted with the scope
-//                          https://www.googleapis.com/auth/tasks
-//                          (listing works with tasks.readonly, ticking needs
-//                          the full tasks scope)
-//   GTASKS_CLIENT_ID / GTASKS_CLIENT_SECRET  optional; default to the
-//                          GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET OAuth client
-//                          the Gmail functions already use
-// Until GTASKS_REFRESH_TOKEN exists the function answers
-// { connected: false, reason: "not_configured" } and the card says so.
+// one OAuth refresh token for his own Google account (scope
+// https://www.googleapis.com/auth/tasks, from his own OAuth client, not the
+// Gmail one). It is held only in Supabase, never in the repo, the response or
+// the logs: Edge Function secrets GTASKS_REFRESH_TOKEN / GTASKS_CLIENT_ID /
+// GTASKS_CLIENT_SECRET if set, otherwise the same three names in Supabase
+// Vault, read through public.personalhub_tasks_creds() (service_role only,
+// shared/personalhub-tasks-vault.sql). Until credentials exist the function
+// answers { connected: false, reason: "not_configured" } and the card says so.
 //
-// Safety: complete/reopen only act on a task that is currently due today or
+// Safety: add is owner-only, takes a title of 1 to 200 characters (longer is
+// refused, not cut) and an optional real date, and is throttled (1.5 s apart,
+// 20 per 10 minutes). complete/reopen only act on a task that is currently due today or
 // overdue (checked against Google before the write), ids are validated, and
 // only the `status` (and `completed`) fields are ever patched. Titles are
 // returned to the owner only and are never logged.
 //
-// Deploy only after the PR is merged and Wei Liang says go:
-//   supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf
+// Deploy: supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { canToggle, selectDue, validId, type GList, type GTask } from "./select.ts";
+import { canToggle, dueTimestamp, makeAddLimiter, parseNewTask, selectDue, validId, type GList, type GTask } from "./select.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
-const REFRESH_TOKEN = (Deno.env.get("GTASKS_REFRESH_TOKEN") || "").trim();
-const CLIENT_ID = (Deno.env.get("GTASKS_CLIENT_ID") || Deno.env.get("GMAIL_CLIENT_ID") || "").trim();
-const CLIENT_SECRET = (Deno.env.get("GTASKS_CLIENT_SECRET") || Deno.env.get("GMAIL_CLIENT_SECRET") || "").trim();
 const API = "https://tasks.googleapis.com/tasks/v1";
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -55,17 +52,46 @@ function singaporeDay(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Singapore", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
+type Creds = { refreshToken: string; clientId: string; clientSecret: string };
+let creds: Creds | null = null;
+
+// Env secrets first, then Supabase Vault. Only a complete set is cached.
+async function getCreds(): Promise<Creds | null> {
+  if (creds) return creds;
+  const found: Record<string, string> = {};
+  for (const name of ["GTASKS_REFRESH_TOKEN", "GTASKS_CLIENT_ID", "GTASKS_CLIENT_SECRET"]) {
+    const v = (Deno.env.get(name) || "").trim();
+    if (v) found[name] = v;
+  }
+  if (Object.keys(found).length < 3) {
+    const { data, error } = await supabase.rpc("personalhub_tasks_creds");
+    if (!error && Array.isArray(data)) {
+      for (const row of data as { name: string; value: string }[]) if (!found[row.name] && row.value) found[row.name] = String(row.value).trim();
+    }
+  }
+  if (!found.GTASKS_REFRESH_TOKEN || !found.GTASKS_CLIENT_ID || !found.GTASKS_CLIENT_SECRET) return null;
+  creds = { refreshToken: found.GTASKS_REFRESH_TOKEN, clientId: found.GTASKS_CLIENT_ID, clientSecret: found.GTASKS_CLIENT_SECRET };
+  return creds;
+}
+
+const allowAdd = makeAddLimiter();
+
 let cached: { token: string; expires: number } | null = null;
 
 async function accessToken(): Promise<string> {
   if (cached && cached.expires > Date.now() + 30_000) return cached.token;
+  const c = await getCreds();
+  if (!c) throw new Error("auth_failed");
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, refresh_token: REFRESH_TOKEN, grant_type: "refresh_token" }),
+    body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, refresh_token: c.refreshToken, grant_type: "refresh_token" }),
     signal: AbortSignal.timeout(8000),
   });
-  if (!res.ok) throw new Error("auth_failed");
+  if (!res.ok) {
+    creds = null; // re-read after a rotation
+    throw new Error("auth_failed");
+  }
   const data = await res.json();
   if (!data.access_token) throw new Error("auth_failed");
   cached = { token: data.access_token, expires: Date.now() + (Number(data.expires_in) || 3000) * 1000 };
@@ -107,6 +133,14 @@ async function toggle(listId: string, taskId: string, done: boolean, today: stri
   return json(200, { ok: true, done });
 }
 
+async function addTask(title: string, due: string, today: string): Promise<Response> {
+  const res = await g("/lists/@default/tasks", { method: "POST", body: JSON.stringify({ title, due: dueTimestamp(due) }) });
+  if (res.status === 403) return json(403, { error: "needs_write_scope" });
+  if (!res.ok) return json(502, { error: "could not add the task" });
+  // Only the due date is echoed back; the card reloads the list itself.
+  return json(200, { ok: true, due, shown: due <= today });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
 
@@ -115,7 +149,7 @@ Deno.serve(async (req) => {
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
   if (authError || !authData?.user || !USER_ID || authData.user.id !== USER_ID) return json(403, { error: "not authorized" });
 
-  if (!REFRESH_TOKEN || !CLIENT_ID || !CLIENT_SECRET) return json(200, { connected: false, reason: "not_configured", tasks: [] });
+  if (!(await getCreds())) return json(200, { connected: false, reason: "not_configured", tasks: [] });
 
   let body: Record<string, unknown> = {};
   try {
@@ -134,6 +168,12 @@ Deno.serve(async (req) => {
     if (action === "complete" || action === "reopen") {
       if (!validId(body.listId) || !validId(body.taskId)) return json(400, { error: "bad task id" });
       return await toggle(body.listId, body.taskId, action === "complete", today);
+    }
+    if (action === "add") {
+      const parsed = parseNewTask(body as { title?: unknown; due?: unknown }, today);
+      if (!parsed.ok) return json(400, { error: parsed.error });
+      if (!allowAdd(Date.now())) return json(429, { error: "too many adds, wait a moment" });
+      return await addTask(parsed.title, parsed.due, today);
     }
     return json(400, { error: "unknown action" });
   } catch (err) {
