@@ -132,3 +132,6 @@
 .task-row.is-done small { color: var(--muted); }
 .task-flag { margin-left: auto; }
 .task-msg { color: #9b3a2a; }
+.task-add { display: flex; gap: 8px; align-items: center; padding: 10px 12px; margin-top: 8px; }
+.task-add input[type="text"] { flex: 1; min-width: 0; }
+.task-add input[type="date"] { flex: 0 0 auto; max-width: 9.5rem; }
