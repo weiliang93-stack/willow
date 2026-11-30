@@ -1,5 +1,5 @@
 // Supabase Edge Function: refreshes the Personal Hub's Money snapshots
-// (money.savings, money.bucketList, money.investments, money.miles) from
+// (money.savings, money.investments, money.miles) from
 // Wei Liang's Google Sheets. Read-only on the sheets; the only thing it
 // writes is the `money` key of his own personalhub row.
 //
@@ -17,12 +17,12 @@
 // Sources, found by label or date, never by a fixed cell:
 //   savings      TeoLoh Financial Planning > Balances, WEI LIANG block, the
 //                latest dated column that is filled in every row
-//   bucketList   TeoLoh > Rich Life (WEI LIANG column under BUCKET LIST) and
-//                the latest monthly tab of LWL Income & Expenses & Savings
-//                (Bucket List under Annual Funds and Savings Breakdown)
 //   investments  LWL Portfolio Tracking Spreadsheet > Summary
 //   miles        TeoLoh > Miles, the LWL block only
 // Zhen Ling, Joint and Anya rows are never read (see parse.ts).
+// money.bucketList is no longer fetched, written or shown (removed at Wei
+// Liang's request). Any existing money.bucketList in the row is left exactly
+// as it is: this function never deletes keys.
 //
 // Idempotent: each run builds complete snapshots and merges them with
 // personalhub_money_merge (additive jsonb_set on `money`, updated_at
@@ -34,14 +34,13 @@
 // Required secrets (all already set for the other functions):
 //   WILLOW_USER_ID, DB_WEBHOOK_SECRET, GOOGLE_SERVICE_ACCOUNT_EMAIL,
 //   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
-// The service account needs Viewer access on the three sheets below. Their
+// The service account needs Viewer access on the two sheets below. Their
 // ids are not secrets, but can be overridden with the optional secrets
-// PERSONALHUB_TEO_SHEET_ID, PERSONALHUB_LWL_SHEET_ID and
-// PERSONALHUB_PORTFOLIO_SHEET_ID.
+// PERSONALHUB_TEO_SHEET_ID and PERSONALHUB_PORTFOLIO_SHEET_ID.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
-import { latestMonthTab, parseBucketFund, parseBucketItems, parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
+import { parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET") || "";
@@ -49,7 +48,6 @@ const SERVICE_ACCOUNT_EMAIL = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_EMAIL") || ""
 const SERVICE_ACCOUNT_KEY = (Deno.env.get("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY") || "").replace(/\\n/g, "\n");
 
 const TEO_SHEET_ID = (Deno.env.get("PERSONALHUB_TEO_SHEET_ID") || "1JboHp21d8kCjBpLLxrCV0Q1Ok5hgbrSLYlxK3yb4tkY").trim();
-const LWL_SHEET_ID = (Deno.env.get("PERSONALHUB_LWL_SHEET_ID") || "1xd0alu-lqu2tAk4rvzNkbAphC0CkKtRLSZusE0SofLs").trim();
 const PORTFOLIO_SHEET_ID = (Deno.env.get("PERSONALHUB_PORTFOLIO_SHEET_ID") || "1kfA7UZIJP825aH-03OQOV_dACghmS-9QJhgYRCBrggQ").trim();
 
 const MIN_SECONDS_BETWEEN_MANUAL_RUNS = 60;
@@ -138,23 +136,6 @@ async function run(): Promise<{ money: Record<string, unknown>; sections: Record
     const s = parseSavings(await getValues(token, TEO_SHEET_ID, tab, "A1:ZZ40"));
     const { asOf, ...rest } = s;
     return { value: { source: "TeoLoh Financial Planning · Balances · WEI LIANG", asOf, ...rest }, asOf };
-  });
-
-  await section("bucketList", async () => {
-    const richTab = findTitle(await teoTabs(), "Rich Life");
-    const items = parseBucketItems(await getValues(token, TEO_SHEET_ID, richTab, "A1:F80"));
-    const monthTab = latestMonthTab(await getTabTitles(token, LWL_SHEET_ID));
-    if (!monthTab) throw new Error("no monthly tab in LWL Income & Expenses & Savings");
-    const fund = parseBucketFund(await getValues(token, LWL_SHEET_ID, monthTab.title, "A1:J80"), monthTab.title);
-    return {
-      value: {
-        source: "TeoLoh Financial Planning · Rich Life · column C; LWL Income & Expenses & Savings · monthly tab",
-        items,
-        fund: { amount: fund.fund, month: fund.month, label: "Bucket List fund (Annual Funds)" },
-        monthlyContribution: { amount: fund.monthlyContribution, month: fund.month },
-      },
-      asOf: fund.month,
-    };
   });
 
   await section("investments", async () => {
