@@ -4,7 +4,7 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs, in this o
 
 | Tab | Shows | Source |
 |---|---|---|
-| Week | Clinic, locum and TM shifts for this week and next, next shift, trips as "away", clashes, badminton games from the calendar, and a **Today's tasks** card (Google Tasks due today or overdue, each with a checkbox that marks it done) | `personal-calendar` Edge Function (live), else `workSnapshot` in the row. Tasks: `personalhub-tasks` Edge Function (see Today's tasks below) |
+| Week | Clinic, locum and TM shifts for this week and next, next shift, trips as "away", clashes, badminton games from the calendar, and a **Today's tasks** card (Google Tasks due today or overdue, each with a checkbox that marks it done, plus an Add task box) | `personal-calendar` Edge Function (live), else `workSnapshot` in the row. Tasks: `personalhub-tasks` Edge Function (see Today's tasks below) |
 | Health | Latest full scale scan with change, weight sparkline, Recovery card (sleep, sleep score, resting HR, HRV with 7- and 30-day averages), top set per main lift | `health.scans` and `health.recovery` in the row; strength read live from the `training` row |
 | Diary | The existing diary app, embedded unchanged | `../diary-app/` iframe; that app owns the `diary` row |
 | Workout | The existing training app, embedded unchanged | `../training-app/` iframe; that app owns the `training` row |
@@ -23,12 +23,12 @@ Sign in with the existing willow Supabase account (same as the other apps).
 - `logic.js` — dates, shift classification and clashes, scans, strength, renewals. No network.
 - `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots, formats figures, builds the card HTML and the Sync now bar. All money code lives here and nowhere else (`script.js` only holds the click handler).
 - `money.test.cjs` — `node --test personal-hub/money.test.cjs` (fictional data)
-- `tasks.js` — the Today's tasks card: reshapes the `personalhub-tasks` reply, builds the card, tick and error wording. `tasks.test.cjs` tests it (fictional data).
+- `tasks.js` — the Today's tasks card: reshapes the `personalhub-tasks` reply, builds the card and the Add task form, tick, add and error wording. `tasks.test.cjs` tests it (fictional data).
 - `script.js` — sign-in, reads, rendering, editor. Diary, Workout and Budget (the tracker) are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
 - `seed.js` — generic starting document (written once if no row exists).
 - `logic.test.cjs` — `node --test personal-hub/logic.test.cjs`
 - `embed-layout.test.cjs` — phone-width layout check for the six-tab bar and the full-height embeds (Budget's tracker frame fills its tab). Needs a local Chrome (`google-chrome`). It writes a fixture screenshot under `screenshots/` (stub content, not committed).
-- `../supabase/functions/personalhub-tasks/` — Google Tasks list and tick. `node --experimental-strip-types --test supabase/functions/personalhub-tasks/select.test.ts`
+- `../supabase/functions/personalhub-tasks/` — Google Tasks list, tick and add. `node --experimental-strip-types --test supabase/functions/personalhub-tasks/select.test.ts`
 - `../supabase/functions/personal-calendar/` — on-demand primary-calendar read. `node --experimental-strip-types --test supabase/functions/personal-calendar/classify.test.ts`
 - `../shared/personal-hub.sql` — insert template and `jsonb_set` refresh snippets.
 
@@ -142,12 +142,11 @@ Steps:
    3. Dashboard → Edge Functions → Secrets → add `PERSONAL_CAL_ICS_URL`. `WILLOW_USER_ID` is already set.
    4. Reload the hub. The Week tab note changes to "Live from your Google Calendar".
    No cron is needed: it runs only when the page opens (a handful of invocations a day against the 500K/month budget).
-3. **Today's tasks (Google Tasks; the card says "isn't connected yet" until this is done).** Google Tasks has no service-account or secret-address route, so it needs one OAuth consent from Wei Liang for his own account. Nothing here can be done for him; the refresh token never goes in git or a chat.
-   1. Google Cloud console, same project as the Gmail OAuth client: enable the **Google Tasks API**, and add the scope `https://www.googleapis.com/auth/tasks` to the consent screen. (`tasks.readonly` is enough to list; ticking needs the full `tasks` scope. Without it the card lists and says it is read-only.)
-   2. Authorise once as `weiliang93@gmail.com` (OAuth Playground with his own client id and secret, or the same helper used for the Gmail refresh token) and copy the **refresh token**.
-   3. Dashboard → Edge Functions → Secrets → add `GTASKS_REFRESH_TOKEN`. `GTASKS_CLIENT_ID` and `GTASKS_CLIENT_SECRET` are optional; they default to the existing `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
-   4. `supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf` (keep `verify_jwt` on). Reload the hub.
-   The function runs only when the Week tab opens or Refresh is pressed, and is owner-only (signed-in user id must equal `WILLOW_USER_ID`). It lists tasks due today or overdue (overdue are flagged), and a tick or untick only works on a task that is currently due today or overdue. Only the task's status is changed. Tasks with no due date are not shown. Titles are never logged.
+3. **Today's tasks (Google Tasks; the card says "isn't connected yet" until the credentials exist).** Google Tasks has no service-account or secret-address route, so it uses one OAuth consent for Wei Liang's own account, from its own OAuth client (`personalhub-tasks`, a Desktop client in project `willow-budget-sync`, scope `https://www.googleapis.com/auth/tasks`; not the Gmail client). Nothing here goes in git or a chat.
+   1. The refresh token, client id and client secret live in Supabase only, under the names `GTASKS_REFRESH_TOKEN`, `GTASKS_CLIENT_ID`, `GTASKS_CLIENT_SECRET`: as Edge Function secrets if set (Dashboard → Edge Functions → Secrets), otherwise in Supabase Vault, which the function reads through `public.personalhub_tasks_creds()` (service_role only; `../shared/personalhub-tasks-vault.sql`, no values in it). To rotate, update the Vault rows (`vault.update_secret`) or set the Edge Function secrets, which win.
+   2. `supabase functions deploy personalhub-tasks --project-ref fozipnpmmjmmlthkdplf` (keep `verify_jwt` on). Reload the hub.
+   The function runs only when the Week tab opens, Refresh is pressed, or a task is ticked or added, and is owner-only (signed-in user id must equal `WILLOW_USER_ID`). It lists tasks due today or overdue (overdue are flagged), and a tick or untick only works on a task that is currently due today or overdue. Only the task's status is changed. Tasks with no due date are not shown. Titles are never logged.
+   **Add task.** Under the list, a title box, a due date (defaults to today; clear it and the function uses today) and **Add**. The function creates the task in the default Google Tasks list (`@default`) and the card reloads the list, so a task due today or earlier appears straight away; one dated later says "Task added for <date>" and shows when it is due. The title must be 1 to 200 characters (longer is refused, not cut), the date a real YYYY-MM-DD. Adds are throttled in the function (1.5 s apart, 20 per 10 minutes per instance) and the button is locked while one is in flight. If the title is refused or the call fails, the text stays in the box.
 4. **New scale scans.** Add in the app (Health → +), or the monthly health-dashboard run appends to `{health,scans}` with the `jsonb_set` snippet in `shared/personal-hub.sql` (re-read first, change only that key, bump `updated_at`).
 
 ## Troubleshooting
