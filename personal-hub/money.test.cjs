@@ -127,3 +127,47 @@ test("formatting helpers", () => {
   assert.equal(M.formatCount(undefined), "Not available");
   assert.equal(M.formatDate("2026-12-01"), "1 Dec 2026");
 });
+
+test("sync now: result text carries statuses and dates, never figures", () => {
+  const all = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, bucketList: { status: "ok" }, investments: { status: "ok" }, miles: { status: "ok" } } });
+  assert.equal(all.kind, "ok");
+  assert.equal(all.text, "All four cards updated at 30 Nov 2026, 09:00 SGT.");
+  const part = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, bucketList: { status: "skipped", note: "sheets.get failed (403)" }, investments: { status: "skipped" }, miles: { status: "ok" } } });
+  assert.equal(part.kind, "warn");
+  assert.match(part.text, /Updated 2 of 4 cards at 30 Nov 2026, 09:00 SGT\./);
+  assert.match(part.text, /Not updated, still showing the earlier copy: Bucket list, Investments\./);
+  assert.doesNotMatch(part.text, /403/);
+  assert.equal(M.syncResult({ ok: true, sections: {} }).kind, "error");
+  assert.equal(M.syncResult(null).kind, "error");
+});
+
+test("sync now: errors, throttle and time formatting", () => {
+  assert.equal(M.syncError("not signed in"), "Sign in again to sync.");
+  assert.equal(M.syncError("not authorized"), "This account can't run the sync.");
+  assert.equal(M.syncError("Synced a moment ago. Try again in about 60 seconds."), "Sync failed: Synced a moment ago. Try again in about 60 seconds.");
+  assert.equal(M.syncError(""), "Sync failed. Try again in a moment.");
+  assert.equal(M.syncWait(0, 1e12), 0);
+  assert.equal(M.syncWait(1e12, 1e12 + 20000), 40);
+  assert.equal(M.syncWait(1e12, 1e12 + 61000), 0);
+  assert.equal(M.syncWait(1e12 + 5000, 1e12), 60, "a clock that went backwards never locks longer than a minute");
+  assert.equal(M.formatSyncTime("2026-11-30T08:17:54+08:00"), "30 Nov 2026, 08:17 SGT");
+  assert.equal(M.formatSyncTime("2026-11-30T00:17:54Z"), "30 Nov 2026");
+  assert.equal(M.formatSyncTime("nonsense"), "");
+});
+
+test("sync now: bar shows spinner while busy, last sync when idle, and a status region", () => {
+  const idle = M.syncBarHtml({}, { savings: { syncedAt: "2026-11-02T09:00:00+08:00" }, miles: { syncedAt: "2026-11-30T08:17:54+08:00" } });
+  assert.match(idle, /data-action="money-sync"/);
+  assert.match(idle, />Sync now</);
+  assert.match(idle, /role="status"/);
+  assert.match(idle, /Last synced 30 Nov 2026, 08:17 SGT/);
+  assert.doesNotMatch(idle, /disabled/);
+  const busy = M.syncBarHtml({ busy: true }, null);
+  assert.match(busy, /disabled aria-busy="true"/);
+  assert.match(busy, /money-spin/);
+  assert.match(busy, /Reading the sheets/);
+  const err = M.syncBarHtml({ kind: "error", text: "Sync failed: <x>" }, null);
+  assert.match(err, /is-error/);
+  assert.match(err, /&lt;x&gt;/);
+  assert.match(M.summaryHtml(null, null, "signed-out", "2026-11-30", {}), /money-sync-btn/);
+});
