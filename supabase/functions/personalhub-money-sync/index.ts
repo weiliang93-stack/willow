@@ -125,7 +125,7 @@ async function run(): Promise<{ money: Record<string, unknown>; sections: Record
   async function section(name: string, build: () => Promise<{ value: Record<string, unknown>; asOf?: string }>) {
     try {
       const { value, asOf } = await build();
-      money[name] = { syncedAt, ...value };
+      money[name] = { ...value, syncedAt };
       sections[name] = { status: "ok", ...(asOf ? { asOf } : {}) };
     } catch (err) {
       const note = err instanceof Error ? err.message : String(err);
