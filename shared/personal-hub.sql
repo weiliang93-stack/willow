@@ -47,12 +47,13 @@ set state = (state - 'tasks' - 'badminton'),
 where app = 'personalhub'
   and (state ? 'tasks' or state ? 'badminton');
 
--- 4. Refresh the Money snapshots (money.savings, money.investments,
---    money.miles). NOTE: the Edge Function personalhub-money-sync now does
+-- 4. Refresh the Money snapshots (money.savings, money.bucketList,
+--    money.investments, money.miles). NOTE: the Edge Function personalhub-money-sync now does
 --    this monthly and on the Sync now button (see
 --    shared/personalhub-money-sync.sql); use this snippet only as the
---    manual fallback. money.bucketList is retired: nothing reads, writes or
---    shows it, and any old copy in the row is left in place. Read the Google Sheets first (read
+--    manual fallback. money.bucketList is amounts only (fund and monthly
+--    amount, no items); an old items list in the row is left in place and
+--    never shown. Read the Google Sheets first (read
 --    only), back up the row to a file, then run this. It merges only the
 --    `money` key and bumps updated_at; every other key is left as it is.
 --    Values below are fictional: use real ones at run time, never commit
@@ -63,6 +64,8 @@ update app_state
 set state = jsonb_set(state, '{money}', coalesce(state->'money', '{}'::jsonb) || $money$
 { "savings": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-01",
     "savings": 0, "investments": 0, "cpfOa": 0, "cpfSa": 0, "cpfMa": 0, "total": 0 },
+  "bucketList": { "syncedAt": "2026-01-05T09:00:00+08:00",
+    "fund": { "amount": 0, "month": "2026-01" }, "monthlyContribution": { "amount": 0, "month": "2026-01" } },
   "investments": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-05",
     "positions": [{ "ticker": "EXAMPLE", "qty": 0, "price": 0, "currency": "USD", "valueSgd": 0,
       "portfolioPct": 0, "costSgd": 0, "gainLossPct": 0, "gainLossSgd": 0 }],

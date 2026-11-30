@@ -1,11 +1,12 @@
 // Money tab summary for Wei Liang's Personal Hub. All money code lives in
 // this file; script.js and logic.js stay free of it. No network, no DOM.
 // It only reshapes the snapshots stored in the live row under money.savings,
-// money.investments and money.miles (written by the personalhub-money-sync
+// money.bucketList, money.investments and money.miles (written by the personalhub-money-sync
 // Edge Function, or by SQL as a fallback, see shared/personal-hub.sql).
 // Nothing here estimates a figure: a missing value renders as "Not available".
-// The bucket list and trip spend cards were removed at Wei Liang's request;
-// an old money.bucketList in the row is left alone and never shown.
+// money.bucketList is shown as amounts only (fund and monthly amount). Any
+// items list an older copy of the row still carries is never read or shown.
+// The trip spend card was removed at Wei Liang's request.
 (function (root, factory) {
   const api = factory();
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -35,6 +36,11 @@
     if (!isISODate(iso)) return "";
     const [y, m, d] = iso.split("-").map(Number);
     return `${d} ${MONTHS[m - 1]} ${y}`;
+  }
+
+  function formatMonth(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
+    return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
   }
 
   function formatMoney(n, digits) {
@@ -86,6 +92,21 @@
       staleDays: stale(s, today),
       rows,
       total: isNum(s.total) ? s.total : null,
+    };
+  }
+
+  function bucketView(money, today) {
+    const b = section(money, "bucketList");
+    if (!b) return null;
+    const fund = b.fund && typeof b.fund === "object" ? b.fund : {};
+    const contrib = b.monthlyContribution && typeof b.monthlyContribution === "object" ? b.monthlyContribution : {};
+    return {
+      fund: isNum(fund.amount) ? fund.amount : null,
+      fundMonth: typeof fund.month === "string" ? fund.month : "",
+      contribution: isNum(contrib.amount) ? contrib.amount : null,
+      contributionMonth: typeof contrib.month === "string" ? contrib.month : "",
+      syncedDay: syncedDay(b),
+      staleDays: stale(b, today),
     };
   }
 
@@ -149,6 +170,7 @@
   const SYNC_MIN_SECONDS = 60;
   const SYNC_SECTIONS = [
     ["savings", "Savings"],
+    ["bucketList", "Bucket list"],
     ["investments", "Investments"],
     ["miles", "Miles"],
   ];
@@ -237,6 +259,15 @@
       ${foot(["TeoLoh Financial Planning, Balances, Wei Liang rows only, latest month column.", v.syncedDay ? `Synced ${formatDate(v.syncedDay)}.` : "", staleNote(v.staleDays)])}`;
   }
 
+  // Amounts only. An old copy of the row may still carry an items list; it is
+  // never read here, so it can never show.
+  function bucketHtml(v) {
+    if (!v) return empty("Bucket list", "No snapshot has been synced yet.");
+    return `${head("Bucket list")}
+      <div class="card list-card money-card">${row("Bucket List fund", v.fund == null ? NA : formatMoney(v.fund), v.fundMonth ? `${formatMonth(v.fundMonth)} tab, Annual Funds` : "")}${row("Put aside that month", v.contribution == null ? NA : formatMoney(v.contribution), v.contributionMonth ? `${formatMonth(v.contributionMonth)} tab, Savings Breakdown` : "")}</div>
+      ${foot(["Amounts only, from the latest monthly tab of LWL Income & Expenses & Savings.", v.syncedDay ? `Synced ${formatDate(v.syncedDay)}.` : "", staleNote(v.staleDays)])}`;
+  }
+
   function investmentsHtml(v) {
     if (!v) return empty("IBKR holdings", "No snapshot has been synced yet.");
     const rows = v.positions.length
@@ -287,6 +318,7 @@
       syncBarHtml(sync, money),
       savingsHtml(savingsView(money, today)),
       investmentsHtml(investmentsView(money, today)),
+      bucketHtml(bucketView(money, today)),
       milesHtml(milesView(money, today)),
     ].join("");
   }
@@ -298,6 +330,7 @@
     formatPct,
     formatDate,
     savingsView,
+    bucketView,
     investmentsView,
     milesView,
     summaryHtml,

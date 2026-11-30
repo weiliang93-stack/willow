@@ -6,9 +6,11 @@
 // null, never 0. Only Wei Liang's own rows are read: the ZHEN LING and
 // JOINT ACCOUNT blocks, the TZL miles block and Anya's rows are never
 // looked at, and nothing returned here carries a name other than his own
-// miles issuers.
+// miles issuers. The bucket list is read as amounts only: its items are never read.
 
 export type Grid = unknown[][];
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 
 export function norm(v: unknown): string {
@@ -96,6 +98,40 @@ export function parseSavings(grid: Grid): Savings {
   const out: Record<string, number | null> = {};
   for (const [key, r] of Object.entries(rows)) out[key] = round2(num(cell(grid, r, bestCol)) as number);
   return { asOf: serialToISO(bestDate), ...(out as Omit<Savings, "asOf">) };
+}
+
+// ---- money.bucketList: amounts only (no items) ------------------------------
+// Latest monthly tab of "LWL Income & Expenses & Savings" by its title.
+export function latestMonthTab(titles: string[]): { title: string; ym: string } | null {
+  let best: { title: string; ym: string; key: number } | null = null;
+  for (const title of titles) {
+    const m = /^\s*([A-Za-z]{3,9})\s+(\d{4})\s*$/.exec(title);
+    if (!m) continue;
+    const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase());
+    if (mi < 0) continue;
+    const key = Number(m[2]) * 12 + mi;
+    if (!best || key > best.key) best = { title, key, ym: `${m[2]}-${String(mi + 1).padStart(2, "0")}` };
+  }
+  return best ? { title: best.title, ym: best.ym } : null;
+}
+
+export type BucketFund = { fund: number | null; monthlyContribution: number | null; month: string };
+
+export function parseBucketFund(grid: Grid, tabTitle: string): BucketFund {
+  const annual = findCell(grid, "Annual Funds");
+  const savings = findCell(grid, "Savings Breakdown");
+  if (!annual) throw new Error('no "Annual Funds" block on the monthly tab');
+  if (!savings) throw new Error('no "Savings Breakdown" block on the monthly tab');
+  const fundCell = findCell(grid, "Bucket List", { afterRow: annual[0], col: annual[1] });
+  const contribCell = findCell(grid, "Bucket List", { afterRow: savings[0], col: savings[1] });
+  if (!fundCell) throw new Error('no "Bucket List" row under Annual Funds');
+  if (!contribCell) throw new Error('no "Bucket List" row under Savings Breakdown');
+  const a1 = num(cell(grid, 0, 0));
+  const t = latestMonthTab([tabTitle]);
+  const month = a1 != null ? serialToISO(a1).slice(0, 7) : t ? t.ym : "";
+  const f = num(cell(grid, fundCell[0], fundCell[1] + 1));
+  const c = num(cell(grid, contribCell[0], contribCell[1] + 1));
+  return { fund: f == null ? null : round2(f), monthlyContribution: c == null ? null : round2(c), month };
 }
 
 // ---- money.investments: LWL Portfolio Tracking "Summary" -------------------

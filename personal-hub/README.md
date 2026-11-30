@@ -9,7 +9,7 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs:
 | Renewals | His own insurance renewals, personal key dates, Drive links | `familyhub.insurance` (read-only), `renewals` and `docs` in the row. The car stays in the Family Hub only. |
 | Diary | The existing diary app, embedded unchanged | `../diary-app/` iframe; that app owns the `diary` row |
 | Workout | The existing training app, embedded unchanged | `../training-app/` iframe; that app owns the `training` row |
-| Money | A read-only summary (savings and investments, IBKR holdings, miles) with the existing expense tracker embedded unchanged below it. Replaces the old Budget tab. | Summary cards: `money.*` snapshots in this app's own row. Tracker: `../expense-tracker/` iframe; that app owns the `expenses` row |
+| Money | A read-only summary (savings and investments, IBKR holdings, bucket list amounts, miles) with the existing expense tracker embedded unchanged below it. Replaces the old Budget tab. | Summary cards: `money.*` snapshots in this app's own row. Tracker: `../expense-tracker/` iframe; that app owns the `expenses` row |
 
 Live after merge: https://weiliang93-stack.github.io/willow/personal-hub/
 
@@ -32,7 +32,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
 
 - The repo is public. Code, schema and fictional test data only. Real scans, names and dates go into the live row by SQL.
 - The page writes only `app_state` where `app = 'personalhub'`. It reads `familyhub` and `training` and never writes them. It does not read or write `diary` or `expenses`.
-- Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by the `personalhub-money-sync` Edge Function (monthly and the Sync now button) or by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page no longer reads the `expenses_automation` row (the trip spend card was removed), and it never reads or writes the `expenses` row (the embedded tracker does its own saves). The bucket list card was removed too: nothing reads, writes or shows `money.bucketList` any more, but an old copy is left in the row on purpose (additive-only rule). No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
+- Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by the `personalhub-money-sync` Edge Function (monthly and the Sync now button) or by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page no longer reads the `expenses_automation` row (the trip spend card was removed), and it never reads or writes the `expenses` row (the embedded tracker does its own saves). The Bucket list card shows amounts only (the fund and the amount put aside that month, each labelled with the monthly tab it came from). Its old items list may still sit in `money.bucketList` (additive-only rule, nothing deletes it) but nothing fetches or shows it; a test enforces that. No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
 - Telegram `/diary` and `/exp`, and the sheet syncs, are untouched: they still talk to the same app rows the embedded apps already own.
 - Never store NRICs, passport numbers, policy numbers, card numbers or booking codes. Passport is the expiry date only.
 - Nothing on this page contacts anyone (no MediList leads, no patients).
@@ -61,6 +61,7 @@ The Money tab also reads `money` (written by SQL only, same style as scans):
 ```json
 "money": {
   "savings": { "syncedAt": "2026-01-05T09:00:00+08:00", "asOf": "2026-01-01", "savings": 0, "investments": 0, "cpfOa": 0, "cpfSa": 0, "cpfMa": 0, "total": 0 },
+  "bucketList": { "syncedAt": "…", "fund": { "amount": 0, "month": "2026-01" }, "monthlyContribution": { "amount": 0, "month": "2026-01" } },
   "investments": { "syncedAt": "…", "asOf": "2026-01-05", "positions": [{ "ticker": "EXAMPLE", "qty": 0, "price": 0, "currency": "USD", "valueSgd": 0, "portfolioPct": 0, "costSgd": 0, "gainLossPct": 0, "gainLossSgd": 0 }], "totals": { "valueSgd": 0, "costSgd": 0, "gainLossSgd": 0, "gainLossPct": 0, "xirr": 0 } },
   "miles": { "syncedAt": "…", "rows": [{ "name": "Example", "points": 0, "miles": 0, "expiry": "2027-01-01", "expiring": 0 }], "totalMiles": 0 }
 }
@@ -105,8 +106,8 @@ The cards show whatever the last sync wrote. The sync now runs on Supabase, not 
 
 - **Monthly:** pg_cron job `personalhub-money-sync-monthly` (`0 1 2 * *`, 01:00 UTC on the 2nd = 09:00 Singapore) calls the Edge Function `supabase/functions/personalhub-money-sync/` with the same `x-webhook-secret` header the other sheet-sync jobs use. The job itself holds the secret; it is never in the repo.
 - **On demand:** the **Sync now** button at the top of the Money tab calls the same function with the signed-in user's token. Only the `WILLOW_USER_ID` account is accepted. The function allows one manual run a minute (it records `money.lastAttemptAt`), and the button also waits a minute on the phone. It shows a spinner, then which cards updated and the new time, and re-reads only `money` from the row.
-- **What it does:** reads the sheets with the existing service account (`sheet-budget-sync`, Viewer on each sheet), rebuilds the three snapshots by label or date (`parse.ts`, tested with fictional grids), and merges them into `money` with the `personalhub_money_merge` SQL function (`shared/personalhub-money-sync.sql`). It never touches another key. A card whose sheet cannot be read keeps its earlier copy and is reported as not updated. Re-running is safe: the snapshots are rebuilt whole, so only `syncedAt` changes when the sheets have not.
-- **Sharing:** TeoLoh Financial Planning and LWL Portfolio Tracking Spreadsheet must be shared with the service account as Viewer, or their cards are skipped. LWL Income & Expenses & Savings was only needed for the retired bucket list; its Viewer share can be removed.
+- **What it does:** reads the sheets with the existing service account (`sheet-budget-sync`, Viewer on each sheet), rebuilds the four snapshots by label or date (`parse.ts`, tested with fictional grids), and merges them into `money` with the `personalhub_money_merge` SQL function (`shared/personalhub-money-sync.sql`). It never touches another key. A card whose sheet cannot be read keeps its earlier copy and is reported as not updated. Re-running is safe: the snapshots are rebuilt whole, so only `syncedAt` changes when the sheets have not.
+- **Sharing:** TeoLoh Financial Planning, LWL Income & Expenses & Savings and LWL Portfolio Tracking Spreadsheet must each be shared with the service account as Viewer, or their cards are skipped.
 - **Still manual:** Wellness Project data (scans, recovery) is only reachable through the Grok MCP connector, which Supabase cannot call, so `health.*` is refreshed by hand as described above.
 
 The manual route below still works if the function is down. Read the sheets only (Drive connector `sheets_read_range`, `sheets_get_spreadsheet`); never write to them.
@@ -116,13 +117,14 @@ Sources and rules (find things by label or date, not by a fixed cell, because ro
 | Key | Sheet and tab | What to read |
 |---|---|---|
 | `money.savings` | TeoLoh Financial Planning, `Balances` | The WEI LIANG block (rows Savings, Investments, CPF OA, CPF SA, CPF MA, Total, about A5:B10). Use the month column with the latest date in the "Updated On" header row that has values (read with raw numbers). Record that header date as `asOf`. Never read the ZHEN LING or JOINT ACCOUNT rows. |
+| `money.bucketList` | LWL Income & Expenses & Savings, latest monthly tab | Amounts only, no items. Fund: the "Bucket List" label under "Annual Funds"; monthly amount: the "Bucket List" label under "Savings Breakdown". The latest tab is the newest month by title (titles are not consistent); the month comes from cell A1. Keep any existing keys of the stored object (such as an old `items` list); never delete them. |
 | `money.investments` | LWL Portfolio Tracking Spreadsheet, `Summary` | The holdings table (header row 1: Ticker, QTY, Current Price, Currency, SGD Equivalent, Portfolio %, SGD Cost Basis and the gain columns) down to the first blank ticker, plus the Total Value, Total Cost, Gain/Loss, Gain/Loss % and XIRR cells found by label. Leave out the Equity Summary advisory lines. Prices are live quotes, so `asOf` is the sync day. |
 | `money.miles` | TeoLoh Financial Planning, `Miles` | Rows of the LWL block only (A1:E9: Points, Miles, Expiry date, Expiring Points/Miles; stop at the Total row). The TZL block below is not his. Dates come back as serial numbers; store ISO dates, and keep text such as `NIL` or `NA` as text. |
 
 Steps:
 
 1. Back up the `personalhub` row to a file first.
-2. Build the three snapshot objects with a `syncedAt` each. A blank cell is `null`, never zero. Anything you cannot find stays out and the card says "Not available".
+2. Build the four snapshot objects with a `syncedAt` each. A blank cell is `null`, never zero. Anything you cannot find stays out and the card says "Not available".
 3. Run the `money` snippet in `shared/personal-hub.sql`. It merges only the `money` key and bumps `updated_at`; every other key is untouched. Re-read the row first.
 4. Compare the other top-level keys before and after (they must be identical), then reload the page.
 

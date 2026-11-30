@@ -176,7 +176,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(script, /state\.money = remote\.state\.money/, "Sync now adopts only the money key");
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261130d/);
+  assert.match(html, /\?v=20261130e/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {

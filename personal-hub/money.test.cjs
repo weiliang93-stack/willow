@@ -7,10 +7,10 @@ const M = require("./money.js");
 const TODAY = "2026-11-30";
 const money = {
   savings: { syncedAt: "2026-11-30T08:00:00+08:00", asOf: "2026-11-01", savings: 1000, investments: 5000, cpfOa: 100, cpfSa: 200, cpfMa: 300, total: 6600 },
-  // Retired card: an old copy can still sit in the row. It must never show.
+  // The row may still carry an old items list. Only the amounts are ever shown.
   bucketList: {
     syncedAt: "2026-11-30T08:00:00+08:00",
-    items: ["Retired item one", "Retired item two"],
+    items: ["Retired item one", "Retired item two <b>x</b>"],
     fund: { amount: 2500, month: "2026-10" },
     monthlyContribution: { amount: 40, month: "2026-10" },
   },
@@ -49,19 +49,27 @@ test("missing sections are not available, never zero", () => {
   assert.equal(M.savingsView(undefined, TODAY), null);
   assert.equal(M.milesView({ miles: [] }, TODAY), null);
   const html = M.summaryHtml(undefined, TODAY);
-  assert.equal((html.match(/Not available\. No snapshot has been synced yet\./g) || []).length, 3);
+  assert.equal((html.match(/Not available\. No snapshot has been synced yet\./g) || []).length, 4);
   assert.doesNotMatch(html, /\$0\b/);
 });
 
-test("the bucket list and trip spend cards are gone, even when the row still has an old bucket list", () => {
-  assert.equal(M.bucketView, undefined);
-  assert.equal(M.tripSpend, undefined);
-  assert.equal(M.tripSpendFromRow, undefined);
-  for (const html of [M.summaryHtml(money, TODAY), M.summaryHtml(undefined, TODAY), M.summaryHtml(money, TODAY, { busy: true })]) {
-    assert.doesNotMatch(html, /Bucket list|Bucket List|Retired item|Put aside|Trip spend|trip spend|Excluded from the monthly budget/);
+test("bucket list card: amounts only, never the items, even when the row still has them", () => {
+  const v = M.bucketView(money, TODAY);
+  assert.equal(v.fund, 2500);
+  assert.equal(v.contribution, 40);
+  assert.equal("items" in v, false, "the view carries no items");
+  for (const html of [M.summaryHtml(money, TODAY), M.summaryHtml(money, TODAY, { busy: true })]) {
+    assert.match(html, /Bucket List fund<small>Oct 2026 tab, Annual Funds<\/small><\/span><b class="money-value">\$2,500</);
+    assert.match(html, /Put aside that month<small>Oct 2026 tab, Savings Breakdown<\/small><\/span><b class="money-value">\$40</);
+    assert.doesNotMatch(html, /Retired item|money-index|<b>x<|items/);
   }
   const titles = [...M.summaryHtml(money, TODAY).matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-  assert.deepEqual(titles, ["Savings and investments", "IBKR holdings", "Miles"]);
+  assert.deepEqual(titles, ["Savings and investments", "IBKR holdings", "Bucket list", "Miles"]);
+  const gap = M.bucketView({ bucketList: { syncedAt: "2026-11-30T08:00:00+08:00", fund: { amount: 10, month: "2026-10" }, monthlyContribution: { amount: null, month: "2026-10" } } }, TODAY);
+  assert.equal(gap.contribution, null);
+  assert.match(M.summaryHtml({ bucketList: { syncedAt: "2026-11-30T08:00:00+08:00", fund: { amount: 10, month: "2026-10" } } }, TODAY), /Put aside that month[\s\S]*?Not available/);
+  assert.doesNotMatch(M.summaryHtml(money, TODAY), /Trip spend|trip spend|Excluded from the monthly budget/, "trip spend stays removed");
+  assert.equal(M.tripSpend, undefined);
 });
 
 test("investments: holdings, gaps and totals", () => {
@@ -108,13 +116,13 @@ test("formatting helpers", () => {
 });
 
 test("sync now: result text carries statuses and dates, never figures", () => {
-  const all = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, investments: { status: "ok" }, miles: { status: "ok" } } });
+  const all = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, bucketList: { status: "ok" }, investments: { status: "ok" }, miles: { status: "ok" } } });
   assert.equal(all.kind, "ok");
   assert.equal(all.text, "All cards updated at 30 Nov 2026, 09:00 SGT.");
-  const part = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, investments: { status: "skipped", note: "sheets.get failed (403)" }, miles: { status: "ok" } } });
+  const part = M.syncResult({ ok: true, syncedAt: "2026-11-30T09:00:03+08:00", sections: { savings: { status: "ok" }, bucketList: { status: "skipped", note: "sheets.get failed (403)" }, investments: { status: "skipped" }, miles: { status: "ok" } } });
   assert.equal(part.kind, "warn");
-  assert.match(part.text, /Updated 2 of 3 cards at 30 Nov 2026, 09:00 SGT\./);
-  assert.match(part.text, /Not updated, still showing the earlier copy: Investments\./);
+  assert.match(part.text, /Updated 2 of 4 cards at 30 Nov 2026, 09:00 SGT\./);
+  assert.match(part.text, /Not updated, still showing the earlier copy: Bucket list, Investments\./);
   assert.doesNotMatch(part.text, /403/);
   assert.equal(M.syncResult({ ok: true, sections: {} }).kind, "error");
   assert.equal(M.syncResult(null).kind, "error");
