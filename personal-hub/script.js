@@ -497,11 +497,62 @@ function ensureEmbed(tab) {
   if (!frame.getAttribute("src")) frame.src = frame.dataset.src || EMBED_TABS[tab].src;
 }
 
+// Sync now (Money tab): UI state lives here so a re-render keeps the spinner
+// and the last message. The throttle is also enforced server side.
+const SYNC_AT_KEY = "personalhub.moneySyncAt";
+let moneySync = { busy: false, kind: "", text: "" };
+
+async function runMoneySync() {
+  if (moneySync.busy) return;
+  if (!signedIn()) {
+    moneySync = { busy: false, kind: "error", text: "Sign in to sync." };
+    renderMoneySummary();
+    return;
+  }
+  let last = 0;
+  try {
+    last = Number(localStorage.getItem(SYNC_AT_KEY)) || 0;
+  } catch (err) {
+    last = 0;
+  }
+  const wait = M.syncWait(last, Date.now());
+  if (wait) {
+    moneySync = { busy: false, kind: "warn", text: `Synced a moment ago. Try again in ${wait} seconds.` };
+    renderMoneySummary();
+    return;
+  }
+  try {
+    localStorage.setItem(SYNC_AT_KEY, String(Date.now()));
+  } catch (err) {
+    /* the server enforces the limit anyway */
+  }
+  moneySync = { busy: true, kind: "", text: "" };
+  renderMoneySummary();
+  const res = await SupaSync.invokeFunction("personalhub-money-sync", {});
+  if (!res.ok) {
+    moneySync = { busy: false, kind: "error", text: M.syncError(res.error) };
+    renderMoneySummary();
+    return;
+  }
+  const result = M.syncResult(res.data);
+  // Adopt only the money key from the fresh row; the rest of the hub is untouched.
+  const remote = await SupaSync.pullState(APP);
+  if (remote && remote.state && remote.state.money && typeof remote.state.money === "object" && state) {
+    state.money = remote.state.money;
+    persistLocal();
+  } else if (result.kind !== "error") {
+    result.kind = "warn";
+    result.text += " Reload to see the new numbers.";
+  }
+  moneySync = { busy: false, kind: result.kind, text: result.text };
+  renderMoneySummary();
+}
+
 function renderMoneySummary() {
   const box = document.getElementById("money-summary");
   if (!box) return;
   box.innerHTML = state
-    ? `${header("Money")}${M.summaryHtml(state.money, tripRows, readStatus.trips, today())}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
+    ? `${header("Money")}${M.summaryHtml(state.money, tripRows, readStatus.trips, today(), moneySync)}<p class="footnote money-tracker-note">Expense tracker below. It is the same tracker as before and keeps its own saves.</p>`
     : `${header("Money")}<div class="card empty-card">Loading…</div>`;
 }
 
@@ -653,6 +704,9 @@ function onClick(event) {
   if (edit) openEditor(edit.dataset.edit, edit.dataset.id);
 }
 
+document.getElementById("money-summary").addEventListener("click", (event) => {
+  if (event.target.closest('[data-action="money-sync"]')) runMoneySync();
+});
 document.getElementById("main").addEventListener("click", onClick);
 document.getElementById("tabbar").addEventListener("click", onClick);
 document.getElementById("editor-form").addEventListener("submit", onEditorSubmit);
