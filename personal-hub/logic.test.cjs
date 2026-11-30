@@ -180,10 +180,12 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(script, /M\.summaryHtml\(/);
   assert.match(html, /<script src="tasks\.js\?v=/, "tasks.js is loaded before script.js");
   assert.ok(html.indexOf("tasks.js") < html.indexOf("script.js?v="), "tasks.js loads first");
-  assert.match(script, /invokeFunction\("personalhub-tasks", \{ action: "list" \}\)/, "Today's tasks reads through the Edge Function");
+  assert.match(script, /invokeFunction\("personalhub-tasks", \{ action: "list", today: TK\.localDay\(new Date\(\)\) \}\)/, "Today's tasks reads through the Edge Function");
   assert.match(script, /action: done \? "complete" : "reopen"/, "ticking goes through the Edge Function too");
   assert.match(script, /TK\.cardHtml\(tasks\)/, "the card sits on the Week tab");
   assert.match(script, /invokeFunction\("personalhub-tasks", \{ action: "add"/, "adding goes through the Edge Function");
+  assert.equal((script.match(/today: TK\.localDay\(new Date\(\)\)/g) || []).length, 4, "list, tick, add and the reload after add all send the device's local date");
+  assert.match(script, /visibilitychange/, "the card reloads when the page comes back on a new day");
   assert.match(script, /form\[data-task-add\]/, "the add form is handled by event delegation on main");
   assert.doesNotMatch(script + html, /tasks\.googleapis|oauth2\.googleapis|GTASKS_|refresh_token/, "no Google endpoint or credential in the browser code");
   assert.doesNotMatch(script, /expenses_automation|tripRows|tripSpendFromRow|readStatus\.trips/, "trip spend is gone and the hub no longer reads the automation row");
@@ -191,7 +193,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(script, /state\.money = remote\.state\.money/, "Sync now adopts only the money key");
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261130g/);
+  assert.match(html, /\?v=20261201a/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
