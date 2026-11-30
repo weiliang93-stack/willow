@@ -19,7 +19,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
 
 - `index.html` — shell and tabs. Loads `../family-hub/style.css` for the shared look, then `style.css` for additions. Bump `?v=` on every change.
 - `logic.js` — dates, shift classification and clashes, scans, strength, renewals. No network.
-- `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots and trip rows, formats figures, builds the card HTML. All money code lives here and nowhere else.
+- `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots and trip rows, formats figures, builds the card HTML and the Sync now bar. All money code lives here and nowhere else (`script.js` only holds the click handler).
 - `money.test.cjs` — `node --test personal-hub/money.test.cjs` (fictional data)
 - `script.js` — sign-in, reads, rendering, editor. Diary, Workout and the tracker under the Money cards are same-origin iframes of the existing apps, loaded on first visit; the hub never reads or writes those apps' `app_state` rows (it still *reads* `training` for the Health tab, as before). `SupaSync.invokeFunction` returns `{ ok, data }`; the Week tab unwraps `result.data` the same way the family hub does.
 - `seed.js` — generic starting document (written once if no row exists).
@@ -32,7 +32,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
 
 - The repo is public. Code, schema and fictional test data only. Real scans, names and dates go into the live row by SQL.
 - The page writes only `app_state` where `app = 'personalhub'`. It reads `familyhub` and `training` and never writes them. It does not read or write `diary` or `expenses`.
-- Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page reads the `expenses_automation` row for trip spend and never writes it, and it never reads or writes the `expenses` row (the embedded tracker does its own saves). No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
+- Money lives in two places only. The `money.*` snapshots (below) are figures from Wei Liang's own Google Sheets, written into the live row by the `personalhub-money-sync` Edge Function (monthly and the Sync now button) or by SQL, never committed. The code that reads them is `money.js`; `script.js` and `logic.js` hold no money code (a test enforces it). The page reads the `expenses_automation` row for trip spend and never writes it, and it never reads or writes the `expenses` row (the embedded tracker does its own saves). No figures, tickers, balances or miles in the repo, only fictional test data. Anya's, Zhen Ling's and joint rows are never synced.
 - Telegram `/diary` and `/exp`, and the sheet syncs, are untouched: they still talk to the same app rows the embedded apps already own.
 - Never store NRICs, passport numbers, policy numbers, card numbers or booking codes. Passport is the expiry date only.
 - Nothing on this page contacts anyone (no MediList leads, no patients).
@@ -102,7 +102,15 @@ If the Apple Health import into the Wellness Project stops (it has gaps), the ca
 
 ## Money snapshot refresh
 
-The cards show whatever the last sync wrote. There is no cron; an agent or Wei Liang refreshes it on request (monthly after he updates the sheets is enough). Read the sheets only (Drive connector `sheets_read_range`, `sheets_get_spreadsheet`); never write to them.
+The cards show whatever the last sync wrote. The sync now runs on Supabase, not on an agent:
+
+- **Monthly:** pg_cron job `personalhub-money-sync-monthly` (`0 1 2 * *`, 01:00 UTC on the 2nd = 09:00 Singapore) calls the Edge Function `supabase/functions/personalhub-money-sync/` with the same `x-webhook-secret` header the other sheet-sync jobs use. The job itself holds the secret; it is never in the repo.
+- **On demand:** the **Sync now** button at the top of the Money tab calls the same function with the signed-in user's token. Only the `WILLOW_USER_ID` account is accepted. The function allows one manual run a minute (it records `money.lastAttemptAt`), and the button also waits a minute on the phone. It shows a spinner, then which cards updated and the new time, and re-reads only `money` from the row.
+- **What it does:** reads the sheets with the existing service account (`sheet-budget-sync`, Viewer on each sheet), rebuilds the four snapshots by label or date (`parse.ts`, tested with fictional grids), and merges them into `money` with the `personalhub_money_merge` SQL function (`shared/personalhub-money-sync.sql`). It never touches another key. A card whose sheet cannot be read keeps its earlier copy and is reported as not updated. Re-running is safe: the snapshots are rebuilt whole, so only `syncedAt` changes when the sheets have not.
+- **Sharing:** every sheet listed below must be shared with the service account as Viewer, or its card is skipped.
+- **Still manual:** Wellness Project data (scans, recovery) is only reachable through the Grok MCP connector, which Supabase cannot call, so `health.*` is refreshed by hand as described above.
+
+The manual route below still works if the function is down. Read the sheets only (Drive connector `sheets_read_range`, `sheets_get_spreadsheet`); never write to them.
 
 Sources and rules (find things by label or date, not by a fixed cell, because rows and columns shift):
 

@@ -48,6 +48,9 @@ where app = 'personalhub'
   and (state ? 'tasks' or state ? 'badminton');
 
 -- 4. Refresh the Money snapshots (money.savings, money.bucketList,
+--    NOTE: the Edge Function personalhub-money-sync now does this monthly
+--    and on the Sync now button (see shared/personalhub-money-sync.sql);
+--    use this snippet only as the manual fallback.
 --    money.investments, money.miles). Read the Google Sheets first (read
 --    only), back up the row to a file, then run this. It merges only the
 --    `money` key and bumps updated_at; every other key is left as it is.

@@ -171,8 +171,11 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(html, /<script src="money\.js\?v=/, "money.js is loaded before script.js");
   assert.ok(html.indexOf("money.js") < html.indexOf("script.js?v="), "money.js loads first");
   assert.match(script, /M\.summaryHtml\(/);
+  assert.match(script, /invokeFunction\("personalhub-money-sync"/, "Sync now calls the Edge Function");
+  assert.match(script, /state\.money = remote\.state\.money/, "Sync now adopts only the money key");
+  assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261130b/);
+  assert.match(html, /\?v=20261130c/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {

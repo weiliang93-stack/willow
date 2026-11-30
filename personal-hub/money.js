@@ -193,6 +193,72 @@
     return automationState && typeof automationState === "object" ? tripSpend(automationState.excludedExpenses) : null;
   }
 
+  // ---- Sync now -----------------------------------------------------------
+  // The button calls the personalhub-money-sync Edge Function. These helpers
+  // only turn its reply (statuses and dates, never figures) into words.
+  const SYNC_MIN_SECONDS = 60;
+  const SYNC_SECTIONS = [
+    ["savings", "Savings"],
+    ["bucketList", "Bucket list"],
+    ["investments", "Investments"],
+    ["miles", "Miles"],
+  ];
+
+  function lastSynced(money) {
+    let best = "";
+    for (const [key] of SYNC_SECTIONS) {
+      const sec = section(money, key);
+      if (sec && typeof sec.syncedAt === "string" && sec.syncedAt > best) best = sec.syncedAt;
+    }
+    return best;
+  }
+
+  // "2026-11-30T08:17:54+08:00" -> "30 Nov 2026, 08:17 SGT". The function always
+  // stamps Singapore time; any other offset shows the date only.
+  function formatSyncTime(iso) {
+    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})[^+-]*([+-]\d{2}:\d{2})?$/.exec(String(iso || ""));
+    if (!m || !isISODate(m[1])) return "";
+    return m[3] === "+08:00" ? `${formatDate(m[1])}, ${m[2]} SGT` : formatDate(m[1]);
+  }
+
+  // Seconds left before another sync is allowed (0 = go ahead).
+  function syncWait(lastMs, nowMs) {
+    if (!isNum(lastMs) || !isNum(nowMs)) return 0;
+    const left = Math.ceil((lastMs + SYNC_MIN_SECONDS * 1000 - nowMs) / 1000);
+    return left > 0 ? Math.min(left, SYNC_MIN_SECONDS) : 0;
+  }
+
+  function syncResult(data) {
+    const secs = data && typeof data === "object" && data.sections && typeof data.sections === "object" ? data.sections : {};
+    const written = SYNC_SECTIONS.filter(([key]) => secs[key] && secs[key].status === "ok").map(([, name]) => name);
+    const skipped = SYNC_SECTIONS.filter(([key]) => !secs[key] || secs[key].status !== "ok").map(([, name]) => name);
+    const when = formatSyncTime(data && data.syncedAt);
+    if (!written.length) return { kind: "error", text: "Nothing was updated. The sheets could not be read." };
+    const head = skipped.length ? `Updated ${written.length} of ${SYNC_SECTIONS.length} cards` : "All four cards updated";
+    return {
+      kind: skipped.length ? "warn" : "ok",
+      text: `${head}${when ? ` at ${when}` : ""}.${skipped.length ? ` Not updated, still showing the earlier copy: ${skipped.join(", ")}.` : ""}`,
+    };
+  }
+
+  function syncError(message) {
+    const text = String(message || "").trim();
+    if (/not signed in|missing authorization/i.test(text)) return "Sign in again to sync.";
+    if (/not authorized/i.test(text)) return "This account can't run the sync.";
+    return text ? `Sync failed: ${text}` : "Sync failed. Try again in a moment.";
+  }
+
+  // sync = { busy, kind: "ok" | "warn" | "error" | "", text }
+  function syncBarHtml(sync, money) {
+    const st = sync || {};
+    const last = formatSyncTime(lastSynced(money));
+    const note = st.busy ? "Reading the sheets…" : st.text || (last ? `Last synced ${last}. Refreshes itself on the 2nd of each month.` : "Refreshes itself on the 2nd of each month.");
+    return `<div class="money-sync">
+      <button type="button" class="money-sync-btn" data-action="money-sync"${st.busy ? ' disabled aria-busy="true"' : ""}>${st.busy ? '<span class="money-spin" aria-hidden="true"></span>Syncing…' : "Sync now"}</button>
+      <p class="money-sync-note${st.kind && !st.busy ? ` is-${esc(st.kind)}` : ""}" role="status" aria-live="polite">${esc(note)}</p>
+    </div>`;
+  }
+
   // ---- HTML ---------------------------------------------------------------
   function head(title, aside) {
     return `<div class="section-head"><h2>${esc(title)}</h2><div class="section-actions">${aside ? `<span class="aside">${esc(aside)}</span>` : ""}</div></div>`;
@@ -294,8 +360,9 @@
       ${foot(["Read live from the expense automation rows marked as trips. This page never changes them."])}`;
   }
 
-  function summaryHtml(money, trips, tripStatus, today) {
+  function summaryHtml(money, trips, tripStatus, today, sync) {
     return [
+      syncBarHtml(sync, money),
       savingsHtml(savingsView(money, today)),
       investmentsHtml(investmentsView(money, today)),
       bucketHtml(bucketView(money, today)),
@@ -317,5 +384,12 @@
     tripSpend,
     tripSpendFromRow,
     summaryHtml,
+    SYNC_MIN_SECONDS,
+    lastSynced,
+    formatSyncTime,
+    syncWait,
+    syncResult,
+    syncError,
+    syncBarHtml,
   };
 });
