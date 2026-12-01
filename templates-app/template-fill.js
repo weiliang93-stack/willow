@@ -19,7 +19,15 @@
 //      opens a free-text box and writes "Drug allergies: …" / "PMHx: …"
 //      using the template's own label when it has one. Lines that cannot
 //      be safely rewritten are omitted, as before.
-//   5. Unticked options in a slash-list are dropped; remaining options
+//   5. Quantity numbers inside a line ("total times 4", "x 3 days",
+//      "Tmax 38", "T 36.5", "RR 16", "BP 130/80", "MC for 10 days") become
+//      number fields. The box is shown whether the line is ticked or
+//      not; typing in an unticked line ticks it (see setFieldValue).
+//      An unedited box renders the original number, so an untouched
+//      template still copies back unchanged. Unticking a positive line
+//      that carries a quantity drops the quantity ("a/w fever Tmax 38"
+//      -> "no fever") instead of writing "no fever Tmax 38".
+//   6. Unticked options in a slash-list are dropped; remaining options
 //      are joined with "/". If none remain, the whole line is dropped.
 //      Neighbouring blank lines collapse to at most one when a line is
 //      omitted.
@@ -39,6 +47,11 @@
 //   - Other non-heading lines become checkboxes, default on. Positive
 //     and negative symptom lines flip polarity when unticked; allergy
 //     and PMHx lines take a details box; everything else is omitted.
+//   - Quantities (see rule 5) become number fields on include/omit and
+//     positive lines (not on denials, allergy or PMHx lines, or choice
+//     lists). Ranges (2-3 days), ordinals (1st), thresholds (> 37.5,
+//     more than 2) and counselling numbers (up to 4 times daily) are
+//     left as text.
 //   - Section headings (O/E, Imp, Plan, ...) stay static.
 //   - Angle brackets (CRT<2s, <5mm) are never fields.
 (function (root, factory) {
@@ -111,6 +124,10 @@
       "\\b[sS]/[pP]\\b",
       "\\band/or\\b",
       "\\b[xX]\\s*(?:_{3,}|\\d+)?\\s*/\\s*(?:7|12|52)\\b",
+      // BP 110/72, 15mg/5ml, 10mg/kg: a slash between numbers or a
+      // dose per unit is not an option separator.
+      "\\d\\s*/\\s*\\d",
+      "\\d\\s*[a-zA-Z]{1,4}\\s*/\\s*(?:\\d|kg\\b|ml\\b|dl\\b|l\\b|day\\b|dose\\b|hr\\b|h\\b|min\\b)",
     ].join("|"),
     "g",
   );
@@ -156,6 +173,102 @@
     return true;
   }
 
+
+  // --- Quantity numbers -------------------------------------------
+  // A whitelist of "the doctor types the real value here" patterns. Each
+  // finder returns the number's own span plus a wider phrase span (used
+  // to drop the quantity when a positive line is flipped to a negative).
+  const NUM = "\\d+(?:\\.\\d+)?";
+  const NOT_RANGE = "(?![\\d]|\\.\\d|\\s*[-\\u2013/]\\s*\\d)";
+  const PRE = "(^|[^\\w.\\-\\u2013/<>=])";
+  const UNIT_DUR = "(?:days?|weeks?|wks?|months?|mths?|years?|yrs?|hours?|hrs?)";
+  const THRESHOLD_BEFORE_RE = /(less than|more than|at least|up to|over|under|within|around|about|approx\.?|>=?|<=?)\s*$/i;
+
+  const NUMBER_FINDERS = [
+    // total times 4
+    { re: new RegExp("(\\btimes?\\s+)(" + NUM + ")" + NOT_RANGE, "gi"), cap: "times" },
+    // 4 times / 2 episodes / 1 episode last night (not "3 times a day")
+    {
+      re: new RegExp(
+        PRE + "()(" + NUM + ")(?=\\s*(?:times?|episodes?|stools?|bouts?|motions?|vomits?)\\b" +
+          "(?!\\s+(?:a|per|each|every|daily|weekly|monthly|in|within|over|before|after)\\b))",
+        "gi",
+      ),
+      cap: "times",
+    },
+    // x 3, X3, X 20, x 5 days (never x 1/7: that is a duration field)
+    { re: new RegExp("(^|[^A-Za-z0-9])([xX]\\s*)(" + NUM + ")" + NOT_RANGE, "g"), cap: "x", xUnit: true },
+    // for 14 days / last 2 weeks / past 3 days
+    {
+      re: new RegExp("(\\b(?:for|last|past)\\s+)(" + NUM + ")(?=\\s*" + UNIT_DUR + "\\b)" + NOT_RANGE, "gi"),
+      cap: "days",
+      unitAfter: true,
+    },
+    // 2 days ago, 2months ago
+    {
+      re: new RegExp(PRE + "()(" + NUM + ")(?=\\s*" + UNIT_DUR + "\\s+ago\\b)", "gi"),
+      cap: "ago",
+      unitAfter: true,
+    },
+    // MC 3 days / MC for 10 days
+    { re: new RegExp("(\\bMC\\s+(?:for\\s+)?)(" + NUM + ")(?=\\s*days?\\b)", "gi"), cap: "MC days" },
+    // Tmax 38, T 36.5, Temp 37.2, Temperature 37.5, T36
+    { re: new RegExp("(\\b(?:Tmax|Temp(?:erature)?|T)\\s*[:=]?\\s*)((?:3\\d|4[0-4])(?:\\.\\d)?)(?!\\d|\\s*[-\\u2013/]\\s*\\d)", "g"), capFromLabel: true },
+    // RR 16, HR 80, SpO2 96, BMI 35, Weight 84, Height 155
+    { re: new RegExp("(\\b(?:RR|HR|PR|SpO2|BMI|CBG|HGT|DXT|Weight|Height)\\s*[:=]?\\s*)(" + NUM + ")" + NOT_RANGE, "gi"), capFromLabel: true },
+    // BP 130/80
+    { re: /(\bBP\s*[:=]?\s*)(\d{2,3}\s*\/\s*\d{2,3})(?!\d)/gi, capFromLabel: true },
+  ];
+
+  // Returns [{ start, end, phraseStart, cap }] in order, no overlaps, at
+  // most MAX_NUMBERS_PER_LINE.
+  const MAX_NUMBERS_PER_LINE = 3;
+  function findNumberTokens(text) {
+    const t = String(text || "");
+    // Threshold and counselling wording ("less than 2 episodes in past 6
+    // months", "up to 4 times daily") quotes a rule, not the patient.
+    if (/\b(less than|more than|at least|up to)\b/i.test(t)) return [];
+    const byStart = new Map();
+    for (const f of NUMBER_FINDERS) {
+      f.re.lastIndex = 0;
+      let m;
+      while ((m = f.re.exec(t)) !== null) {
+        if (m.index === f.re.lastIndex) f.re.lastIndex += 1;
+        // Finders with a leading PRE group capture three groups
+        // (PRE, optional "x " lead, number); the others capture two
+        // (lead text, number).
+        const hasPreGroup = m.length >= 4;
+        const numStr = hasPreGroup ? m[3] : m[2];
+        const lead = hasPreGroup ? m[1].length + m[2].length : m[1].length;
+        const start = m.index + lead;
+        const end = start + numStr.length;
+        if (THRESHOLD_BEFORE_RE.test(t.slice(Math.max(0, start - 14), start))) continue;
+        if (byStart.has(start)) continue;
+        let phraseStart = hasPreGroup ? m.index + m[1].length : m.index;
+        let cap = f.cap || "";
+        if (f.capFromLabel) cap = m[1].replace(/[\s:=]+$/, "");
+        if (f.xUnit) {
+          const nx = t.slice(end).match(/^\s+([A-Za-z]+)\b/);
+          cap = nx && /^(days?|weeks?|wks?|months?|mths?|years?|yrs?|hours?|hrs?|times?|episodes?|tabs?|doses?)$/i.test(nx[1]) ? "x " + nx[1].toLowerCase() : "x";
+        }
+        if (f.unitAfter) {
+          const nx = t.slice(end).match(/^\s*([A-Za-z]+)\b/);
+          if (nx) cap = nx[1].toLowerCase();
+        }
+        byStart.set(start, { start, end, phraseStart, cap: cap || "no.", raw: numStr });
+      }
+    }
+    const all = Array.from(byStart.values()).sort((a, b) => a.start - b.start);
+    const kept = [];
+    let lastEnd = -1;
+    for (const tok of all) {
+      if (tok.start < lastEnd) continue;
+      kept.push(tok);
+      lastEnd = tok.end;
+      if (kept.length >= MAX_NUMBERS_PER_LINE) break;
+    }
+    return kept;
+  }
 
   // --- Symptom / history polarity ---------------------------------
   // Conservative on purpose: only rewrite a line when the flipped
@@ -324,6 +437,12 @@
     if (/\b(advised|counselled|counseled|explained|alert|comfortable|afebrile|hydration|return|cream|meds|photo|teleconsult|identity|understands|playing well|eating and drinking|vaccinations?)\b/i.test(s)) return false;
     if (isHistoryContext(s)) return false;
     if (/^(no|nil|not|denies|denied|-ve|negative|without)\b/i.test(s)) return false;
+    // Already a finding rather than a bare symptom: "neck ROM full, pain
+    // free", "cornea clear, no gross corneal lesion", "Imp: functional
+    // constipation", "constipation improved". "no" in front of those
+    // reads as nonsense, so they are omitted instead.
+    if (/:/.test(s) || /\b(no|nil|not|non|normal|clear|full|free|improv\w*|worse\w*|resolv\w*|likely|started|woke|gradual\w*|some|more|noted|limited|y\/n)\b|\bnon-/i.test(s)) return false;
+    if (/,/.test(s)) return false;
     return SYMPTOM_RE.test(s);
   }
 
@@ -338,10 +457,26 @@
       if (flipped !== t) return flipped;
     }
 
+    // A quantity ("Tmax 38", "x 2", "1 episode last night") belongs to the
+    // positive wording only: "a/w fever Tmax 38" unticks to "no fever",
+    // never "no fever Tmax 38". If more than a few words follow the
+    // quantity we cannot tell what to keep, so the line is omitted.
+    const quantity = findNumberTokens(t);
+    if (quantity.length) {
+      const first = quantity[0];
+      const last = quantity[quantity.length - 1];
+      const stemText = t.slice(0, first.phraseStart).replace(/[\s,;:\-\u2013]+$/, "").replace(/\s+(?:x|for|over|since)$/i, "").trim();
+      if (!stemText || wordCount(t.slice(last.end)) > 3) return null;
+      return tryNegatePositive(stemText);
+    }
+
     const pref = t.match(/^(a\/w|c\/o|w\/|with|associated with|complains of|complaining of|presenting with|p\/w)\s+(.+)$/i);
     if (pref) {
       const rest = stripDurationTail(pref[2]);
       if (!isSafeSymptomRest(rest)) return null;
+      // "a/w swelling, gradually worsening" cannot be denied as "no
+      // swelling, gradually worsening"; leave it to omit.
+      if (/\b(improv\w*|worse\w*|gradual\w*|likely|resolv\w*|started)\b/i.test(rest)) return null;
       return "no " + lowerFirstWord(rest);
     }
 
@@ -400,13 +535,19 @@
       };
     }
     const polarity = line.polarity || { kind: "omit", flipped: "", hint: "omit" };
+    const numbers = numberBoxes(line, state);
     if (on) {
+      // With number boxes the label follows what was typed ("total times 6").
+      const liveLabel = numbers.length
+        ? renderSegments(line.segments, state && state.values ? state.values : {}).replace(/\s+/g, " ").trim()
+        : preview;
       return {
         kind: polarity.kind,
-        label: preview,
+        label: liveLabel,
         hint: polarity.kind === "omit" ? "" : (polarity.hint || ""),
         showDetails: false,
         detailsPlaceholder: "",
+        numbers,
         rendered: line.raw,
       };
     }
@@ -414,9 +555,10 @@
       return {
         kind: "positive",
         label: polarity.flipped,
-        hint: "written as negative",
+        hint: numbers.length ? "written as negative; edit the number to put it back" : "written as negative",
         showDetails: false,
         detailsPlaceholder: "",
+        numbers,
         rendered: polarity.flipped,
       };
     }
@@ -442,14 +584,51 @@
         rendered,
       };
     }
+    const omitNumbers = numberBoxes(line, state);
     return {
       kind: "omit",
       label: preview,
-      hint: "omit",
+      hint: omitNumbers.length ? "omit; edit the number to include it" : "omit",
       showDetails: false,
       detailsPlaceholder: "",
+      numbers: omitNumbers,
       rendered: null,
     };
+  }
+
+  // The inline number boxes of an item line, in reading order.
+  function numberBoxes(line, state) {
+    if (line.type !== "item") return [];
+    const out = [];
+    for (const s of line.segments) {
+      if (s.type === "field" && s.kind === "number") {
+        const v = state && state.values ? state.values[s.id] : undefined;
+        out.push({ id: s.id, label: s.label, original: s.blankRaw, value: v == null ? s.prefill : v });
+      }
+    }
+    return out;
+  }
+
+  // Set a field's value. Typing into a number box on an UNTICKED line
+  // means the finding is present with that number, so the line is
+  // ticked again. Returns { ticked: true } when that happened so the UI
+  // can update the checkbox without rebuilding (and losing focus).
+  function setFieldValue(parsed, state, fieldId, value) {
+    if (!state.values) state.values = {};
+    state.values[fieldId] = value == null ? "" : String(value);
+    const trimmed = state.values[fieldId].trim();
+    if (!trimmed) return { ticked: false };
+    for (const line of parsed.lines) {
+      if (line.type !== "item") continue;
+      const seg = line.segments.find((s) => s.type === "field" && s.id === fieldId);
+      if (!seg) continue;
+      if (seg.kind === "number" && state.included[line.id] === false) {
+        state.included[line.id] = true;
+        return { ticked: true, lineId: line.id };
+      }
+      break;
+    }
+    return { ticked: false };
   }
 
   function linePreviewTextInternal(line) {
@@ -730,6 +909,13 @@
       // captured as text + underscore field. That's fine.
     }
 
+    const polarity = classifyPolarity(body);
+    // Denials, allergy and PMHx lines carry no quantity to type; their
+    // untick already has a details / free-text box.
+    if (polarity.kind === "omit" || polarity.kind === "positive") {
+      segments = numberizeSegments(segments);
+    }
+
     return {
       type: "item",
       index,
@@ -739,8 +925,41 @@
       bullet,
       body,
       segments,
-      polarity: classifyPolarity(body),
+      polarity,
     };
+  }
+
+  // Split the plain-text segments of an item line around quantity
+  // numbers, turning each into a "number" field whose prefill is the
+  // number already in the template.
+  function numberizeSegments(segments) {
+    const out = [];
+    for (const seg of segments) {
+      if (seg.type !== "text") {
+        out.push(seg);
+        continue;
+      }
+      const tokens = findNumberTokens(seg.text);
+      if (!tokens.length) {
+        out.push(seg);
+        continue;
+      }
+      let cursor = 0;
+      for (const tok of tokens) {
+        if (tok.start > cursor) out.push({ type: "text", text: seg.text.slice(cursor, tok.start) });
+        out.push({
+          type: "field",
+          id: nextId("f"),
+          kind: "number",
+          label: tok.cap,
+          blankRaw: tok.raw,
+          prefill: tok.raw,
+        });
+        cursor = tok.end;
+      }
+      if (cursor < seg.text.length) out.push({ type: "text", text: seg.text.slice(cursor) });
+    }
+    return out;
   }
 
   function parseTemplate(body) {
@@ -826,6 +1045,7 @@
   function fieldReplacement(segment, value) {
     const v = value == null ? "" : String(value);
     const trimmed = v.trim();
+    if (segment.kind === "number") return trimmed || segment.blankRaw;
     if (segment.kind === "duration") {
       if (!trimmed) return segment.blankRaw;
       // "X/7" -> "3/7"; "x ___/7" or "x 2/52" -> "x 3/52".
@@ -860,6 +1080,16 @@
       return (sp ? sp[0] : "") + (sp && sp[0] ? "" : " ") + trimmed;
     }
     return trimmed;
+  }
+
+  // A number box that still holds the template's own number (or is
+  // empty) is not an edit, so the original line is kept byte for byte.
+  function isFieldEdited(s, values) {
+    if (s.type !== "field") return false;
+    const v = String((values && values[s.id]) || "").trim();
+    if (!v) return false;
+    if (s.kind === "number" && v === s.blankRaw) return false;
+    return true;
   }
 
   function renderSegments(segments, values) {
@@ -900,18 +1130,8 @@
     }
 
     // item
-    const anyField = line.segments.some((s) => s.type === "field");
-    const anyFilled = line.segments.some((s) =>
-      s.type === "field" && String(state.values[s.id] || "").trim(),
-    );
-    if (!anyField || !anyFilled) {
-      // No field changes. If there are unfilled vital/labelled fields
-      // with empty blankRaw, render is just the original line.
-      const needsRebuild = line.segments.some((s) =>
-        s.type === "field" && String(state.values[s.id] || "").trim(),
-      );
-      if (!needsRebuild) return line.raw;
-    }
+    const anyFilled = line.segments.some((s) => isFieldEdited(s, state.values));
+    if (!anyFilled) return line.raw;
     const body = renderSegments(line.segments, state.values);
     return line.bullet + body;
   }
@@ -964,6 +1184,7 @@
   function summarize(parsed) {
     let textFields = 0;
     let durationFields = 0;
+    let numberFields = 0;
     let lineChecks = 0;
     let choiceLines = 0;
     let choiceOptions = 0;
@@ -979,9 +1200,10 @@
     }
     for (const f of parsed.fields) {
       if (f.kind === "duration") durationFields += 1;
+      else if (f.kind === "number") numberFields += 1;
       else textFields += 1;
     }
-    return { textFields, durationFields, lineChecks, choiceLines, choiceOptions, headings };
+    return { textFields, durationFields, numberFields, lineChecks, choiceLines, choiceOptions, headings };
   }
 
   // True when the default render of a body equals the original with
@@ -1003,6 +1225,7 @@
     isChoiceList,
     classifyPolarity,
     describeLine,
+    setFieldValue,
     // Exported for tests
     _test: {
       normalizeHeading,
@@ -1016,6 +1239,7 @@
       isHistoryContext,
       stripDurationTail,
       applyDetails,
+      findNumberTokens,
     },
   };
 });

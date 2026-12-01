@@ -127,3 +127,26 @@ test("fill panel: wide width uses a side panel", async () => {
   assert.equal(result.handleVisible, false, "resize handle is hidden on the side panel");
   assert.ok(result.preview.includes("x 3/52"), result.preview);
 });
+
+test("fill panel: number boxes stay editable when a line is unticked and re-tick it", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=numbers`;
+  const dom = await runChrome(url, 390, 844);
+  const result = extractResult(dom);
+  assert.equal(result.error, undefined, JSON.stringify(result));
+  const s = result.steps;
+  assert.equal(s.tickedBox, "4", "ticked line shows the template's own number");
+  assert.equal(s.tickedBoxVisible, true);
+  assert.equal(s.untouchedHasTimes4, true, "untouched line copies back as the template says");
+  assert.equal(s.untickedOmitted, true, "unticked 'total times 4' is left out of the note");
+  assert.equal(s.untickedBoxVisible, true, "the number box is still offered while unticked");
+  assert.equal(s.typedCheckboxTicked, true, "typing a number ticks the line");
+  assert.equal(s.typedLine, "-total times 6");
+  assert.equal(s.focusKept, true, "typing must not drop focus from the box");
+  assert.equal(s.feverUnticked[0], "no fever", "quantity is dropped from the negative");
+  assert.equal(s.feverTyped.length, 1);
+  assert.equal(s.feverTyped[0], "a/w fever Tmax 39");
+  assert.equal(s.mixedLine.length, 1);
+  assert.match(s.mixedLine[0], /^Fever x ___\/7, Tmax 38\.2$/);
+  assert.equal(s.mixedFocusKept, true, "rebuilding the panel keeps focus in the number box");
+  assert.equal(s.vitalT, true, "vital 'T 36.5' gets a box");
+});

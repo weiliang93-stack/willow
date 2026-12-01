@@ -36,9 +36,11 @@ back to the Google Doc (`template-edit` / `template-add` are unchanged).
 | Positive symptom lines (`a/w sore throat`, `c/o cough`, `with fever`, `Fever x 2/7`, `itchy rash`, `+ve for …`) | Ticked = as written. Unticked = the note writes the negative (`no sore throat`). |
 | Negative symptom lines (`no fever`, `-No fever`, `no pus discharge`, `-ve for …`) | Ticked = as written. Unticked = flips to the positive (`fever`) and shows a details box (`fever x 2 days, 38.5`). |
 | Drug allergies / PMHx (`NKDA`, `No PMHx`, `Allergies:`, `PMHx:`) | Ticked = as written. Unticked = a free-text box; the note writes `Drug allergies: …` or `PMHx: …`, keeping the template's own label when it has one. |
+| A quantity inside a line: `total times 4`, `x 3 days`, `x 20`, `BO 4 times`, `Tmax 38`, `T 36.5`, `RR 16`, `BP 130/80`, `2 days ago`, `for 14 days`, `MC for 10 days` | A small number box on the line's own row, ticked or unticked, showing the template's number. Type the real value and it replaces the number in place (`total times 4` → `total times 6`). Typing into an unticked line ticks it again. Up to 3 boxes per line. Ranges (`2-3 days`), ordinals (`1st`), thresholds (`> 37.5`, `more than 2`), `GCS 15` and denials are left as text. |
 | Other lines (exam, plan, advice, meds/social/family history) | Ticked = as written. Unticked = omitted, with a quiet “omit” hint — only used when a line cannot be safely rewritten. |
 | Section headings (`O/E`, `Imp`, `Plan`, …) | Left as headings |
 
+Slashes between numbers or in doses (`BP 110/72`, `1mg/5ml`, `10mg/kg`) are not option separators.
 Slashes in denials stay as one line: `no nausea/vomiting` is not split.
 Angle brackets such as `CRT<2s` or `<5mm` are not fields. Mid-sentence
 lists such as `topical fusidic/clindamycin/erythromycin applied twice
@@ -69,19 +71,30 @@ daily` are also left as a single line.
      family) are not rewritten this way.
    - If a line cannot be safely flipped, unticking omits it, same as
      before, and a subtle “omit” hint is shown so that is obvious.
-5. Unticked options in a slash list are dropped; remaining options
+5. Number boxes: an untouched box (or one you empty) writes the
+   template's own number, so an untouched note is still identical to the
+   original. Unticking a positive line that carries a quantity drops
+   the quantity from the negative (`a/w fever Tmax 38` → `no fever`);
+   typing a number into that unticked line puts the positive back with
+   your number (`a/w fever Tmax 39`). Unticking an include/omit line
+   such as `total times 4` leaves it out, and typing `6` in its box
+   brings it back as `total times 6`. Findings that already contain a
+   negative or a normal result (`neck ROM full, pain free`,
+   `cornea clear, no ulcers`, `Imp: …`, `constipation improved`) are
+   omitted when unticked rather than prefixed with `no`.
+6. Unticked options in a slash list are dropped; remaining options
    are joined with `/`. If none remain, the whole line is dropped.
    Neighbouring blank lines collapse to at most one when a line is
    omitted. Flipping a line's polarity does not punch a hole in the
    note.
-6. If you type in the preview, that text is what Copy note uses.
+7. If you type in the preview, that text is what Copy note uses.
    **Reset note from ticks** throws away the hand-edit and rebuilds
    the note from the ticks and text boxes.
 
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)

@@ -67,7 +67,11 @@
         document.body.dataset.e2e = "ready";
         return;
       }
-      const result = await frame.contentWindow.runFillE2E();
+      const params = new URLSearchParams(window.location.search);
+      const scenario = params.get("scenario");
+      const result = scenario === "numbers"
+        ? await frame.contentWindow.runFillE2E("Mock gastroenteritis", "numbers")
+        : await frame.contentWindow.runFillE2E();
       const iframeRect = frame.getBoundingClientRect();
       const tab = document.getElementById("tabbar").getBoundingClientRect();
       const dummy = document.getElementById("floatDummy").getBoundingClientRect();

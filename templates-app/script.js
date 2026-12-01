@@ -693,7 +693,9 @@ function renderFillFields() {
       fillFields.appendChild(fs);
       continue;
     }
-    const inlineFields = (line.segments || []).filter((s) => s.type === "field");
+    // Number fields live inside the tick row (see makePolarityRow), so
+    // they stay editable whether the line is ticked or not.
+    const inlineFields = (line.segments || []).filter((s) => s.type === "field" && s.kind !== "number");
     const polarity = line.polarity || { kind: "omit" };
     const onlyFieldLine = inlineFields.length > 0 && linePreviewText(line).replace(/[:_\s\[\]]+/g, "") === "";
     const needsTick = !onlyFieldLine || polarity.kind === "allergy" || polarity.kind === "pmhx";
@@ -741,6 +743,60 @@ function makePolarityRow(line, api) {
   textWrap.appendChild(hint);
   row.appendChild(input);
   row.appendChild(textWrap);
+
+  const numberInputs = [];
+  if (desc.numbers && desc.numbers.length) {
+    const nums = document.createElement("div");
+    nums.className = "fill-numbers";
+    for (const n of desc.numbers) {
+      const wrap = document.createElement("label");
+      wrap.className = "fill-num";
+      const cap = document.createElement("span");
+      cap.className = "fill-num-cap";
+      cap.textContent = n.label;
+      const box = document.createElement("input");
+      box.type = "text";
+      box.id = "fill-num-" + n.id;
+      box.className = "fill-num-input";
+      box.autocomplete = "off";
+      box.inputMode = /\//.test(n.original) ? "text" : "decimal";
+      box.placeholder = n.original;
+      box.setAttribute("aria-label", n.label + " (template says " + n.original + ")");
+      box.value = n.value;
+      box.addEventListener("input", () => {
+        const result = api.setFieldValue(fillParsed, fillState, n.id, box.value);
+        if (result.ticked) {
+          // Typing a number into an unticked line means it is present.
+          input.checked = true;
+          const hasOtherFields = (line.segments || []).some((s) => s.type === "field" && s.kind !== "number");
+          if (hasOtherFields) {
+            renderFillFields();
+            const again = document.getElementById("fill-num-" + n.id);
+            if (again) {
+              again.focus();
+              again.setSelectionRange(again.value.length, again.value.length);
+            }
+          }
+        }
+        refreshRow();
+        onFillControlChange();
+      });
+      wrap.appendChild(cap);
+      wrap.appendChild(box);
+      nums.appendChild(wrap);
+      numberInputs.push(box);
+    }
+    row.appendChild(nums);
+  }
+
+  function refreshRow() {
+    const next = api.describeLine(line, fillState);
+    const on = fillState.included[line.id] !== false;
+    row.className = "fill-line fill-polarity-" + next.kind + (on ? " is-on" : " is-off");
+    label.textContent = next.label;
+    hint.textContent = next.hint || "";
+    hint.hidden = !next.hint;
+  }
 
   const details = document.createElement("input");
   details.type = "text";
