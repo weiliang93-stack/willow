@@ -119,7 +119,26 @@ const addError = document.getElementById("addError");
 const cancelAddBtn = document.getElementById("cancelAddBtn");
 const saveAddBtn = document.getElementById("saveAddBtn");
 
+const fillBtn = document.getElementById("fillBtn");
+const fillPanel = document.getElementById("fillPanel");
+const fillHandle = document.getElementById("fillHandle");
+const fillCollapseBtn = document.getElementById("fillCollapseBtn");
+const fillCloseBtn = document.getElementById("fillCloseBtn");
+const fillFields = document.getElementById("fillFields");
+const fillPreview = document.getElementById("fillPreview");
+const fillResetBtn = document.getElementById("fillResetBtn");
+const fillCopyBtn = document.getElementById("fillCopyBtn");
+const fillCopyIcon = document.getElementById("fillCopyIcon");
+const fillCopyLabel = document.getElementById("fillCopyLabel");
+const fillWideQuery = window.matchMedia("(min-width: 900px)");
+
 let editing = false;
+let filling = false;
+let fillCollapsed = false;
+let fillDirty = false;
+let fillParsed = null;
+let fillState = null;
+let fillSheetHeight = "48%";
 let saving = false;
 let addingTemplate = false; // true while an add-template save request is in flight
 
@@ -322,6 +341,7 @@ function renderDetail() {
   starBtn.classList.toggle("starred", activeData().starredIds.has(activeTemplate.id));
   setCopied(false);
   renderEditMode();
+  renderFillChrome();
 }
 
 function renderEditMode() {
@@ -330,6 +350,8 @@ function renderEditMode() {
   copyBar.classList.toggle("hidden", editing);
   editBar.classList.toggle("hidden", !editing);
   editBtn.classList.toggle("hidden", editing);
+  fillBtn.classList.toggle("hidden", editing);
+  if (editing && filling) closeFill({ silent: true });
   editError.classList.add("hidden");
   editError.textContent = "";
 }
@@ -343,6 +365,10 @@ function confirmDiscardIfEditing() {
     if (!confirm("Discard unsaved changes to this template?")) return false;
     editing = false;
     return true;
+  }
+  if (filling && fillDirty) {
+    if (!confirm("Discard your hand-edits to this note?")) return false;
+    fillDirty = false;
   }
   if (view === "add" && (addTitleInput.value.trim() || addBodyInput.value.trim())) {
     if (!confirm("Discard this new template?")) return false;
@@ -411,6 +437,7 @@ function populateAddCategorySelect() {
 
 function openAddTemplate() {
   if (!confirmDiscardIfEditing()) return;
+  closeFill({ silent: true });
   view = "add";
   activeTemplate = null;
   populateAddCategorySelect();
@@ -481,6 +508,7 @@ function openTemplate(t) {
   activeTemplate = t;
   view = "detail";
   editing = false;
+  closeFill({ silent: true });
   render();
 }
 
@@ -488,6 +516,7 @@ function closeDetail() {
   if (!confirmDiscardIfEditing()) return;
   view = "list";
   activeTemplate = null;
+  closeFill({ silent: true });
   render();
 }
 
@@ -560,6 +589,7 @@ function switchMode(next) {
   if (!confirmDiscardIfEditing()) return;
   mode = next;
   localStorage.setItem(MODE_KEY, mode);
+  closeFill({ silent: true });
   setQuery("");
   renderModeToggle();
 }
@@ -569,6 +599,264 @@ function renderModeToggle() {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
   addTemplateBtn.classList.remove("hidden");
+}
+
+
+function fillApi() {
+  return window.TemplateFill;
+}
+
+function renderFillChrome() {
+  const appEl = document.getElementById("app");
+  const wide = fillWideQuery.matches;
+  if (appEl) appEl.classList.toggle("fill-wide", filling && wide);
+  detailView.classList.toggle("fill-open", filling);
+  fillBtn.setAttribute("aria-pressed", filling ? "true" : "false");
+  fillPanel.classList.toggle("hidden", !filling);
+  if (filling) fillPanel.removeAttribute("hidden");
+  else fillPanel.setAttribute("hidden", "");
+  fillPanel.classList.toggle("fill-collapsed", fillCollapsed);
+  fillPanel.style.height = filling && !wide && !fillCollapsed ? fillSheetHeight : "";
+  fillCollapseBtn.setAttribute("aria-label", fillCollapsed ? "Expand the note panel" : "Collapse the note panel");
+  if (copyBar) copyBar.classList.toggle("hidden", filling || editing);
+}
+
+function toggleFill() {
+  if (filling) closeFill();
+  else openFill();
+}
+
+function openFill() {
+  if (!activeTemplate || editing) return;
+  const api = fillApi();
+  if (!api) return;
+  filling = true;
+  fillCollapsed = false;
+  fillDirty = false;
+  fillParsed = api.parseTemplate(activeTemplate.body);
+  fillState = api.defaultState(fillParsed);
+  renderFillFields();
+  syncFillPreview();
+  renderFillChrome();
+}
+
+function closeFill(opts) {
+  const silent = opts && opts.silent;
+  if (!silent && filling && fillDirty) {
+    if (!confirm("Discard your hand-edits to this note?")) return;
+  }
+  filling = false;
+  fillCollapsed = false;
+  fillDirty = false;
+  fillParsed = null;
+  fillState = null;
+  if (fillPreview) fillPreview.value = "";
+  renderFillChrome();
+}
+
+function toggleFillCollapsed() {
+  fillCollapsed = !fillCollapsed;
+  renderFillChrome();
+}
+
+function linePreviewText(line) {
+  if (line.type === "choice") {
+    return line.options.map((o) => o.text).join(" / ");
+  }
+  const body = line.body || (line.raw || "").replace(/^\s*-\s*/, "");
+  return body.replace(/\s+/g, " ").trim();
+}
+
+function renderFillFields() {
+  fillFields.innerHTML = "";
+  if (!fillParsed) return;
+  const fieldById = Object.fromEntries(fillParsed.fields.map((f) => [f.id, f]));
+  for (const line of fillParsed.lines) {
+    if (line.type === "heading" || line.type === "blank") continue;
+    if (line.type === "choice") {
+      const fs = document.createElement("fieldset");
+      fs.className = "fill-choice";
+      const legend = document.createElement("legend");
+      legend.className = "fill-choice-legend";
+      legend.textContent = "Options";
+      fs.appendChild(legend);
+      for (const opt of line.options) {
+        fs.appendChild(makeCheckRow("fill-option", opt.text, fillState.options[line.id][opt.id] !== false, (on) => {
+          fillState.options[line.id][opt.id] = on;
+          onFillControlChange();
+        }));
+        for (const seg of opt.segments) {
+          if (seg.type === "field") fs.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+        }
+      }
+      fillFields.appendChild(fs);
+      continue;
+    }
+    const inlineFields = (line.segments || []).filter((s) => s.type === "field");
+    const onlyFieldLine = inlineFields.length > 0 && linePreviewText(line).replace(/[:_\s\[\]]+/g, "") === "";
+    if (!onlyFieldLine) {
+      fillFields.appendChild(makeCheckRow(
+        "fill-line",
+        linePreviewText(line),
+        fillState.included[line.id] !== false,
+        (on) => {
+          fillState.included[line.id] = on;
+          onFillControlChange();
+        },
+      ));
+    }
+    for (const seg of inlineFields) {
+      fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+    }
+  }
+}
+
+function makeCheckRow(className, text, checked, onChange) {
+  const row = document.createElement("div");
+  row.className = className;
+  const id = "fill-ctrl-" + Math.random().toString(36).slice(2, 10);
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.id = id;
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  label.textContent = text;
+  row.appendChild(input);
+  row.appendChild(label);
+  return row;
+}
+
+function makeFieldInput(field) {
+  const wrap = document.createElement("div");
+  wrap.className = "fill-field";
+  const lab = document.createElement("label");
+  lab.className = "fill-field-label";
+  const id = "fill-field-" + field.id;
+  lab.htmlFor = id;
+  lab.textContent = field.label || "Details";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = id;
+  input.autocomplete = "off";
+  if (field.kind === "duration") {
+    input.inputMode = "numeric";
+    input.placeholder = "e.g. 3";
+  }
+  input.value = fillState.values[field.id] || "";
+  input.addEventListener("input", () => {
+    fillState.values[field.id] = input.value;
+    onFillControlChange();
+  });
+  wrap.appendChild(lab);
+  wrap.appendChild(input);
+  return wrap;
+}
+
+function generatedFillText() {
+  const api = fillApi();
+  if (!api || !fillParsed) return "";
+  return api.renderTemplate(fillParsed, fillState);
+}
+
+function syncFillPreview() {
+  if (!fillPreview) return;
+  fillPreview.value = generatedFillText();
+  fillDirty = false;
+  fillResetBtn.classList.add("hidden");
+}
+
+function onFillControlChange() {
+  if (fillDirty) return;
+  fillPreview.value = generatedFillText();
+}
+
+function onFillPreviewInput() {
+  fillDirty = fillPreview.value !== generatedFillText();
+  fillResetBtn.classList.toggle("hidden", !fillDirty);
+}
+
+function resetFillPreview() {
+  syncFillPreview();
+}
+
+async function handleFillCopy() {
+  const text = fillPreview.value;
+  let copied = false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch (err) {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
+    document.body.removeChild(ta);
+  }
+  if (!copied) return;
+  fillCopyBtn.classList.add("copied");
+  fillCopyLabel.textContent = "Copied to clipboard";
+  fillCopyIcon.innerHTML = COPIED_ICON;
+  setTimeout(() => {
+    fillCopyBtn.classList.remove("copied");
+    fillCopyLabel.textContent = "Copy note";
+    fillCopyIcon.innerHTML = COPY_ICON;
+  }, 1600);
+}
+
+function bindFillResize() {
+  if (!fillHandle) return;
+  let dragging = false;
+  let startY = 0;
+  let startH = 0;
+  function onMove(ev) {
+    if (!dragging) return;
+    const y = ev.touches ? ev.touches[0].clientY : ev.clientY;
+    const viewH = detailView.getBoundingClientRect().height || window.innerHeight;
+    const next = Math.round(startH - (y - startY));
+    const min = 140;
+    const max = Math.round(viewH * 0.85);
+    if (next < 100) {
+      fillCollapsed = true;
+      renderFillChrome();
+      return;
+    }
+    fillCollapsed = false;
+    const clamped = Math.max(min, Math.min(max, next));
+    fillSheetHeight = clamped + "px";
+    renderFillChrome();
+  }
+  function onUp() {
+    if (!dragging) return;
+    dragging = false;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("touchmove", onMove);
+    window.removeEventListener("touchend", onUp);
+  }
+  function onDown(ev) {
+    if (fillWideQuery.matches) return;
+    ev.preventDefault();
+    dragging = true;
+    startY = ev.touches ? ev.touches[0].clientY : ev.clientY;
+    startH = fillPanel.getBoundingClientRect().height;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onUp);
+  }
+  fillHandle.addEventListener("pointerdown", onDown);
+  fillHandle.addEventListener("touchstart", onDown, { passive: false });
 }
 
 function bindEvents() {
@@ -598,6 +886,19 @@ function bindEvents() {
   addBackBtn.addEventListener("click", closeAddView);
   cancelAddBtn.addEventListener("click", closeAddView);
   saveAddBtn.addEventListener("click", saveAddTemplate);
+
+  fillBtn.addEventListener("click", toggleFill);
+  fillCloseBtn.addEventListener("click", () => closeFill());
+  fillCollapseBtn.addEventListener("click", toggleFillCollapsed);
+  fillResetBtn.addEventListener("click", resetFillPreview);
+  fillCopyBtn.addEventListener("click", handleFillCopy);
+  fillPreview.addEventListener("input", onFillPreviewInput);
+  bindFillResize();
+  if (fillWideQuery.addEventListener) {
+    fillWideQuery.addEventListener("change", renderFillChrome);
+  } else if (fillWideQuery.addListener) {
+    fillWideQuery.addListener(renderFillChrome);
+  }
 }
 
 async function loadMode(key) {
