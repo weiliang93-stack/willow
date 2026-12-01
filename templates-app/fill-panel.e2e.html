@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fill panel e2e shell</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #ddd; }
+    .clinic-app { height: 100dvh; display: flex; flex-direction: column; }
+    .clinic-panels { flex: 1; min-height: 0; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .clinic-tabbar {
+      flex-shrink: 0;
+      height: 56px;
+      background: #fff;
+      border-top: 1px solid #ccc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font: 600 12px/1 sans-serif;
+      color: #2E7A80;
+    }
+    /* Dummy stand-in for the clinic float tracker, parent document, z-index 1000 */
+    .float-dummy {
+      position: fixed;
+      right: 8px;
+      bottom: 72px;
+      z-index: 1000;
+      width: 80px;
+      height: 48px;
+      background: #c45e12;
+      color: #fff;
+      font: 600 11px/48px sans-serif;
+      text-align: center;
+      border-radius: 8px;
+    }
+    #e2e-results { display: none; }
+  </style>
+</head>
+<body>
+  <div class="clinic-app">
+    <div class="clinic-panels">
+      <iframe id="templatesFrame" src="e2e-inner.html" title="Templates"></iframe>
+    </div>
+    <div class="clinic-tabbar" id="tabbar">Templates</div>
+  </div>
+  <div class="float-dummy" id="floatDummy">Float</div>
+  <pre id="e2e-results"></pre>
+  <script>
+    (async function () {
+      const frame = document.getElementById("templatesFrame");
+      await new Promise((resolve) => {
+        if (frame.contentDocument && frame.contentDocument.readyState === "complete" && frame.contentWindow.runFillE2E) {
+          resolve();
+          return;
+        }
+        frame.addEventListener("load", resolve, { once: true });
+      });
+      const start = Date.now();
+      while (Date.now() - start < 4000) {
+        if (frame.contentWindow && typeof frame.contentWindow.runFillE2E === "function") break;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      if (!frame.contentWindow || typeof frame.contentWindow.runFillE2E !== "function") {
+        document.getElementById("e2e-results").textContent = JSON.stringify({ error: "runFillE2E missing" });
+        document.body.dataset.e2e = "ready";
+        return;
+      }
+      const result = await frame.contentWindow.runFillE2E();
+      const iframeRect = frame.getBoundingClientRect();
+      const tab = document.getElementById("tabbar").getBoundingClientRect();
+      const dummy = document.getElementById("floatDummy").getBoundingClientRect();
+      result.iframeBottom = Math.round(iframeRect.bottom);
+      result.tabTop = Math.round(tab.top);
+      result.overlapsTabBar = iframeRect.bottom > tab.top + 1;
+      result.floatDummyZ = window.getComputedStyle(document.getElementById("floatDummy")).zIndex;
+      result.floatDummyInParent = true;
+      result.panelDocumentIsIframe = true;
+      document.getElementById("e2e-results").textContent = JSON.stringify(result);
+      document.body.dataset.e2e = "ready";
+      document.title = "e2e-ready";
+    })().catch((err) => {
+      document.getElementById("e2e-results").textContent = JSON.stringify({ error: String(err && err.stack || err) });
+      document.body.dataset.e2e = "ready";
+    });
+  </script>
+</body>
+</html>

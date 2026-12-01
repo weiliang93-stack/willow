@@ -6,7 +6,7 @@
   <title>Willow — Consult Templates</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261201">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -85,6 +85,9 @@
             <h2 id="detailTitle" class="detail-title"></h2>
           </div>
           <div class="detail-actions">
+            <button id="fillBtn" class="fill-btn" type="button" aria-pressed="false" aria-label="Fill this template into a note">
+              Fill note
+            </button>
             <button id="editBtn" class="edit-btn" type="button" aria-label="Edit this template">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
                 <path d="M4 20l.9-3.6L16.3 5 19 7.7 7.6 19.1z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
@@ -116,6 +119,40 @@
       <div id="editBar" class="edit-bar hidden">
         <button id="cancelEditBtn" class="cancel-edit-btn" type="button">Cancel</button>
         <button id="saveEditBtn" class="save-edit-btn" type="button">Save to doc</button>
+      </div>
+      <div id="fillPanel" class="fill-panel hidden" hidden>
+        <button id="fillHandle" class="fill-handle" type="button" aria-label="Drag to resize the note panel"></button>
+        <div class="fill-panel-head">
+          <div class="fill-panel-title">Write note</div>
+          <div class="fill-panel-head-actions">
+            <button id="fillCollapseBtn" class="fill-icon-btn" type="button" aria-label="Collapse the note panel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M6 14l6-6 6 6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button id="fillCloseBtn" class="fill-icon-btn" type="button" aria-label="Close the note panel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="fillPanelScroll" class="fill-panel-scroll">
+          <div id="fillFields" class="fill-fields"></div>
+          <label class="fill-preview-label" for="fillPreview">Note preview</label>
+          <textarea id="fillPreview" class="fill-preview" spellcheck="false"></textarea>
+          <button id="fillResetBtn" class="fill-reset-btn hidden" type="button">Reset note from ticks</button>
+        </div>
+        <div class="fill-panel-copy">
+          <button id="fillCopyBtn" class="copy-btn" type="button">
+            <svg id="fillCopyIcon" width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <rect x="8" y="8" width="11" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M15 8V6.5A1.5 1.5 0 0013.5 5h-8A1.5 1.5 0 004 6.5v9A1.5 1.5 0 005.5 17H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="fillCopyLabel">Copy note</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -150,6 +187,7 @@
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="../shared/supabase-sync.js"></script>
-  <script src="script.js"></script>
+  <script src="template-fill.js?v=20261201"></script>
+  <script src="script.js?v=20261201"></script>
 </body>
 </html>

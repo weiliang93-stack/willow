@@ -108,7 +108,26 @@ without the user needing to re-explain anything — read this first.
   the category list on the home screen. Caches both modes'
   templates/starred/updatedAt in localStorage (namespaced per mode) so
   it still works if opened offline in clinic, and remembers the last
-  selected mode. Not connected to the Telegram bot. Light/dark follows
+  selected mode. A "Fill note" button on the template detail view opens
+  an interactive panel driven by `templates-app/template-fill.js` (pure
+  parse/render; original template text stays the source of truth; it
+  does not call `template-edit` / `template-add` or change the Google
+  Doc sync). Underscore blanks, duration placeholders (`x ___/7`,
+  `X/7`, `x 2/52`), `[placeholders]` (except `[eg, ...]`), empty
+  `Label:` / vital lines, slash-separated option lists, and each other
+  non-heading line become fields; section headings stay static. Render
+  rules: an untouched template round-trips; unfilled blanks keep their
+  original marker; unticked lines and options are omitted. The existing
+  Copy buttons still copy the raw template; the panel has its own
+  "Copy note" for the filled text, which can also be hand-edited
+  (Reset note from ticks restores it). On narrow screens the panel is a
+  resizable, collapsible bottom sheet so the template stays visible
+  above it; at 900px and up it's a side panel. The sheet lives inside
+  the templates-app iframe, which already ends above clinic/'s tab
+  bar, and cannot cover the floating teleconsult tracker (parent
+  document / PiP, z-index 1000). Tests: `node --test
+  templates-app/template-fill.test.cjs templates-app/fill-panel.e2e.cjs`.
+  Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.
 - **teleconsult-tracker/** — live per-patient earnings clicker for running three

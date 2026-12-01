@@ -1,0 +1,689 @@
+// Pure parser/renderer for consult-note templates.
+// Turns template text into fields (text inputs, include/omit line
+// checkboxes, and slash-separated option lists) and renders a plain-text
+// note back out. The original template text is the source of truth —
+// this module never writes to Google Docs or app_state.
+//
+// Render rules (also summarised in templates-app/README.md):
+//   1. An untouched template (default state) renders back to the
+//      original body, with newlines normalised to \n.
+//   2. Unfilled text fields keep their original blank (underscores,
+//      "X/7", or [placeholder]) so the pasted note still shows where
+//      a value is needed.
+//   3. Filled text fields replace just the blank, leaving the rest of
+//      the line intact ("x ___/7" + "3" -> "x 3/7"; "X/7" + "3" -> "3/7").
+//   4. Unticked include/omit lines are dropped. Neighbouring blank
+//      lines collapse to at most one.
+//   5. Unticked options in a slash-list are dropped; remaining options
+//      are joined with "/". If none remain, the whole line is dropped.
+//
+// What is parsed, and what is left alone:
+//   - Runs of 3+ underscores become text fields.
+//   - Duration placeholders (x ___/7, X/7, X /7, x 2/52) become text
+//     fields, prefilled when a number is already there.
+//   - [placeholders] become text fields, except [eg, ...] / [e.g. ...].
+//   - A short "Label:" or "Label:____" line (not a section heading)
+//     becomes a labelled text field.
+//   - A line that is only BP / HR / both becomes vital text fields.
+//   - A whole line (minus a leading dash) that is a slash-separated
+//     list of short phrases, and is not a "no/nil/not ..." denial,
+//     becomes a multi-select option group. "no nausea/vomiting" stays
+//     one include/omit line — the slash means "and".
+//   - Other non-heading lines become include/omit checkboxes, default on.
+//   - Section headings (O/E, Imp, Plan, ...) stay static.
+//   - Angle brackets (CRT<2s, <5mm) are never fields.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.TemplateFill = api;
+})(typeof window !== "undefined" ? window : globalThis, function () {
+  const HEADING_NAMES = new Set([
+    "o/e", "oe", "on examination",
+    "imp", "impression",
+    "plan", "plans",
+    "hx", "history",
+    "advice",
+    "ix", "investigation", "investigations",
+    "dx", "diagnosis",
+    "currently p/w", "p/w",
+    "pmhx",
+    "da",
+    "exam", "examination",
+  ]);
+
+  // Cyrillic / fullwidth lookalikes that show up in a few headings
+  // after a Docs paste (e.g. "о/e" with a Cyrillic o).
+  const LOOKALIKES = /[\u043E\u0430\u0441\u0435\u0456\uFF4F]/g;
+  const LOOKALIKE_MAP = {
+    "\u043E": "o",
+    "\u0430": "a",
+    "\u0441": "c",
+    "\u0435": "e",
+    "\u0456": "i",
+    "\uFF4F": "o",
+  };
+
+  function foldLookalikes(s) {
+    return String(s).replace(LOOKALIKES, (ch) => LOOKALIKE_MAP[ch] || ch);
+  }
+
+  function normalizeHeading(s) {
+    return foldLookalikes(s)
+      .trim()
+      .toLowerCase()
+      .replace(/[.;:]+$/g, "")
+      .replace(/\s+/g, " ");
+  }
+
+  function isHeadingLine(raw) {
+    const n = normalizeHeading(raw);
+    return n.length > 0 && HEADING_NAMES.has(n);
+  }
+
+  function isExampleBracket(inner) {
+    return /^\s*e\.?\s*g\.?\b/i.test(inner) || /^\s*eg,/i.test(inner);
+  }
+
+  // Duration: "x ___/7", "X/7", "X /7", "x 2/52", "x___/12".
+  const DURATION_RE = /\b[xX](\s*)(_{3,}|\d+)?(\s*)\/(\s*)(7|12|52)\b/g;
+
+  function isDenialStart(text) {
+    return /^(no|nil|not|n\/a|neg(?:ative)?)\b/i.test(text.trim());
+  }
+
+  // Slashes that are abbreviations or durations, not option separators.
+  const PROTECTED_SLASH_RE = new RegExp(
+    [
+      "\\b[cC]/[oO]\\b",
+      "\\b[oO]/[eE]\\b",
+      "\\b[aA]/[wW]\\b",
+      "\\b[nN]/[aA]\\b",
+      "\\b[wW]/[oO]\\b",
+      "\\b[sS]/[pP]\\b",
+      "\\band/or\\b",
+      "\\b[xX]\\s*(?:_{3,}|\\d+)?\\s*/\\s*(?:7|12|52)\\b",
+    ].join("|"),
+    "g",
+  );
+
+  function maskProtectedSlashes(text) {
+    return text.replace(PROTECTED_SLASH_RE, (m) => m.replace(/\//g, "\0"));
+  }
+
+  function splitSlashParts(text) {
+    return text.split("/").map((p) => p.trim()).filter(Boolean);
+  }
+
+  // A whole line (already stripped of a leading dash) is a choice list
+  // when it is only short slash-separated phrases and is not a denial.
+  // "no nausea/vomiting", "c/o cough x ___/7", and mid-sentence lists
+  // like "topical fusidic/clindamycin/erythromycin applied twice daily"
+  // are not choice lists.
+  function isChoiceList(text) {
+    const t = text.trim();
+    if (!t || isDenialStart(t)) return false;
+    if (t.indexOf("/") === -1) return false;
+    if (/\[/.test(t) || /\]/.test(t)) return false;
+    // "Age/Sex: ___", "NKDA / Allergies: ___" are labelled blanks, not lists.
+    if (/.+:\s*(_{3,})?\s*$/.test(t)) return false;
+    const masked = maskProtectedSlashes(t);
+    if (masked.indexOf("/") === -1) return false;
+    const maskedParts = masked.split("/").map((p) => p.trim()).filter(Boolean);
+    if (maskedParts.length < 2) return false;
+    const restored = maskedParts.map((p) => p.replace(/\0/g, "/"));
+    const wordCounts = [];
+    for (const p of restored) {
+      const words = p.split(/\s+/).filter(Boolean);
+      wordCounts.push(words.length);
+      if (words.length === 0 || words.length > 6 || p.length > 70) return false;
+      if (/^\d+$/.test(p)) return false;
+      if (/\.\s/.test(p) || /\.$/.test(p)) return false;
+      if (/\s-\s/.test(p) || /\s–\s/.test(p)) return false;
+    }
+    const minW = Math.min.apply(null, wordCounts);
+    const maxW = Math.max.apply(null, wordCounts);
+    if (minW > 0 && maxW / minW > 3) return false;
+    return true;
+  }
+
+  function leadingBullet(raw) {
+    const m = raw.match(/^(\s*-\s*)/);
+    return m ? m[1] : "";
+  }
+
+  function stripBullet(raw) {
+    return raw.replace(/^\s*-\s*/, "");
+  }
+
+  let _id = 0;
+  function nextId(prefix) {
+    _id += 1;
+    return prefix + _id;
+  }
+
+  function resetIds() {
+    _id = 0;
+  }
+
+  // Scan a string (no leading bullet) left to right for blanks, durations,
+  // and [placeholders]. Returns { segments, rest } where segments live
+  // inside the string and any trailing labelled-colon / vital handling
+  // is done by the caller on lines without those.
+  function scanInlineFields(text) {
+    const segments = [];
+    let last = 0;
+    const re = new RegExp(
+      DURATION_RE.source + "|\\[(?!e\\.?g\\.?\\b)([^\\]]+)\\]|_{3,}",
+      "g",
+    );
+    // The duration branch is first so "x ___/7" is one field, not a
+    // bare underscore field sitting after an "x ".
+    let m;
+    const tokenRe = /\[(?!e\.?g\.?\b)([^\]]+)\]|\b[xX](\s*)(_{3,}|\d+)?(\s*)\/(\s*)(7|12|52)\b|_{3,}/g;
+    while ((m = tokenRe.exec(text)) !== null) {
+      if (isExampleBracketCheck(text, m)) {
+        continue;
+      }
+      if (m.index > last) {
+        segments.push({ type: "text", text: text.slice(last, m.index) });
+      }
+      if (m[0][0] === "[") {
+        const inner = m[1];
+        if (isExampleBracket(inner)) {
+          segments.push({ type: "text", text: m[0] });
+        } else {
+          segments.push({
+            type: "field",
+            id: nextId("f"),
+            kind: "text",
+            label: inner.trim(),
+            blankRaw: m[0],
+            prefill: "",
+          });
+        }
+      } else if (m[0].search(/[xX]/) === 0 && /\/\s*(7|12|52)/.test(m[0])) {
+        const prefill = m[3] && !/^_+$/.test(m[3]) ? m[3] : "";
+        segments.push({
+          type: "field",
+          id: nextId("f"),
+          kind: "duration",
+          label: "Duration (/" + m[6] + ")",
+          blankRaw: m[0],
+          prefill,
+          durationUnit: m[6],
+          xPrefix: m[0][0],
+          spaceAfterX: m[2] || "",
+          spaceAfterValue: m[4] || "",
+          spaceAfterSlash: m[5] || "",
+        });
+      } else {
+        segments.push({
+          type: "field",
+          id: nextId("f"),
+          kind: "text",
+          label: "",
+          blankRaw: m[0],
+          prefill: "",
+        });
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) {
+      segments.push({ type: "text", text: text.slice(last) });
+    }
+    if (segments.length === 0) {
+      segments.push({ type: "text", text });
+    }
+    return segments;
+  }
+
+  function isExampleBracketCheck(text, m) {
+    if (m[0][0] !== "[") return false;
+    const inner = m[1] || m[0].slice(1, -1);
+    return isExampleBracket(inner);
+  }
+
+  const VITAL_LABELS = ["BP", "HR", "Temp", "SpO2", "BMI", "Height", "Weight"];
+
+  function tryVitalLine(text) {
+    const trimmed = text.trim();
+    const tokens = trimmed.split(/\s+/);
+    if (tokens.length === 0 || tokens.length > 4) return null;
+    const labels = [];
+    for (const tok of tokens) {
+      const bare = tok.replace(/:$/, "");
+      const hit = VITAL_LABELS.find((v) => v.toLowerCase() === bare.toLowerCase());
+      if (!hit) return null;
+      labels.push({ raw: tok, label: hit });
+    }
+    if (labels.length === 0) return null;
+    const segments = [];
+    let cursor = 0;
+    for (let i = 0; i < labels.length; i++) {
+      const idx = text.indexOf(labels[i].raw, cursor);
+      if (idx > cursor) segments.push({ type: "text", text: text.slice(cursor, idx) });
+      const afterLabel = idx + labels[i].raw.length;
+      segments.push({ type: "text", text: labels[i].raw });
+      const nextIdx = i + 1 < labels.length
+        ? text.indexOf(labels[i + 1].raw, afterLabel)
+        : text.length;
+      const between = text.slice(afterLabel, nextIdx);
+      // If the gap is only whitespace (or empty), insert a vital field
+      // after the label. Trailing space is kept before the next label.
+      const sp = between.match(/^(\s*)/);
+      const gap = sp ? sp[1] : "";
+      const restGap = between.slice(gap.length);
+      if (restGap === "") {
+        segments.push({
+          type: "field",
+          id: nextId("f"),
+          kind: "text",
+          label: labels[i].label,
+          blankRaw: "",
+          prefill: "",
+          vital: true,
+          joinPad: " ",
+        });
+        if (gap) segments.push({ type: "text", text: gap });
+      } else {
+        segments.push({ type: "text", text: between });
+      }
+      cursor = nextIdx;
+    }
+    if (cursor < text.length) segments.push({ type: "text", text: text.slice(cursor) });
+    return segments;
+  }
+
+  // "LMP:" or "Name: ___" or "Height:____ Weight:____ BMI:____"
+  // as labelled blanks. Only when the value is empty or underscores.
+  const LABEL_FIELD_RE = /([A-Za-z][A-Za-z0-9'./+ \-]{0,40}?):\s*(_{3,})?/g;
+
+  function tryLabelledFields(text) {
+    const matches = [];
+    const re = /([A-Za-z][A-Za-z0-9'./+ \-]{0,40}?):\s*(_{3,})?/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const label = m[1].trim();
+      if (HEADING_NAMES.has(normalizeHeading(label))) return null;
+      const wordCount = label.split(/\s+/).length;
+      if (wordCount > 5) return null;
+      const value = m[2] || "";
+      const end = m.index + m[0].length;
+      const next = text.slice(end);
+      // The value must be only the optional underscores; anything else
+      // on the same field (e.g. "Imp: menorrhagia") is already filled
+      // prose, not a blank to type into.
+      if (value === "" && next.length > 0 && !/^\s*$/.test(next) && !/^\s*[A-Za-z][A-Za-z0-9'./+ \-]{0,40}:/.test(next)) {
+        return null;
+      }
+      matches.push({
+        index: m.index,
+        end,
+        label,
+        blankRaw: m[0].slice(m[1].length + 1).replace(/^\s*/, function (sp) {
+          // Keep the original ":" + spaces + underscores as blankRaw
+          // starting from the colon so we can replace just the blank.
+          return null;
+        }),
+        raw: m[0],
+        colonPart: m[0].slice(label.length === m[1].length ? m[1].length : text.slice(m.index).indexOf(m[1]) + m[1].length),
+      });
+    }
+    if (matches.length === 0) return null;
+
+    const segments = [];
+    let cursor = 0;
+    for (const hit of matches) {
+      const relLabelStart = hit.index;
+      if (relLabelStart > cursor) {
+        segments.push({ type: "text", text: text.slice(cursor, relLabelStart) });
+      }
+      const full = text.slice(hit.index, hit.end);
+      const colonAt = full.indexOf(":");
+      const beforeColon = full.slice(0, colonAt + 1);
+      const afterColon = full.slice(colonAt + 1);
+      segments.push({ type: "text", text: beforeColon });
+      segments.push({
+        type: "field",
+        id: nextId("f"),
+        kind: "text",
+        label: hit.label,
+        blankRaw: afterColon, // spaces + underscores (may be "")
+        prefill: "",
+        labelled: true,
+      });
+      cursor = hit.end;
+    }
+    if (cursor < text.length) segments.push({ type: "text", text: text.slice(cursor) });
+    return segments;
+  }
+
+  function parseChoiceOptions(bodyText) {
+    const masked = maskProtectedSlashes(bodyText);
+    const maskedParts = masked.split("/").map((p) => p.trim()).filter(Boolean);
+    const options = [];
+    for (const part of maskedParts) {
+      const textPart = part.replace(/\0/g, "/");
+      options.push({
+        id: nextId("o"),
+        text: textPart,
+        raw: textPart,
+        segments: scanInlineFields(textPart),
+      });
+    }
+    return options;
+  }
+
+  function parseLine(raw, index) {
+    if (raw.trim() === "") {
+      return { type: "blank", index, raw, includable: false };
+    }
+    if (isHeadingLine(raw)) {
+      return { type: "heading", index, raw, includable: false, heading: normalizeHeading(raw) };
+    }
+
+    const bullet = leadingBullet(raw);
+    const body = bullet ? stripBullet(raw) : raw;
+    const lineId = nextId("l");
+
+    if (isChoiceList(body)) {
+      return {
+        type: "choice",
+        index,
+        raw,
+        id: lineId,
+        includable: true,
+        bullet,
+        options: parseChoiceOptions(body),
+        exclusive: false,
+      };
+    }
+
+    // Prefer inline blanks/durations/brackets if any are present.
+    let segments = scanInlineFields(body);
+    const hasField = segments.some((s) => s.type === "field");
+    if (!hasField) {
+      const labelled = tryLabelledFields(body);
+      if (labelled) segments = labelled;
+      else {
+        const vitals = tryVitalLine(body);
+        if (vitals) segments = vitals;
+      }
+    } else {
+      // A line may also start with a label ("LMP:________") already
+      // captured as text + underscore field. That's fine.
+    }
+
+    return {
+      type: "item",
+      index,
+      raw,
+      id: lineId,
+      includable: true,
+      bullet,
+      body,
+      segments,
+    };
+  }
+
+  function parseTemplate(body) {
+    resetIds();
+    const text = String(body == null ? "" : body);
+    const endedWithNewline = /\n$/.test(text);
+    const parts = text.split(/\r\n|\r|\n/);
+    // split keeps a trailing empty string when the body ends in a newline
+    const lines = parts.map((raw, i) => parseLine(raw, i));
+    const fields = collectFields(lines);
+    return {
+      lines,
+      fields,
+      endedWithNewline,
+      original: parts.join("\n"),
+    };
+  }
+
+  function guessLabel(segment, precedingText) {
+    if (segment.label) return segment.label;
+    const colon = String(precedingText || "").match(/^\s*(.+?)\s*:\s*$/);
+    if (colon && colon[1].trim()) return colon[1].trim();
+    const before = String(precedingText || "").replace(/[:\s]+$/, "").trim();
+    if (!before) return "Details";
+    const words = before.split(/\s+/);
+    const last = words[words.length - 1];
+    if (last && last.length <= 40 && notLooksLikeBlank(last)) return last.replace(/:$/, "");
+    const tail = words.slice(-4).join(" ");
+    if (tail && tail.length <= 40) return tail;
+    return "Details";
+  }
+
+  function notLooksLikeBlank(s) {
+    return !/^_+$/.test(s);
+  }
+
+  function collectFields(parsedLines) {
+    const fields = [];
+    function collectFromSegments(segs, line) {
+      let preceding = "";
+      for (const s of segs) {
+        if (s.type === "field") {
+          fields.push({
+            id: s.id,
+            kind: s.kind,
+            label: guessLabel(s, preceding),
+            prefill: s.prefill || "",
+            lineIndex: line.index,
+          });
+          preceding = "";
+        } else if (s.type === "text") {
+          preceding += s.text;
+        }
+      }
+    }
+    for (const line of parsedLines) {
+      if (line.type === "item") collectFromSegments(line.segments, line);
+      if (line.type === "choice") {
+        for (const opt of line.options) collectFromSegments(opt.segments, line);
+      }
+    }
+    return fields;
+  }
+
+  function defaultState(parsed) {
+    const included = {};
+    const values = {};
+    const options = {};
+    for (const line of parsed.lines) {
+      if (line.includable) included[line.id] = true;
+      if (line.type === "choice") {
+        const flags = {};
+        for (const opt of line.options) flags[opt.id] = true;
+        options[line.id] = flags;
+      }
+    }
+    for (const f of parsed.fields) {
+      values[f.id] = f.prefill || "";
+    }
+    return { included, values, options };
+  }
+
+  function fieldReplacement(segment, value) {
+    const v = value == null ? "" : String(value);
+    const trimmed = v.trim();
+    if (segment.kind === "duration") {
+      if (!trimmed) return segment.blankRaw;
+      // "X/7" -> "3/7"; "x ___/7" or "x 2/52" -> "x 3/52".
+      const unit = segment.durationUnit;
+      const isBareX = segment.blankRaw.search(/^([xX])\s*\/\s*(7|12|52)$/) === 0
+        && !(segment.blankRaw.match(/_{3,}|\d+/));
+      // bare "X/7" or "X /7" (no value between X and /)
+      const hadValue = /[xX]\s*(_{3,}|\d+)\s*\//.test(segment.blankRaw);
+      if (!hadValue) {
+        return trimmed + "/" + unit;
+      }
+      return segment.xPrefix + segment.spaceAfterX + trimmed +
+        segment.spaceAfterValue + "/" + segment.spaceAfterSlash + unit;
+    }
+    if (!trimmed) {
+      // Labelled fields with an empty blankRaw ("LMP:") stay "LMP:"
+      // by returning "". Vital fields with empty blankRaw also stay
+      // as just the label (the joinPad is only used when filled).
+      return segment.blankRaw;
+    }
+    if (segment.vital && segment.blankRaw === "") {
+      return (segment.joinPad || " ") + trimmed;
+    }
+    if (segment.labelled && segment.blankRaw === "") {
+      return " " + trimmed;
+    }
+    // Replace the underscore run (and any leading spaces inside
+    // blankRaw for labelled fields) with the value, keeping a single
+    // leading space if the original blank had one.
+    if (segment.labelled) {
+      const sp = segment.blankRaw.match(/^\s*/);
+      return (sp ? sp[0] : "") + (sp && sp[0] ? "" : " ") + trimmed;
+    }
+    return trimmed;
+  }
+
+  function renderSegments(segments, values) {
+    let out = "";
+    for (const s of segments) {
+      if (s.type === "text") out += s.text;
+      else out += fieldReplacement(s, values[s.id]);
+    }
+    return out;
+  }
+
+  function renderLine(line, state) {
+    if (line.type === "blank") return line.raw;
+    if (line.type === "heading") return line.raw;
+    if (line.includable && state.included[line.id] === false) return null;
+
+    if (line.type === "choice") {
+      const flags = state.options[line.id] || {};
+      const allOn = line.options.every((o) => flags[o.id] !== false);
+      const noneOn = line.options.every((o) => flags[o.id] === false);
+      if (noneOn) return null;
+      if (allOn) {
+        // Unchanged option set: keep the original line exactly, but
+        // still apply any inner field values.
+        const anyInner = line.options.some((o) =>
+          o.segments.some((s) => s.type === "field" && String(state.values[s.id] || "").trim()),
+        );
+        if (!anyInner) return line.raw;
+      }
+      const kept = line.options.filter((o) => flags[o.id] !== false);
+      const rendered = kept.map((o) => renderSegments(o.segments, state.values).trim());
+      return line.bullet + rendered.join("/");
+    }
+
+    // item
+    const anyField = line.segments.some((s) => s.type === "field");
+    const anyFilled = line.segments.some((s) =>
+      s.type === "field" && String(state.values[s.id] || "").trim(),
+    );
+    if (!anyField || !anyFilled) {
+      // No field changes. If there are unfilled vital/labelled fields
+      // with empty blankRaw, render is just the original line.
+      const needsRebuild = line.segments.some((s) =>
+        s.type === "field" && String(state.values[s.id] || "").trim(),
+      );
+      if (!needsRebuild) return line.raw;
+    }
+    const body = renderSegments(line.segments, state.values);
+    return line.bullet + body;
+  }
+
+  function hasStructuralChange(parsed, state) {
+    for (const line of parsed.lines) {
+      if (line.includable && state.included[line.id] === false) return true;
+      if (line.type === "choice") {
+        const flags = state.options[line.id] || {};
+        if (line.options.some((o) => flags[o.id] === false)) return true;
+      }
+    }
+    return false;
+  }
+
+  function renderTemplate(parsed, state) {
+    const st = state || defaultState(parsed);
+    const out = [];
+    for (const line of parsed.lines) {
+      const rendered = renderLine(line, st);
+      if (rendered == null) continue;
+      out.push(rendered);
+    }
+    // Keep original blank-line structure when only field values changed
+    // (or nothing changed). Collapse leftover blank runs only after a
+    // line or option was omitted, so the note doesn't end up with holes.
+    if (!hasStructuralChange(parsed, st)) {
+      let text = out.join("\n");
+      if (parsed.endedWithNewline && text && !/\n$/.test(text)) text += "\n";
+      return text.replace(/\n+$/, "");
+    }
+    const collapsed = [];
+    let blankRun = 0;
+    for (const row of out) {
+      if (row.trim() === "") {
+        blankRun += 1;
+        if (blankRun === 1) collapsed.push(row);
+      } else {
+        blankRun = 0;
+        collapsed.push(row);
+      }
+    }
+    while (collapsed.length && collapsed[0].trim() === "") collapsed.shift();
+    while (collapsed.length && collapsed[collapsed.length - 1].trim() === "") collapsed.pop();
+    return collapsed.join("\n");
+  }
+
+  function summarize(parsed) {
+    let textFields = 0;
+    let durationFields = 0;
+    let lineChecks = 0;
+    let choiceLines = 0;
+    let choiceOptions = 0;
+    let headings = 0;
+    for (const line of parsed.lines) {
+      if (line.type === "heading") headings += 1;
+      if (line.type === "choice") {
+        choiceLines += 1;
+        choiceOptions += line.options.length;
+      } else if (line.type === "item") {
+        lineChecks += 1;
+      }
+    }
+    for (const f of parsed.fields) {
+      if (f.kind === "duration") durationFields += 1;
+      else textFields += 1;
+    }
+    return { textFields, durationFields, lineChecks, choiceLines, choiceOptions, headings };
+  }
+
+  // True when the default render of a body equals the original with
+  // newlines normalised. Used in tests and the live-corpus check.
+  function roundTrips(body) {
+    const parsed = parseTemplate(body);
+    const rendered = renderTemplate(parsed, defaultState(parsed));
+    const normalised = String(body == null ? "" : body).replace(/\r\n|\r/g, "\n").replace(/\n+$/, "");
+    return rendered === normalised;
+  }
+
+  return {
+    parseTemplate,
+    defaultState,
+    renderTemplate,
+    summarize,
+    roundTrips,
+    isHeadingLine,
+    isChoiceList,
+    // Exported for tests
+    _test: {
+      normalizeHeading,
+      isDenialStart,
+      scanInlineFields,
+      tryLabelledFields,
+      tryVitalLine,
+    },
+  };
+});

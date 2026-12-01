@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Templates e2e inner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=20261201">
+</head>
+<body>
+  <div id="authGate" class="auth-gate"></div>
+  <div id="app" class="app" style="display:none">
+    <header class="header">
+      <div class="eyebrow">Willow</div>
+      <h1 class="page-title">Consult Templates</h1>
+      <div id="modeToggle" class="mode-toggle">
+        <button class="mode-btn" type="button" data-mode="clinic">In-Clinic</button>
+        <button class="mode-btn" type="button" data-mode="tele">Teleconsult</button>
+      </div>
+      <button id="addTemplateBtn" class="add-template-btn hidden" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+          <line x1="12" y1="5" x2="12" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        Add template
+      </button>
+      <div id="searchBox" class="search-box">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+          <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
+          <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <input id="searchInput" type="text" placeholder="Search conditions…" autocomplete="off">
+        <button id="clearSearchBtn" class="clear-search-btn hidden" type="button" aria-label="Clear search">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+            <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="listView" class="list-view">
+      <div class="list-scroll">
+        <div id="listMeta" class="list-meta"></div>
+        <div id="listRows" class="list-rows"></div>
+      </div>
+      <div class="bottom-search-bar">
+        <div id="searchBoxBottom" class="search-box">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
+            <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <input id="searchInputBottom" type="text" placeholder="Search conditions…" autocomplete="off">
+          <button id="clearSearchBtnBottom" class="clear-search-btn hidden" type="button" aria-label="Clear search">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+              <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+              <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="detailView" class="detail-view hidden">
+      <div class="detail-header">
+        <div class="detail-header-top">
+          <button id="backBtn" class="back-btn" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Back
+          </button>
+          <button id="copyBtnTop" class="copy-btn-top" type="button">
+            <svg id="copyIconTop" width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <rect x="8" y="8" width="11" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M15 8V6.5A1.5 1.5 0 0013.5 5h-8A1.5 1.5 0 004 6.5v9A1.5 1.5 0 005.5 17H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="copyLabelTop">Copy</span>
+          </button>
+        </div>
+        <div class="detail-title-row">
+          <div>
+            <div id="detailCategory" class="detail-category"></div>
+            <h2 id="detailTitle" class="detail-title"></h2>
+          </div>
+          <div class="detail-actions">
+            <button id="fillBtn" class="fill-btn" type="button" aria-pressed="false" aria-label="Fill this template into a note">
+              Fill note
+            </button>
+            <button id="editBtn" class="edit-btn" type="button" aria-label="Edit this template">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+                <path d="M4 20l.9-3.6L16.3 5 19 7.7 7.6 19.1z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M14.2 6.8l3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <button id="starBtn" class="star-btn" type="button" aria-label="Star this template">
+              <svg id="starIcon" width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <path d="M12 3.5l2.55 5.6 6.15.65-4.6 4.2 1.25 6.05L12 16.9l-5.35 3.1 1.25-6.05-4.6-4.2 6.15-.65z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="detail-body-wrap">
+        <div id="detailBody" class="detail-body"></div>
+        <textarea id="detailBodyEdit" class="detail-body-edit hidden"></textarea>
+        <div id="editError" class="edit-error hidden"></div>
+      </div>
+      <div id="copyBar" class="copy-bar">
+        <button id="copyBtn" class="copy-btn" type="button">
+          <svg id="copyIcon" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <rect x="8" y="8" width="11" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M15 8V6.5A1.5 1.5 0 0013.5 5h-8A1.5 1.5 0 004 6.5v9A1.5 1.5 0 005.5 17H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="copyLabel">Copy template</span>
+        </button>
+      </div>
+      <div id="editBar" class="edit-bar hidden">
+        <button id="cancelEditBtn" class="cancel-edit-btn" type="button">Cancel</button>
+        <button id="saveEditBtn" class="save-edit-btn" type="button">Save to doc</button>
+      </div>
+      <div id="fillPanel" class="fill-panel hidden" hidden>
+        <button id="fillHandle" class="fill-handle" type="button" aria-label="Drag to resize the note panel"></button>
+        <div class="fill-panel-head">
+          <div class="fill-panel-title">Write note</div>
+          <div class="fill-panel-head-actions">
+            <button id="fillCollapseBtn" class="fill-icon-btn" type="button" aria-label="Collapse the note panel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M6 14l6-6 6 6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button id="fillCloseBtn" class="fill-icon-btn" type="button" aria-label="Close the note panel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="fillPanelScroll" class="fill-panel-scroll">
+          <div id="fillFields" class="fill-fields"></div>
+          <label class="fill-preview-label" for="fillPreview">Note preview</label>
+          <textarea id="fillPreview" class="fill-preview" spellcheck="false"></textarea>
+          <button id="fillResetBtn" class="fill-reset-btn hidden" type="button">Reset note from ticks</button>
+        </div>
+        <div class="fill-panel-copy">
+          <button id="fillCopyBtn" class="copy-btn" type="button">
+            <svg id="fillCopyIcon" width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <rect x="8" y="8" width="11" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M15 8V6.5A1.5 1.5 0 0013.5 5h-8A1.5 1.5 0 004 6.5v9A1.5 1.5 0 005.5 17H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="fillCopyLabel">Copy note</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="addView" class="add-view hidden">
+      <div class="detail-header">
+        <div class="detail-header-top">
+          <button id="addBackBtn" class="back-btn" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Back
+          </button>
+        </div>
+        <h2 class="detail-title">Add Template</h2>
+      </div>
+      <div class="add-form-wrap">
+        <label class="add-field-label" for="addCategorySelect">Category</label>
+        <select id="addCategorySelect" class="add-category-select"></select>
+        <label class="add-field-label" for="addTitleInput">Title</label>
+        <input id="addTitleInput" class="add-title-input" type="text" placeholder="e.g. Hand, Foot, and Mouth Disease" autocomplete="off">
+        <label class="add-field-label" for="addBodyInput">Body</label>
+        <textarea id="addBodyInput" class="add-body-input" placeholder="Template text…"></textarea>
+        <div id="addError" class="edit-error hidden"></div>
+      </div>
+      <div class="edit-bar">
+        <button id="cancelAddBtn" class="cancel-edit-btn" type="button">Cancel</button>
+        <button id="saveAddBtn" class="save-edit-btn" type="button">Add to doc</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Fictional mock notes for layout and fill behaviour. No real patient data.
+    window.E2E_TEMPLATES = {
+      templates: [
+        {
+          id: "gen-urti",
+          category: "General",
+          title: "Mock URTI",
+          body: [
+            "Currently p/w:",
+            "Cough X/7",
+            "-No fever",
+            "-No nausea/vomiting",
+            "Caffeine/Smoking/Alcohol",
+            "O/E:",
+            "Alert, comfortable",
+            "BP HR",
+            "Imp:",
+            "URTI",
+            "Plan:",
+            "symptomatic meds",
+            "MC"
+          ].join("\n")
+        }
+      ],
+      teletemplates: [
+        {
+          id: "tele-rash",
+          category: "Dermatology",
+          title: "Mock tinea",
+          body: [
+            "c/o rash over inner thighs x ___/52",
+            "itchy rash",
+            "no pus discharge",
+            "Missed meals/Irregular meals/Eating too quickly/Eating too full",
+            "LMP:________",
+            "o/e",
+            "alert, comfortable",
+            "imp",
+            "possible tinea cruris",
+            "plan",
+            "antifungal cream"
+          ].join("\n")
+        },
+        {
+          id: "tele-ref",
+          category: "Standard Blocks",
+          title: "Mock referral",
+          body: [
+            "Dear ___ Colleague,",
+            "Thank you for seeing this patient:",
+            "Name: ___",
+            "Age/Sex: ___",
+            "[History and O/E findings]",
+            "Imp:",
+            "Please kindly review and manage accordingly. Thank you."
+          ].join("\n")
+        }
+      ]
+    };
+    window.SupaSync = {
+      mountAuthGate: function (el, cb) {
+        var app = document.getElementById("app");
+        if (app) app.style.display = "";
+        cb();
+      },
+      pullState: async function (app) {
+        return { state: { templates: window.E2E_TEMPLATES[app] || [], starred: [] }, updatedAt: "2026-12-01T00:00:00.000Z" };
+      },
+      pushState: function () {},
+      invokeFunction: async function () { return { ok: false, error: "e2e" }; }
+    };
+  </script>
+  <script src="template-fill.js?v=20261201"></script>
+  <script src="script.js?v=20261201"></script>
+  <script>
+    window.runFillE2E = async function (which) {
+      function q(sel, root) { return (root || document).querySelector(sel); }
+      function qa(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }
+      function visible(el) {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      }
+      // Open the first teleconsult template by default, or a named one.
+      const start = Date.now();
+      while (!q(".mode-btn") && Date.now() - start < 4000) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      const teleBtn = q('.mode-btn[data-mode="tele"]');
+      if (teleBtn) teleBtn.click();
+      await new Promise((r) => setTimeout(r, 40));
+      const title = which || "Mock tinea";
+      const search = q("#searchInput");
+      if (!search) return { error: "no search input" };
+      search.focus();
+      search.value = title;
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 40));
+      let target = qa("button.row").find((b) => b.textContent.indexOf(title) !== -1);
+      if (!target) {
+        return { error: "template not found", titles: qa("button").map((b) => b.textContent.trim()).slice(0, 20) };
+      }
+      target.click();
+      await new Promise((r) => setTimeout(r, 40));
+      const fillBtn = q("#fillBtn");
+      if (!fillBtn) return { error: "no fill button" };
+      fillBtn.click();
+      await new Promise((r) => setTimeout(r, 50));
+      const panel = q("#fillPanel");
+      const detail = q("#detailView");
+      const body = q("#detailBody");
+      const preview = q("#fillPreview");
+      const app = q("#app");
+      const duration = qa(".fill-field input").find((i) => (i.placeholder || "").indexOf("3") !== -1) || qa(".fill-field input")[0];
+      if (duration) {
+        duration.value = "3";
+        duration.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const feverOrRash = qa(".fill-line input[type=checkbox]").find((c) => {
+        const lab = document.querySelector('label[for="' + c.id + '"]');
+        return lab && /no pus discharge/i.test(lab.textContent);
+      });
+      if (feverOrRash && feverOrRash.checked) {
+        feverOrRash.checked = false;
+        feverOrRash.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await new Promise((r) => setTimeout(r, 30));
+      const wide = window.matchMedia("(min-width: 900px)").matches;
+      const pr = panel.getBoundingClientRect();
+      const br = body.getBoundingClientRect();
+      const dr = detail.getBoundingClientRect();
+      return {
+        fillOpen: detail.classList.contains("fill-open"),
+        wideClass: app.classList.contains("fill-wide"),
+        wideMq: wide,
+        panelVisible: visible(panel),
+        bodyVisible: visible(body),
+        templateStillShown: br.height > 20 && br.top < pr.top + 4,
+        layout: wide ? "side" : "sheet",
+        panelTop: Math.round(pr.top),
+        panelBottom: Math.round(pr.bottom),
+        bodyTop: Math.round(br.top),
+        bodyBottom: Math.round(br.bottom),
+        detailHeight: Math.round(dr.height),
+        viewport: { w: window.innerWidth, h: window.innerHeight },
+        preview: preview ? preview.value : "",
+        handleVisible: visible(q("#fillHandle")),
+      };
+    };
+  </script>
+
+</body>
+</html>
