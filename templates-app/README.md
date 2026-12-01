@@ -33,7 +33,10 @@ back to the Google Doc (`template-edit` / `template-add` are unchanged).
 | `LMP:`, `Name: ___`, `Height:____ Weight:____ BMI:____` | Labelled text boxes |
 | A line that is only `BP`, `HR`, or `BP HR` | Vital text boxes |
 | A whole line of short slash-separated options, e.g. `Caffeine/Smoking/Alcohol` | Checkboxes (tick to keep) |
-| Other non-heading lines, including `-No fever` | Include / omit checkbox, on by default |
+| Positive symptom lines (`a/w sore throat`, `c/o cough`, `with fever`, `Fever x 2/7`, `itchy rash`, `+ve for …`) | Ticked = as written. Unticked = the note writes the negative (`no sore throat`). |
+| Negative symptom lines (`no fever`, `-No fever`, `no pus discharge`, `-ve for …`) | Ticked = as written. Unticked = flips to the positive (`fever`) and shows a details box (`fever x 2 days, 38.5`). |
+| Drug allergies / PMHx (`NKDA`, `No PMHx`, `Allergies:`, `PMHx:`) | Ticked = as written. Unticked = a free-text box; the note writes `Drug allergies: …` or `PMHx: …`, keeping the template's own label when it has one. |
+| Other lines (exam, plan, advice, meds/social/family history) | Ticked = as written. Unticked = omitted, with a quiet “omit” hint — only used when a line cannot be safely rewritten. |
 | Section headings (`O/E`, `Imp`, `Plan`, …) | Left as headings |
 
 Slashes in denials stay as one line: `no nausea/vomiting` is not split.
@@ -50,17 +53,35 @@ daily` are also left as a single line.
    needed.
 3. Filled text boxes replace only the blank: `x ___/7` + `3` becomes
    `x 3/7`; `X/7` + `3` becomes `3/7`.
-4. Unticked lines are dropped. Unticked options are dropped from a
-   slash list; remaining options are joined with `/`. If none remain,
-   the whole line is dropped.
-5. If you type in the preview, that text is what Copy note uses.
+4. Symptom polarity (the line label updates live, and so does the
+   preview):
+   - Unticking a positive symptom writes the negative:
+     `a/w sore throat` → `no sore throat`; `c/o cough x ___/7` →
+     `no cough`; `Fever x 2/7` → `no fever`; `+ve for leukocytes` →
+     `-ve for leukocytes`.
+   - Unticking a simple negative writes the positive, with an optional
+     details box: `no fever` → `fever`, or `fever x 2 days, 38.5` if
+     you type in the box.
+   - Unticking NKDA / no PMHx / `Allergies:` / `PMHx:` (and similar,
+     case-insensitive) opens a free-text box and writes
+     `Drug allergies: …` or `PMHx: …`, using the template's own label
+     wording when it has one. Other history lines (meds, social,
+     family) are not rewritten this way.
+   - If a line cannot be safely flipped, unticking omits it, same as
+     before, and a subtle “omit” hint is shown so that is obvious.
+5. Unticked options in a slash list are dropped; remaining options
+   are joined with `/`. If none remain, the whole line is dropped.
+   Neighbouring blank lines collapse to at most one when a line is
+   omitted. Flipping a line's polarity does not punch a hole in the
+   note.
+6. If you type in the preview, that text is what Copy note uses.
    **Reset note from ticks** throws away the hand-edit and rebuilds
    the note from the ticks and text boxes.
 
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)

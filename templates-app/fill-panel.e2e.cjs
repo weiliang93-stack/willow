@@ -107,7 +107,8 @@ test("fill panel: phone width uses a bottom sheet above the clinic tab bar", asy
   assert.equal(result.overlapsTabBar, false, "sheet must stay inside the iframe, above the tab bar");
   assert.equal(result.iframeBottom <= result.tabTop, true);
   assert.ok(result.preview.includes("x 3/52"), result.preview);
-  assert.equal(result.preview.includes("no pus discharge"), false, "unticked line should be omitted");
+  assert.equal(result.preview.includes("no pus discharge"), false, "unticked negative should flip, not stay negative");
+  assert.ok(result.preview.includes("pus discharge"), result.preview);
   assert.ok(result.preview.includes("itchy rash"));
   assert.equal(result.floatDummyZ, "1000");
 });
