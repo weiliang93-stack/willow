@@ -166,7 +166,7 @@ test("dash and undashed symptom lines are include/omit checkboxes, default on", 
   assert.ok(summary.lineChecks >= 5);
   // "Currently p/w:" is a heading
   assert.ok(parsed.lines.some((l) => l.type === "heading" && l.heading === "currently p/w"));
-  // Untick the denial lines
+  // Untick the denial lines — they flip to the positive, they are not dropped
   const { text: trimmed } = fill(body, (p, state) => {
     for (const line of p.lines) {
       if (line.type !== "item") continue;
@@ -175,7 +175,7 @@ test("dash and undashed symptom lines are include/omit checkboxes, default on", 
       }
     }
   });
-  assert.equal(trimmed, "Currently p/w:\nDysuria X/7\nitchy rash");
+  assert.equal(trimmed, "Currently p/w:\nDysuria X/7\nfever or chills\nnausea/vomiting\nrashes elsewhere\nitchy rash");
 });
 
 test("no nausea/vomiting stays one line; the slash is not split into options", () => {
@@ -353,12 +353,12 @@ test("does not treat a 1/7 or max/7 typo as a duration without an x prefix", () 
 });
 
 test("preserves multiple internal blank lines until a line is omitted", () => {
-  const body = "Currently p/w:\nDysuria X/7\n\n\nLMP:\nNo dysmenorrhoea\n\nO/E\nAlert, comfortable";
+  const body = "Currently p/w:\nDysuria X/7\n\n\nLMP:\nTemperature afebrile\n\nO/E\nAlert, comfortable";
   assert.equal(F.roundTrips(body), true);
   const { text } = fill(body);
   assert.equal(text, body);
   const { text: trimmed } = fill(body, (p, state) => {
-    const line = p.lines.find((l) => /No dysmenorrhoea/.test(l.raw));
+    const line = p.lines.find((l) => /Temperature afebrile/.test(l.raw));
     state.included[line.id] = false;
   });
   assert.equal(trimmed, "Currently p/w:\nDysuria X/7\n\nLMP:\n\nO/E\nAlert, comfortable");

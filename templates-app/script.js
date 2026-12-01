@@ -670,6 +670,7 @@ function linePreviewText(line) {
 function renderFillFields() {
   fillFields.innerHTML = "";
   if (!fillParsed) return;
+  const api = fillApi();
   const fieldById = Object.fromEntries(fillParsed.fields.map((f) => [f.id, f]));
   for (const line of fillParsed.lines) {
     if (line.type === "heading" || line.type === "blank") continue;
@@ -693,22 +694,78 @@ function renderFillFields() {
       continue;
     }
     const inlineFields = (line.segments || []).filter((s) => s.type === "field");
+    const polarity = line.polarity || { kind: "omit" };
     const onlyFieldLine = inlineFields.length > 0 && linePreviewText(line).replace(/[:_\s\[\]]+/g, "") === "";
-    if (!onlyFieldLine) {
-      fillFields.appendChild(makeCheckRow(
-        "fill-line",
-        linePreviewText(line),
-        fillState.included[line.id] !== false,
-        (on) => {
-          fillState.included[line.id] = on;
-          onFillControlChange();
-        },
-      ));
+    const needsTick = !onlyFieldLine || polarity.kind === "allergy" || polarity.kind === "pmhx";
+    if (needsTick) {
+      fillFields.appendChild(makePolarityRow(line, api));
     }
-    for (const seg of inlineFields) {
-      fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+    const included = fillState.included[line.id] !== false;
+    // Hide this line's own blanks while it's flipped or omitted; they
+    // no longer appear in the written note.
+    if (included) {
+      for (const seg of inlineFields) {
+        fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+      }
     }
   }
+}
+
+function makePolarityRow(line, api) {
+  const row = document.createElement("div");
+  const desc = api && api.describeLine ? api.describeLine(line, fillState) : {
+    kind: (line.polarity && line.polarity.kind) || "omit",
+    label: linePreviewText(line),
+    hint: "",
+    showDetails: false,
+    detailsPlaceholder: "",
+  };
+  const included = fillState.included[line.id] !== false;
+  row.className = "fill-line fill-polarity-" + desc.kind + (included ? " is-on" : " is-off");
+  const id = "fill-ctrl-" + line.id;
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.id = id;
+  input.checked = included;
+  const textWrap = document.createElement("div");
+  textWrap.className = "fill-line-text";
+  const label = document.createElement("label");
+  label.className = "fill-line-label";
+  label.htmlFor = id;
+  label.textContent = desc.label;
+  const hint = document.createElement("span");
+  hint.className = "fill-hint";
+  hint.textContent = desc.hint || "";
+  if (!desc.hint) hint.hidden = true;
+  textWrap.appendChild(label);
+  textWrap.appendChild(hint);
+  row.appendChild(input);
+  row.appendChild(textWrap);
+
+  const details = document.createElement("input");
+  details.type = "text";
+  details.className = "fill-details";
+  details.autocomplete = "off";
+  details.placeholder = desc.detailsPlaceholder || "";
+  details.value = (fillState.details && fillState.details[line.id]) || "";
+  details.hidden = !desc.showDetails;
+  details.addEventListener("input", () => {
+    if (!fillState.details) fillState.details = {};
+    fillState.details[line.id] = details.value;
+    const next = api.describeLine(line, fillState);
+    label.textContent = next.label;
+    hint.textContent = next.hint || "";
+    hint.hidden = !next.hint;
+    onFillControlChange();
+  });
+  input.addEventListener("change", () => {
+    fillState.included[line.id] = input.checked;
+    // Rebuild so details / field boxes appear or hide with the tick.
+    renderFillFields();
+    onFillControlChange();
+  });
+  row.appendChild(details);
+  return row;
 }
 
 function makeCheckRow(className, text, checked, onChange) {

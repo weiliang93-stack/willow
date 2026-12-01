@@ -12,10 +12,17 @@
 //      a value is needed.
 //   3. Filled text fields replace just the blank, leaving the rest of
 //      the line intact ("x ___/7" + "3" -> "x 3/7"; "X/7" + "3" -> "3/7").
-//   4. Unticked include/omit lines are dropped. Neighbouring blank
-//      lines collapse to at most one.
+//   4. Symptom polarity: unticking a positive symptom line writes the
+//      negative ("a/w sore throat" -> "no sore throat"); unticking a
+//      simple negative writes the positive ("no fever" -> "fever") and
+//      may take a details box. Allergy / PMHx lines are special: untick
+//      opens a free-text box and writes "Drug allergies: …" / "PMHx: …"
+//      using the template's own label when it has one. Lines that cannot
+//      be safely rewritten are omitted, as before.
 //   5. Unticked options in a slash-list are dropped; remaining options
 //      are joined with "/". If none remain, the whole line is dropped.
+//      Neighbouring blank lines collapse to at most one when a line is
+//      omitted.
 //
 // What is parsed, and what is left alone:
 //   - Runs of 3+ underscores become text fields.
@@ -29,7 +36,9 @@
 //     list of short phrases, and is not a "no/nil/not ..." denial,
 //     becomes a multi-select option group. "no nausea/vomiting" stays
 //     one include/omit line — the slash means "and".
-//   - Other non-heading lines become include/omit checkboxes, default on.
+//   - Other non-heading lines become checkboxes, default on. Positive
+//     and negative symptom lines flip polarity when unticked; allergy
+//     and PMHx lines take a details box; everything else is omitted.
 //   - Section headings (O/E, Imp, Plan, ...) stay static.
 //   - Angle brackets (CRT<2s, <5mm) are never fields.
 (function (root, factory) {
@@ -136,6 +145,7 @@
       const words = p.split(/\s+/).filter(Boolean);
       wordCounts.push(words.length);
       if (words.length === 0 || words.length > 6 || p.length > 70) return false;
+      if (p.length <= 1) return false;
       if (/^\d+$/.test(p)) return false;
       if (/\.\s/.test(p) || /\.$/.test(p)) return false;
       if (/\s-\s/.test(p) || /\s–\s/.test(p)) return false;
@@ -146,7 +156,313 @@
     return true;
   }
 
+
+  // --- Symptom / history polarity ---------------------------------
+  // Conservative on purpose: only rewrite a line when the flipped
+  // wording is clinically unambiguous. Everything else falls back to
+  // omit, and the UI marks that clearly.
+
+  const DURATION_TAIL_RE = /\s*[xX]\s*(?:_{3,}|\d+)?\s*\/\s*(7|12|52)\s*$/;
+
+  const SYMPTOM_RE = new RegExp(
+    "\\b(" +
+      "pains?|painful|fever|febrile|cough(?:ing)?|rash(?:es)?|itch(?:y|ing)?|pruritus|" +
+      "nausea|vomiting|vomit(?:s|ing)?|diarrh(?:o|e)ea|constipation|discharge|" +
+      "bleed(?:ing)?|hematuria|haematuria|haemoptysis|hemoptysis|hematemesis|" +
+      "dysuria|frequency|urgency|nocturia|dyspareunia|" +
+      "swelling|swollen|sore|throat|headache|giddiness|dizz(?:y|iness)|" +
+      "sob|dyspn(?:o|e)ea|shortness|chills?|rigors?|malaise|myalgia|" +
+      "rhinorrho?ea|runny|blocked|congestion|wheeze|hoarse|" +
+      "photophobia|redness|lesions?|ulcers?|blisters?|vesicles?|" +
+      "pus|erythema|erythematous|tender(?:ness)?|colicky|discomfort|" +
+      "burning|stiffness|snapping|catching|loos(?:e)? stools?|" +
+      "heartburn|brash|melena|melaena|hematochezia|haematochezia|" +
+      "haemorrhoid|hemorrhoid|dysphagia|odynophagia|jaundice|" +
+      "bloatedness|bloating|post[- ]prandial" +
+    ")\\b",
+    "i",
+  );
+
+  const POSITIVE_PREFIX_RE = /^(a\/w|c\/o|w\/|with|associated with|complains of|complaining of|presenting with|p\/w)\s+/i;
+
+  function wordCount(s) {
+    return String(s).trim().split(/\s+/).filter(Boolean).length;
+  }
+
+  function stripDurationTail(s) {
+    return String(s).replace(DURATION_TAIL_RE, "").trim();
+  }
+
+  function lowerFirstWord(s) {
+    const m = String(s).match(/^([A-Za-z]+)([\s\S]*)$/);
+    if (!m) return s;
+    const w = m[1];
+    if (w.length > 1 && w === w.toUpperCase()) return s;
+    if (/^[A-Z]/.test(w)) return w.toLowerCase() + m[2];
+    return s;
+  }
+
+  function extractColonLabel(text) {
+    const m = String(text).match(/^(.+?)\s*:/);
+    return m ? m[1].trim() : null;
+  }
+
+  function formatLabelValue(label, details) {
+    const lab = String(label || "").replace(/\s*:\s*$/, "");
+    const d = String(details || "").trim();
+    return d ? lab + ": " + d : lab + ":";
+  }
+
+  function applyDetails(stem, details) {
+    const d = String(details || "").trim();
+    if (!d) return stem;
+    const lowStem = stem.toLowerCase();
+    const lowD = d.toLowerCase();
+    if (lowD === lowStem || lowD.startsWith(lowStem + " ") || lowD.startsWith(lowStem + ",")) {
+      return d;
+    }
+    return stem + " " + d;
+  }
+
+  function classifyAllergyOrPmhx(body) {
+    const t = body.trim();
+    const n = t.toLowerCase().replace(/\s+/g, " ");
+
+    if (
+      /^nkda\b/.test(n) ||
+      /^nka\b/.test(n) ||
+      /^(no|nil|denies|denied)\s+(known\s+)?(drug\s+)?allergies\b/.test(n) ||
+      /^no known drug allergies\b/.test(n) ||
+      /^nil known drug allergies\b/.test(n) ||
+      /^(drug\s+)?allergies\s*:/.test(n) ||
+      /^da\s*:/.test(n) ||
+      /^nkda\s*\/\s*allergies\s*:/.test(n)
+    ) {
+      const label = extractColonLabel(t) || (/allergies/i.test(t) && !/^nkda\b/i.test(t) && !/^nka\b/i.test(t)
+        ? (extractColonLabel(t) || (/drug/i.test(t) ? "Drug allergies" : "Allergies"))
+        : "Drug allergies");
+      // "NKDA / Allergies: ___" keeps "NKDA / Allergies"; plain NKDA uses Drug allergies.
+      const named = extractColonLabel(t);
+      return { kind: "allergy", label: named || "Drug allergies", flipped: named || "Drug allergies" };
+    }
+
+    if (
+      /^(no|nil|denies|denied)\s+(known\s+)?(pmhx|pmh|past medical history|chronic medical problems?|medical problems?|medical history)\b/.test(n) ||
+      /^(pmhx|pmh|past medical history)\s*:/.test(n)
+    ) {
+      const named = extractColonLabel(t);
+      let label = named;
+      if (!label) {
+        if (/\bpast medical history\b/i.test(t)) label = "Past medical history";
+        else if (/\bchronic medical problems?\b/i.test(t)) label = "Chronic medical problems";
+        else label = "PMHx";
+      }
+      return { kind: "pmhx", label, flipped: label };
+    }
+    return null;
+  }
+
+  function isHistoryContext(body) {
+    const n = body.trim().toLowerCase().replace(/\s+/g, " ");
+    if (classifyAllergyOrPmhx(body)) return false;
+    return (
+      /\b(family history|contact history|travel history|medical history|past medical|\bhx of\b|history of)\b/.test(n) ||
+      /^(no|nil)\s+(previous|recent|new)\b/.test(n) ||
+      /\b(medications?|meds\b|nsaids|tcms?|antibiotics?|nitrates|scopes?|vaccinations?|sexually active|body products|raw food|seafood intake|expired food)\b/.test(n) ||
+      /^not on\b/.test(n) ||
+      /^has not\b/.test(n) ||
+      /^not to\b/.test(n) ||
+      /\bno family history\b/.test(n) ||
+      /\bno travel history\b/.test(n) ||
+      /\bno contact history\b/.test(n)
+    );
+  }
+
+  function hasNestedNegation(rest) {
+    return /(?:^|\.|;|,)\s*(no|nil|not|denies|denied)\s+/i.test(" " + rest) ||
+      /\s(no|nil|not|denies|denied)\s+/i.test(" " + rest + " ");
+  }
+
+  // "no fever or chills" is fine; "no fever, no chills" is not.
+  function remainderHasExtraNegation(rest) {
+    return /(?:^|[.,;:]\s*|\s)(no|nil|denies|denied|not)\s+/i.test(rest);
+  }
+
+  function tryFlipNegative(body) {
+    const t = body.trim();
+    if (isHistoryContext(t)) return null;
+
+    const ve = t.match(/^-ve\s+(for\s+)?(.*)$/i) || t.match(/^negative\s+for\s+(.*)$/i);
+    if (ve) {
+      const rest = (ve[2] != null ? ve[2] : ve[1] || "").trim();
+      if (!rest || remainderHasExtraNegation(rest)) return null;
+      if (ve[0].toLowerCase().indexOf("negative") === 0) return "positive for " + rest;
+      return (ve[1] ? "+ve for " : "+ve ") + rest;
+    }
+
+    const m = t.match(/^(no|nil|denies|denied)\s+(.*)$/i);
+    if (!m) return null;
+    const rest = m[2].trim();
+    if (!rest) return null;
+    if (/^(much|to|really|been|only|always|usually)\b/i.test(rest)) return null;
+    if (/^relation to\b/i.test(rest)) return null;
+    if (remainderHasExtraNegation(rest)) return null;
+    return rest;
+  }
+
+  function isSafeSymptomRest(rest) {
+    if (!rest || !rest.trim()) return false;
+    if (/\b(advised|counselled|counseled|explained|noted|return if|understands|photo identity|teleconsult)\b/i.test(rest)) return false;
+    if (remainderHasExtraNegation(rest)) return false;
+    return true;
+  }
+
+  function isShortSymptomPhrase(t) {
+    const s = t.trim();
+    if (wordCount(s) > 6 || s.length > 70) return false;
+    if (/[.]/.test(s)) return false;
+    if (/\b(advised|counselled|counseled|explained|alert|comfortable|afebrile|hydration|return|cream|meds|photo|teleconsult|identity|understands|playing well|eating and drinking|vaccinations?)\b/i.test(s)) return false;
+    if (isHistoryContext(s)) return false;
+    if (/^(no|nil|not|denies|denied|-ve|negative|without)\b/i.test(s)) return false;
+    return SYMPTOM_RE.test(s);
+  }
+
+  function tryNegatePositive(body) {
+    const t = body.trim();
+    if (!t) return null;
+    if (/^(no|nil|not|denies|denied|-ve|negative|without)\b/i.test(t)) return null;
+
+    if (/\+ve\b/i.test(t) || /\bpositive for\b/i.test(t)) {
+      const flipped = t.replace(/\+ve\b/g, "-ve").replace(/\+VE\b/g, "-VE")
+        .replace(/\bpositive for\b/gi, "negative for");
+      if (flipped !== t) return flipped;
+    }
+
+    const pref = t.match(/^(a\/w|c\/o|w\/|with|associated with|complains of|complaining of|presenting with|p\/w)\s+(.+)$/i);
+    if (pref) {
+      const rest = stripDurationTail(pref[2]);
+      if (!isSafeSymptomRest(rest)) return null;
+      return "no " + lowerFirstWord(rest);
+    }
+
+    if (DURATION_TAIL_RE.test(t)) {
+      const rest = stripDurationTail(t);
+      if (isSafeSymptomRest(rest) && wordCount(rest) <= 8) {
+        return "no " + lowerFirstWord(rest);
+      }
+    }
+
+    if (isShortSymptomPhrase(t)) {
+      return "no " + lowerFirstWord(t);
+    }
+    return null;
+  }
+
+  function classifyPolarity(body) {
+    const t = String(body || "").trim();
+    if (!t) return { kind: "omit", flipped: "", label: "", hint: "omit" };
+
+    const special = classifyAllergyOrPmhx(t);
+    if (special) {
+      return {
+        kind: special.kind,
+        flipped: special.label,
+        label: special.label,
+        hint: special.kind === "allergy" ? "untick to type allergies" : "untick to type PMHx",
+      };
+    }
+
+    const neg = tryFlipNegative(t);
+    if (neg) {
+      return { kind: "negative", flipped: neg, label: "", hint: "untick: " + neg };
+    }
+
+    const pos = tryNegatePositive(t);
+    if (pos) {
+      return { kind: "positive", flipped: pos, label: "", hint: "untick: " + pos };
+    }
+
+    return { kind: "omit", flipped: "", label: "", hint: "omit" };
+  }
+
+  function describeLine(line, state) {
+    const preview = linePreviewTextInternal(line);
+    const on = !state || !state.included || state.included[line.id] !== false;
+    const details = (state && state.details && state.details[line.id]) || "";
+    if (line.type === "choice") {
+      return {
+        kind: "choice",
+        label: preview,
+        hint: on ? "" : "omit",
+        showDetails: false,
+        detailsPlaceholder: "",
+        rendered: on ? line.raw : null,
+      };
+    }
+    const polarity = line.polarity || { kind: "omit", flipped: "", hint: "omit" };
+    if (on) {
+      return {
+        kind: polarity.kind,
+        label: preview,
+        hint: polarity.kind === "omit" ? "" : (polarity.hint || ""),
+        showDetails: false,
+        detailsPlaceholder: "",
+        rendered: line.raw,
+      };
+    }
+    if (polarity.kind === "positive") {
+      return {
+        kind: "positive",
+        label: polarity.flipped,
+        hint: "written as negative",
+        showDetails: false,
+        detailsPlaceholder: "",
+        rendered: polarity.flipped,
+      };
+    }
+    if (polarity.kind === "negative") {
+      const rendered = applyDetails(polarity.flipped, details);
+      return {
+        kind: "negative",
+        label: rendered,
+        hint: "add details",
+        showDetails: true,
+        detailsPlaceholder: "e.g. x 2 days, 38.5",
+        rendered,
+      };
+    }
+    if (polarity.kind === "allergy" || polarity.kind === "pmhx") {
+      const rendered = formatLabelValue(polarity.label, details);
+      return {
+        kind: polarity.kind,
+        label: rendered,
+        hint: polarity.kind === "allergy" ? "type allergies" : "type PMHx",
+        showDetails: true,
+        detailsPlaceholder: polarity.kind === "allergy" ? "e.g. penicillin — rash" : "e.g. asthma, hypertension",
+        rendered,
+      };
+    }
+    return {
+      kind: "omit",
+      label: preview,
+      hint: "omit",
+      showDetails: false,
+      detailsPlaceholder: "",
+      rendered: null,
+    };
+  }
+
+  function linePreviewTextInternal(line) {
+    if (line.type === "choice") {
+      return line.options.map((o) => o.text).join(" / ");
+    }
+    const body = line.body || (line.raw || "").replace(/^\s*-\s*/, "");
+    return body.replace(/\s+/g, " ").trim();
+  }
+
   function leadingBullet(raw) {
+    // "-ve for protein" is a lab finding, not a dashed list item.
+    if (/^\s*-ve\b/i.test(raw)) return "";
     const m = raw.match(/^(\s*-\s*)/);
     return m ? m[1] : "";
   }
@@ -423,6 +739,7 @@
       bullet,
       body,
       segments,
+      polarity: classifyPolarity(body),
     };
   }
 
@@ -503,7 +820,7 @@
     for (const f of parsed.fields) {
       values[f.id] = f.prefill || "";
     }
-    return { included, values, options };
+    return { included, values, options, details: {} };
   }
 
   function fieldReplacement(segment, value) {
@@ -557,7 +874,12 @@
   function renderLine(line, state) {
     if (line.type === "blank") return line.raw;
     if (line.type === "heading") return line.raw;
-    if (line.includable && state.included[line.id] === false) return null;
+    if (line.includable && state.included[line.id] === false) {
+      if (line.type === "item" && line.polarity && line.polarity.kind !== "omit") {
+        return describeLine(line, state).rendered;
+      }
+      return null;
+    }
 
     if (line.type === "choice") {
       const flags = state.options[line.id] || {};
@@ -596,7 +918,9 @@
 
   function hasStructuralChange(parsed, state) {
     for (const line of parsed.lines) {
-      if (line.includable && state.included[line.id] === false) return true;
+      if (line.includable && state.included[line.id] === false) {
+        if (!(line.type === "item" && line.polarity && line.polarity.kind !== "omit")) return true;
+      }
       if (line.type === "choice") {
         const flags = state.options[line.id] || {};
         if (line.options.some((o) => flags[o.id] === false)) return true;
@@ -677,6 +1001,8 @@
     roundTrips,
     isHeadingLine,
     isChoiceList,
+    classifyPolarity,
+    describeLine,
     // Exported for tests
     _test: {
       normalizeHeading,
@@ -684,6 +1010,12 @@
       scanInlineFields,
       tryLabelledFields,
       tryVitalLine,
+      tryNegatePositive,
+      tryFlipNegative,
+      classifyAllergyOrPmhx,
+      isHistoryContext,
+      stripDurationTail,
+      applyDetails,
     },
   };
 });

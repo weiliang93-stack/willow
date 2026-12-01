@@ -117,7 +117,13 @@ without the user needing to re-explain anything — read this first.
   `Label:` / vital lines, slash-separated option lists, and each other
   non-heading line become fields; section headings stay static. Render
   rules: an untouched template round-trips; unfilled blanks keep their
-  original marker; unticked lines and options are omitted. The existing
+  original marker; symptom lines flip polarity when unticked (a
+  positive `a/w sore throat` becomes `no sore throat`; a negative
+  `no fever` becomes `fever`, with a details box; NKDA / PMHx lines
+  take a free-text box and keep the template's label wording);
+  lines that cannot be safely rewritten are omitted and marked
+  with an “omit” hint. Slash-list options are still omitted when
+  unticked. The existing
   Copy buttons still copy the raw template; the panel has its own
   "Copy note" for the filled text, which can also be hand-edited
   (Reset note from ticks restores it). On narrow screens the panel is a
@@ -126,7 +132,7 @@ without the user needing to re-explain anything — read this first.
   the templates-app iframe, which already ends above clinic/'s tab
   bar, and cannot cover the floating teleconsult tracker (parent
   document / PiP, z-index 1000). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/fill-panel.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/fill-panel.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.
