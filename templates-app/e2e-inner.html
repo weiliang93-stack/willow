@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261202b">
+  <link rel="stylesheet" href="style.css?v=20261202c">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -246,6 +246,18 @@
           ].join("\n")
         },
         {
+          id: "tele-vitals",
+          category: "General",
+          title: "Mock vitals",
+          body: [
+            "Temperature afebrile",
+            "HR regular",
+            "Pain score /10",
+            "O/E:",
+            "alert, comfortable"
+          ].join("\n")
+        },
+        {
           id: "tele-round4",
           category: "General",
           title: "Mock round four",
@@ -294,8 +306,8 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261202b"></script>
-  <script src="script.js?v=20261202b"></script>
+  <script src="template-fill.js?v=20261202c"></script>
+  <script src="script.js?v=20261202c"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -331,6 +343,72 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "vitals") {
+        const pv = () => q("#fillPreview").value;
+        function fire(el, type) { el.dispatchEvent(new Event(type, { bubbles: true })); }
+        function rowFor(re) {
+          const cb = qa(".fill-line input[type=checkbox]").find((c) => {
+            const lab = document.querySelector('label[for="' + c.id + '"]');
+            return lab && re.test(lab.textContent);
+          });
+          return cb ? cb.closest(".fill-line") : null;
+        }
+        function untick(row) {
+          const cb = row.querySelector("input[type=checkbox]");
+          cb.checked = false;
+          fire(cb, "change");
+        }
+        const wait = () => new Promise((r) => setTimeout(r, 20));
+        const out = { untouched: pv() };
+        // Temperature afebrile: untick shows a box, empty still omits
+        const tempRow0 = rowFor(/^Temperature afebrile$/);
+        out.tickedHint = (q(".fill-hint", tempRow0) || {}).textContent || "";
+        untick(tempRow0);
+        await wait();
+        let tempRow = rowFor(/Temperature afebrile|Temperature 38/);
+        const box = q(".fill-details-vital", tempRow);
+        out.boxVisible = visible(box);
+        out.boxPlaceholder = box ? box.placeholder : "";
+        out.emptyOmits = !/Temperature/.test(pv());
+        out.stillUnticked = !tempRow.querySelector("input[type=checkbox]").checked;
+        box.focus();
+        box.value = "38.2";
+        fire(box, "input");
+        await wait();
+        tempRow = rowFor(/Temperature/);
+        out.typedLine = pv().split("\n").filter((l) => /Temperature/.test(l));
+        out.typedLabel = q(".fill-line-label", tempRow).textContent;
+        out.typedStillUnticked = !tempRow.querySelector("input[type=checkbox]").checked;
+        out.typedFocusKept = document.activeElement === q(".fill-details-vital", tempRow);
+        // clear -> omit again
+        const box2 = q(".fill-details-vital", tempRow);
+        box2.value = "";
+        fire(box2, "input");
+        await wait();
+        out.clearedOmits = !/Temperature/.test(pv());
+        // type again for the final note, then HR regular
+        box2.value = "38.2";
+        fire(box2, "input");
+        await wait();
+        const hrRow = rowFor(/^HR regular$/);
+        untick(hrRow);
+        await wait();
+        const hrBox = q(".fill-details-vital", rowFor(/HR regular|HR 110/));
+        hrBox.value = "110";
+        fire(hrBox, "input");
+        await wait();
+        // Pain score /10 stays ticked and takes a score
+        const painInput = qa(".fill-field input").find((i) => (i.closest(".fill-field") || {}).textContent && /pain score/i.test(i.closest(".fill-field").textContent));
+        out.painVisible = visible(painInput);
+        if (painInput) {
+          painInput.value = "4";
+          fire(painInput, "input");
+        }
+        await wait();
+        out.final = pv();
+        out.boxMinHeight = box ? parseFloat(getComputedStyle(q(".fill-details-vital")).minHeight || getComputedStyle(q(".fill-details-vital")).height) : 0;
+        return out;
+      }
       if (scenario === "round4") {
         const pv = () => q("#fillPreview").value;
         const lines = () => pv().split("\n");

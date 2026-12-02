@@ -853,9 +853,11 @@ function makePolarityRow(line, api) {
 
   const details = document.createElement("input");
   details.type = "text";
-  details.className = "fill-details";
+  details.className = "fill-details" + (desc.detailsKind === "vital" ? " fill-details-vital" : "");
   details.autocomplete = "off";
+  if (desc.detailsKind === "vital") details.inputMode = /\//.test(desc.detailsPlaceholder || "") ? "text" : "decimal";
   details.placeholder = desc.detailsPlaceholder || "";
+  if (desc.detailsCap) details.setAttribute("aria-label", desc.detailsCap);
   details.value = (fillState.details && fillState.details[line.id]) || "";
   details.hidden = !desc.showDetails;
   details.addEventListener("input", () => {
