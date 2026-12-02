@@ -846,7 +846,8 @@ a {
   padding: 0 0 4px;
 }
 
-.fill-line.is-off.fill-polarity-omit {
+.fill-line.is-off.fill-polarity-omit .fill-line-text,
+.fill-line.is-off.fill-polarity-omit > input[type="checkbox"] {
   opacity: 0.62;
 }
 
@@ -865,6 +866,88 @@ a {
   font-family: inherit;
   font-size: 14px;
   padding: 10px 12px;
+}
+
+.fill-numbers {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0 0 6px 30px;
+}
+
+.fill-line .fill-num {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.fill-num-cap {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.fill-num-input {
+  width: 4.6em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.fill-num-select {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  padding: 6px 8px;
+  min-height: 34px;
+}
+
+.fill-pick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fill-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.2;
+  padding: 7px 12px;
+  min-height: 34px;
+  cursor: pointer;
+}
+
+.fill-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.fill-num-select:focus,
+.fill-chip:focus-visible,
+.fill-num-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .fill-details:focus {
