@@ -34,6 +34,9 @@
 //      every box stays usable when unticked and re-ticks the line.
 //      Denials get number boxes too; history denials and unflippable
 //      a/w lines take a details box on untick (empty = omitted).
+//      Normal-vital lines ("Temperature afebrile", "HR regular")
+//      take a value box on untick: "Temperature 38.2" / "HR 110".
+//      An empty box still omits the line.
 //   6. Unticked options in a slash-list are dropped; remaining options
 //      are joined with "/". If none remain, the whole line is dropped.
 //      Neighbouring blank lines collapse to at most one when a line is
@@ -679,6 +682,7 @@
     // free", "cornea clear, no gross corneal lesion", "Imp: functional
     // constipation", "constipation improved". "no" in front of those
     // reads as nonsense, so they are omitted instead.
+    if (/^pain\s*(?:score|scale)\b/i.test(s)) return false;
     if (/:/.test(s) || /\b(no|nil|not|non|normal|clear|full|free|improv\w*|worse\w*|resolv\w*|likely|started|woke|gradual\w*|some|more|noted|limited|y\/n)\b|\bnon-/i.test(s)) return false;
     if (/,/.test(s)) return false;
     return SYMPTOM_RE.test(s);
@@ -739,6 +743,81 @@
     return null;
   }
 
+  // A short "the vital is normal" line. Unticked + a typed value
+  // writes the template's own label and the number ("Temperature
+  // afebrile" -> "Temperature 38.2"; bare "afebrile" ->
+  // "Temperature 38.2"). Empty still omits. Compound exam lines
+  // ("alert, comfortable, afebrile") are left alone.
+  const ACCORDING_RE = "(?:\\s*[,;]?\\s*(?:\\(\\s*)?according to (?:the )?patient\\s*\\)?)?";
+  const TEMP_NUM_RE = "(?:\\s+[tT]?\\s*\\d{2}(?:\\.\\d)?|\\s+[tT]\\d{2}(?:\\.\\d)?)?";
+  const TEMP_NORMAL_RE = "(?:afebrile|apyrexial|normothermic|normal|nil)";
+
+  function vitalPolarity(vital, label, placeholder, hint, unit) {
+    return {
+      kind: "omit",
+      flipped: "",
+      label: label,
+      hint: hint,
+      detailsMode: "vital",
+      detailsStem: label,
+      vital: vital,
+      detailsPlaceholder: placeholder,
+      vitalUnit: unit || "",
+    };
+  }
+
+  function classifyNormalVital(t) {
+    const s = String(t || "").trim();
+    if (!s) return null;
+
+    let m = s.match(new RegExp("^(Temperature|Temp|Tmax|T)\\s*:?\\s*" + TEMP_NORMAL_RE + "\\b" + ACCORDING_RE + TEMP_NUM_RE + "\\s*$", "i"));
+    if (m) return vitalPolarity("temp", m[1], "e.g. 38.2", "untick to type the temperature");
+
+    m = s.match(new RegExp("^(" + TEMP_NORMAL_RE + ")" + ACCORDING_RE + "\\s*$", "i"));
+    if (m) return vitalPolarity("temp", "Temperature", "e.g. 38.2", "untick to type the temperature");
+
+    m = s.match(/^(BP|Blood pressure)\s*:?\s*(?:normal|stable|n)\s*\.?$/i);
+    if (m) return vitalPolarity("bp", m[1], "e.g. 150/90", "untick to type the BP");
+    if (/^normotensive\s*\.?$/i.test(s)) return vitalPolarity("bp", "BP", "e.g. 150/90", "untick to type the BP");
+
+    m = s.match(/^(HR|Heart rate|Pulse)\s*:?\s*(?:regular|normal|n)\s*\.?$/i);
+    if (m) return vitalPolarity("hr", m[1], "e.g. 110", "untick to type the heart rate");
+
+    m = s.match(/^(RR|Respiratory rate)\s*:?\s*(?:normal|n|comfortable)\s*\.?$/i);
+    if (m) return vitalPolarity("rr", m[1], "e.g. 24", "untick to type the respiratory rate");
+
+    m = s.match(/^(SpO2|Sats|O2 sats?)\s*:?\s*(?:normal|n|ok)\s*%?\s*\.?$/i);
+    if (m) return vitalPolarity("spo2", m[1], "e.g. 94", "untick to type the SpO2", "%");
+
+    m = s.match(/^(Pain\s*(?:score|scale))\s*(?:of\s*)?0(?:\s*(\/\s*10))?\s*\.?$/i);
+    if (m) return vitalPolarity("pain", m[1].replace(/\s+/g, " "), "e.g. 6", "untick to type the pain score", m[2] ? m[2].replace(/\s+/g, "") : "");
+
+    m = s.match(/^(HGT|CBG|DXT|BSL|Glucose|Capillary (?:blood )?glucose)\s*:?\s*(?:normal|n)\s*\.?$/i);
+    if (m) return vitalPolarity("glucose", m[1], "e.g. 12.0", "untick to type the glucose");
+
+    m = s.match(/^(Weight|Wt|Body weight)\s*:?\s*(?:normal|stable|n)\s*\.?$/i);
+    if (m) return vitalPolarity("weight", m[1], "e.g. 72", "untick to type the weight");
+
+    return null;
+  }
+
+  function formatVitalValue(label, details, unit) {
+    let d = String(details || "").trim();
+    if (!d) return null;
+    const lab = String(label || "").trim();
+    const low = d.toLowerCase();
+    const lowLab = lab.toLowerCase();
+    // Already "Temperature 38.2" or "Temp: 38.2" — keep the value, use the
+    // template's label wording.
+    if (low === lowLab || low.startsWith(lowLab + " ") || low.startsWith(lowLab + ":")) {
+      const rest = d.replace(/^[^:\s]+(?:\s*:\s*|\s+)/, "").trim();
+      d = rest || d;
+    }
+    if (unit === "%" && /^\d+(?:\.\d+)?$/.test(d)) d += "%";
+    if (unit && /^\//.test(unit) && !new RegExp(unit.replace("/", "\\/") + "$", "i").test(d)) d += unit;
+    return lab + " " + d;
+  }
+
   function classifyPolarity(body) {
     const t = String(body || "").trim();
     if (!t) return { kind: "omit", flipped: "", label: "", hint: "omit" };
@@ -752,6 +831,9 @@
         hint: special.kind === "allergy" ? "untick to type allergies" : "untick to type PMHx",
       };
     }
+
+    const vital = classifyNormalVital(t);
+    if (vital) return vital;
 
     const neg = tryFlipNegative(t);
     if (neg) {
@@ -794,6 +876,7 @@
   function omitDetailsRendered(polarity, details) {
     const d = String(details || "").trim();
     if (!d || !polarity.detailsMode) return null;
+    if (polarity.detailsMode === "vital") return formatVitalValue(polarity.detailsStem, d, polarity.vitalUnit);
     if (polarity.detailsMode === "label") return formatLabelValue(polarity.detailsStem, d);
     return d;
   }
@@ -836,7 +919,9 @@
       return {
         kind: polarity.kind,
         label: liveLabel,
-        hint: polarity.kind === "omit" ? "" : (flippedNow ? "untick: " + flippedNow : (polarity.hint || "")),
+        hint: polarity.kind === "omit"
+          ? (polarity.detailsMode === "vital" ? (polarity.hint || "") : "")
+          : (flippedNow ? "untick: " + flippedNow : (polarity.hint || "")),
         showDetails: false,
         detailsPlaceholder: "",
         numbers,
@@ -883,12 +968,19 @@
     }
     if (polarity.detailsMode) {
       const typed = omitDetailsRendered(polarity, details);
+      const vital = polarity.detailsMode === "vital";
       return {
         kind: "omit",
         label: typed || preview,
-        hint: typed ? "written from your details" : "omit, or type details",
+        hint: typed
+          ? (vital ? "written with the value you typed" : "written from your details")
+          : (vital ? "type a value, or leave blank to omit" : "omit, or type details"),
         showDetails: true,
-        detailsPlaceholder: polarity.detailsMode === "label" ? "details, e.g. Bali, 3 days ago" : "type what to write instead",
+        detailsPlaceholder: vital
+          ? (polarity.detailsPlaceholder || "e.g. 38.2")
+          : (polarity.detailsMode === "label" ? "details, e.g. Bali, 3 days ago" : "type what to write instead"),
+        detailsKind: vital ? "vital" : "text",
+        detailsCap: vital ? (polarity.label || polarity.detailsStem || "") : "",
         numbers,
         widgets,
         rendered: typed,
@@ -957,7 +1049,8 @@
       const seg = line.segments.find((s) => s.type === "field" && s.id === fieldId);
       if (!seg) continue;
       const kind = line.polarity ? line.polarity.kind : "omit";
-      if ((kind === "positive" || kind === "omit") && state.included[line.id] === false) {
+      const vitalUntick = line.polarity && line.polarity.detailsMode === "vital";
+      if ((kind === "positive" || kind === "omit") && !vitalUntick && state.included[line.id] === false) {
         state.included[line.id] = true;
         return { ticked: true, lineId: line.id };
       }
@@ -969,6 +1062,7 @@
   // Lines whose own boxes stay usable while unticked (typing re-ticks).
   function fieldsLiveWhenUnticked(line) {
     const kind = line && line.polarity ? line.polarity.kind : "omit";
+    if (line && line.polarity && line.polarity.detailsMode === "vital") return false;
     return line && line.type === "item" && (kind === "positive" || kind === "omit");
   }
 
@@ -1250,6 +1344,27 @@
       // captured as text + underscore field. That's fine.
     }
 
+    // "Pain score /10" is a score blank, not a "no pain score /10" symptom.
+    if (!segments.some((s) => s.type === "field")) {
+      const pain = body.match(/^(\s*Pain\s*(?:score|scale))(\s*)(\/\s*10)\s*$/i);
+      if (pain) {
+        segments = [
+          { type: "text", text: pain[1] + (pain[2] || " ") },
+          {
+            type: "field",
+            id: nextId("f"),
+            kind: "text",
+            label: pain[1].trim(),
+            blankRaw: "",
+            prefill: "",
+            vital: true,
+            joinPad: "",
+          },
+          { type: "text", text: pain[3] },
+        ];
+      }
+    }
+
     // Bare count lines ("-total times", "times") get a blank after the label.
     if (!segments.some((s) => s.type === "field")) {
       const bare = body.match(/^(\s*(?:total\s+)?times)(\s*:?\s*)$/i);
@@ -1447,7 +1562,7 @@
       return segment.blankRaw;
     }
     if (segment.vital && segment.blankRaw === "") {
-      return (segment.joinPad || " ") + trimmed;
+      return (segment.joinPad != null ? segment.joinPad : " ") + trimmed;
     }
     if (segment.labelled && segment.blankRaw === "") {
       return " " + trimmed;
@@ -1633,6 +1748,7 @@
       findWidgetTokens,
       isMedLine,
       orLineAllowed,
+      classifyNormalVital,
     },
   };
 });

@@ -45,6 +45,8 @@ back to the Google Doc (`template-edit` / `template-add` are unchanged).
 | Clock times (`at 1600hr`, `around 8.15pm`) | A time box. |
 | History denials (`No travel history in the past 7 days`, `No new medications`) | Unchanged when ticked. Unticked with an empty box: omitted, as before. Unticked with details: `Travel history in the past 7 days: Bali`. |
 | `a/w …` / `c/o …` lines that cannot be negated (`a/w heartburn worse at night`) | Unticked: a box; what you type replaces the line. If the part before a comma is a clean symptom (`a/w swelling, gradually worsening`) the untick writes `no swelling` instead. |
+| A normal-vital line (`Temperature afebrile`, `T afebrile`, `afebrile`, `apyrexial`, `Temp: afebrile`, `HR regular`, `BP normal`, `normotensive`, `RR normal`, `SpO2 normal`, `pain score 0`, `HGT normal`, `Weight normal`) | Ticked = as written. Unticked = a small box for the actual value; the note writes the template's own label and the number (`Temperature 38.2`, `T 38.2`, `HR 110`). An empty box still omits the line. Compound exam lines (`alert, comfortable, afebrile`) are left as omit-only. |
+| `Pain score /10` | A score blank; typing 4 writes `Pain score 4/10`. |
 | Other lines (exam, plan, advice, meds/social/family history) | Ticked = as written. Unticked = omitted, with a quiet “omit” hint — only used when a line cannot be safely rewritten. |
 | Section headings (`O/E`, `Imp`, `Plan`, …) | Left as headings |
 
@@ -90,7 +92,13 @@ daily` are also left as a single line.
    negative or a normal result (`neck ROM full, pain free`,
    `cornea clear, no ulcers`, `Imp: …`, `constipation improved`) are
    omitted when unticked rather than prefixed with `no`.
-6. Boxes stay live on unticked lines (round 4): on a positive or
+6. Normal-vital lines (round 5): unticking `Temperature afebrile`
+   (or `T afebrile`, bare `afebrile`, `apyrexial`, `HR regular` and
+   similar short normal vitals) opens a box for the actual value and
+   writes `Temperature 38.2` / `T 38.2` / `HR 110`, using the
+   template's own label. An empty box still omits the line, and typing
+   does not tick the line back to "afebrile".
+7. Boxes stay live on unticked lines (round 4): on a positive or
    include/omit line every box (number, duration, blank, picker, Y/N)
    is still shown when the line is unticked, and using it ticks the
    line again (`Diarrhea x 1/7` unticked → `no diarrhea`; type 3 →
@@ -98,19 +106,19 @@ daily` are also left as a single line.
    untick meaning: their number boxes edit both the written and the
    flipped wording (`No positive swab test in the last 30days` →
    `positive swab test in the last 30days`).
-7. Unticked options in a slash list are dropped; remaining options
+8. Unticked options in a slash list are dropped; remaining options
    are joined with `/`. If none remain, the whole line is dropped.
    Neighbouring blank lines collapse to at most one when a line is
    omitted. Flipping a line's polarity does not punch a hole in the
    note.
-8. If you type in the preview, that text is what Copy note uses.
+9. If you type in the preview, that text is what Copy note uses.
    **Reset note from ticks** throws away the hand-edit and rebuilds
    the note from the ticks and text boxes.
 
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)

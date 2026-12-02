@@ -950,6 +950,14 @@ a {
   border-color: var(--accent);
 }
 
+.fill-details-vital {
+  flex: 0 0 auto;
+  width: 7.2em;
+  max-width: calc(100% - 30px);
+  padding: 8px 10px;
+  text-align: center;
+}
+
 .fill-details:focus {
   outline: none;
   border-color: var(--accent);

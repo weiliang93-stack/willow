@@ -203,3 +203,29 @@ test("fill panel round 4: meds, durations, blanks, picks, Y/N, denials, times, s
     "Omeprazole 40mg TDS x 30",
   ].join("\n"));
 });
+
+test("fill panel: Temperature afebrile unticked takes a temperature box", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=vitals`;
+  const dom = await runChrome(url, 390, 844);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  assert.equal(r.untouched, "Temperature afebrile\nHR regular\nPain score /10\nO/E:\nalert, comfortable");
+  assert.match(r.tickedHint, /untick to type the temperature/i);
+  assert.equal(r.boxVisible, true, "unticked Temperature afebrile shows a box");
+  assert.equal(r.boxPlaceholder, "e.g. 38.2");
+  assert.equal(r.emptyOmits, true, "empty box still omits the line");
+  assert.equal(r.stillUnticked, true);
+  assert.deepEqual(r.typedLine, ["Temperature 38.2"]);
+  assert.equal(r.typedLabel, "Temperature 38.2");
+  assert.equal(r.typedStillUnticked, true, "typing a temperature must not tick the line back to afebrile");
+  assert.equal(r.typedFocusKept, true);
+  assert.equal(r.clearedOmits, true);
+  assert.equal(r.painVisible, true);
+  assert.equal(r.final, [
+    "Temperature 38.2",
+    "HR 110",
+    "Pain score 4/10",
+    "O/E:",
+    "alert, comfortable",
+  ].join("\n"));
+});
