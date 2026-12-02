@@ -127,3 +127,79 @@ test("fill panel: wide width uses a side panel", async () => {
   assert.equal(result.handleVisible, false, "resize handle is hidden on the side panel");
   assert.ok(result.preview.includes("x 3/52"), result.preview);
 });
+
+test("fill panel: number boxes stay editable when a line is unticked and re-tick it", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=numbers`;
+  const dom = await runChrome(url, 390, 844);
+  const result = extractResult(dom);
+  assert.equal(result.error, undefined, JSON.stringify(result));
+  const s = result.steps;
+  assert.equal(s.tickedBox, "4", "ticked line shows the template's own number");
+  assert.equal(s.tickedBoxVisible, true);
+  assert.equal(s.untouchedHasTimes4, true, "untouched line copies back as the template says");
+  assert.equal(s.untickedOmitted, true, "unticked 'total times 4' is left out of the note");
+  assert.equal(s.untickedBoxVisible, true, "the number box is still offered while unticked");
+  assert.equal(s.typedCheckboxTicked, true, "typing a number ticks the line");
+  assert.equal(s.typedLine, "-total times 6");
+  assert.equal(s.focusKept, true, "typing must not drop focus from the box");
+  assert.equal(s.feverUnticked[0], "no fever", "quantity is dropped from the negative");
+  assert.equal(s.feverTyped.length, 1);
+  assert.equal(s.feverTyped[0], "a/w fever Tmax 39");
+  assert.equal(s.mixedLine.length, 1);
+  assert.match(s.mixedLine[0], /^Fever x ___\/7, Tmax 38\.2$/);
+  assert.equal(s.mixedFocusKept, true, "rebuilding the panel keeps focus in the number box");
+  assert.equal(s.vitalT, true, "vital 'T 36.5' gets a box");
+});
+
+test("fill panel round 4: meds, durations, blanks, picks, Y/N, denials, times, sides, a/w details", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=round4`;
+  const dom = await runChrome(url, 390, 844);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify(r, null, 1));
+  const body = [
+    "Cough x ___/7",
+    "Tmax",
+    "-total times",
+    "-brown loose stools or watery stools, nil PR bleed",
+    "Tremor: Y/N",
+    "No travel history in the past 7 days",
+    "No positive swab test in the last 90days",
+    "Given around 1555hr",
+    "c/o right/left/both ear tinnitus X /52",
+    "a/w heartburn worse at night",
+    "a/w swelling, gradually worsening",
+    "Plan:",
+    "Omeprazole 20mg BD x 20",
+  ].join("\n");
+  assert.equal(r.untouched, body, "untouched copy-back is identical");
+  assert.equal(r.coughUnticked, "no cough");
+  assert.equal(r.durationVisibleWhenUnticked, true, "duration box stays on an unticked positive");
+  assert.equal(r.coughTyped, "Cough x 3/7");
+  assert.equal(r.coughReticked, true);
+  assert.equal(r.durationFocusKept, true);
+  assert.equal(r.travelEmptyOmitted, true, "unticked history denial with no details is still omitted");
+  assert.equal(r.travelDetailsVisible, true);
+  assert.equal(r.sideTicked, "c/o left ear tinnitus X /52");
+  assert.equal(r.sideUnticked, "no left ear tinnitus");
+  assert.deepEqual(r.freqOptions, ["OD", "OM", "ON", "BD", "TDS", "QDS", "nocte", "PRN"]);
+  assert.deepEqual(r.medBoxes, ["20", "20"]);
+  assert.equal(r.medLabel, "Omeprazole 40mg TDS x 30");
+  assert.ok(r.chipMinHeight >= 34, "chips are finger-sized");
+  assert.deepEqual(r.widgetTextRows, [], "no duplicate text rows for widgets");
+  assert.equal(r.final, [
+    "Cough x 3/7",
+    "Tmax 38.5",
+    "-total times 5",
+    "-watery stools, nil PR bleed",
+    "Tremor: yes",
+    "Travel history in the past 7 days: Bali",
+    "No positive swab test in the last 30days",
+    "Given around 1610hr",
+    "no left ear tinnitus",
+    "heartburn after meals only",
+    "no swelling",
+    "Plan:",
+    "Omeprazole 40mg TDS x 30",
+  ].join("\n"));
+});
