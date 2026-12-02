@@ -175,9 +175,11 @@ test("unticked positive with a quantity: negative written, typing the number bri
   assert.equal(TF.renderTemplate(parsed, state), "a/w fever Tmax 39\nPlan:");
 });
 
-test("denials, allergy and PMHx lines get no number boxes", () => {
+test("allergy and PMHx lines get no number boxes; denials do (round 4)", () => {
   const parsed = TF.parseTemplate("No fever for the past 3 days\nNo PMHx\nNKDA\nno cough x 2");
-  for (const l of parsed.lines) assert.equal(numbersOf(l).length, 0, l.raw);
+  assert.equal(numbersOf(parsed.lines[0]).length, 1, "denial with a quantity gets a box");
+  assert.equal(numbersOf(parsed.lines[1]).length, 0);
+  assert.equal(numbersOf(parsed.lines[2]).length, 0);
 });
 
 test("choice option lists never get number boxes", () => {
@@ -207,7 +209,6 @@ test("polarity hygiene: findings and already-negative phrases are omitted, not g
     "some pain and swelling",
     "Diarrhoea: Y/N",
     "abdomen soft, non-tender",
-    "a/w swelling, gradually worsening",
     "a/w heartburn worse at night",
   ];
   for (const raw of omitted) assert.equal(TF.classifyPolarity(raw).kind, "omit", raw);
@@ -237,7 +238,8 @@ test("every number box is invisible in an untouched note (idempotent copy-back)"
   assert.equal(TF.roundTrips(body), true);
   const parsed = TF.parseTemplate(body);
   const state = TF.defaultState(parsed);
-  TF.setFieldValue(parsed, state, numbersOf(find(parsed, /Omeprazole/))[0].id, "30");
+  const qty = numbersOf(find(parsed, /Omeprazole/)).find((f) => f.label === "x");
+  TF.setFieldValue(parsed, state, qty.id, "30");
   assert.ok(TF.renderTemplate(parsed, state).includes("Omeprazole 20mg BD x 30"));
 });
 

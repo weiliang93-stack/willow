@@ -695,7 +695,7 @@ function renderFillFields() {
     }
     // Number fields live inside the tick row (see makePolarityRow), so
     // they stay editable whether the line is ticked or not.
-    const inlineFields = (line.segments || []).filter((s) => s.type === "field" && s.kind !== "number");
+    const inlineFields = (line.segments || []).filter((s) => s.type === "field" && !INLINE_FIELD_KINDS[s.kind]);
     const polarity = line.polarity || { kind: "omit" };
     const onlyFieldLine = inlineFields.length > 0 && linePreviewText(line).replace(/[:_\s\[\]]+/g, "") === "";
     const needsTick = !onlyFieldLine || polarity.kind === "allergy" || polarity.kind === "pmhx";
@@ -703,11 +703,13 @@ function renderFillFields() {
       fillFields.appendChild(makePolarityRow(line, api));
     }
     const included = fillState.included[line.id] !== false;
-    // Hide this line's own blanks while it's flipped or omitted; they
-    // no longer appear in the written note.
-    if (included) {
+    // Denials / allergy / PMHx hide their own blanks while flipped. On
+    // positive and omit lines the boxes stay, and typing re-ticks the
+    // line (round 4: "Diarrhea x 1/7" unticked -> type 3 -> "x 3/7").
+    const live = api.fieldsLiveWhenUnticked ? api.fieldsLiveWhenUnticked(line) : false;
+    if (included || live) {
       for (const seg of inlineFields) {
-        fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+        fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg, line));
       }
     }
   }
@@ -744,49 +746,100 @@ function makePolarityRow(line, api) {
   row.appendChild(input);
   row.appendChild(textWrap);
 
-  const numberInputs = [];
-  if (desc.numbers && desc.numbers.length) {
+  const widgets = desc.widgets || desc.numbers || [];
+  if (widgets.length) {
     const nums = document.createElement("div");
     nums.className = "fill-numbers";
-    for (const n of desc.numbers) {
+    for (const w of widgets) nums.appendChild(makeWidget(w));
+    row.appendChild(nums);
+  }
+
+  // After a widget changes: re-tick if the engine says so, then refresh
+  // the row in place so the focused control keeps focus.
+  function afterWidgetChange(fieldId, value, focusId) {
+    const result = api.setFieldValue(fillParsed, fillState, fieldId, value);
+    if (result.ticked) {
+      input.checked = true;
+      const hasOtherFields = (line.segments || []).some((s) => s.type === "field" && !INLINE_FIELD_KINDS[s.kind]);
+      if (hasOtherFields && !(api.fieldsLiveWhenUnticked && api.fieldsLiveWhenUnticked(line))) {
+        renderFillFields();
+        refocus(focusId);
+      }
+    }
+    refreshRow();
+    onFillControlChange();
+  }
+
+  function makeWidget(w) {
+    if (w.kind === "freq") {
       const wrap = document.createElement("label");
       wrap.className = "fill-num";
       const cap = document.createElement("span");
       cap.className = "fill-num-cap";
-      cap.textContent = n.label;
-      const box = document.createElement("input");
-      box.type = "text";
-      box.id = "fill-num-" + n.id;
-      box.className = "fill-num-input";
-      box.autocomplete = "off";
-      box.inputMode = /\//.test(n.original) ? "text" : "decimal";
-      box.placeholder = n.original;
-      box.setAttribute("aria-label", n.label + " (template says " + n.original + ")");
-      box.value = n.value;
-      box.addEventListener("input", () => {
-        const result = api.setFieldValue(fillParsed, fillState, n.id, box.value);
-        if (result.ticked) {
-          // Typing a number into an unticked line means it is present.
-          input.checked = true;
-          const hasOtherFields = (line.segments || []).some((s) => s.type === "field" && s.kind !== "number");
-          if (hasOtherFields) {
-            renderFillFields();
-            const again = document.getElementById("fill-num-" + n.id);
-            if (again) {
-              again.focus();
-              again.setSelectionRange(again.value.length, again.value.length);
-            }
-          }
-        }
-        refreshRow();
-        onFillControlChange();
-      });
+      cap.textContent = w.label;
+      const sel = document.createElement("select");
+      sel.id = "fill-num-" + w.id;
+      sel.className = "fill-num-select";
+      sel.setAttribute("aria-label", "Frequency (template says " + w.original + ")");
+      for (const opt of w.options) {
+        const o = document.createElement("option");
+        o.value = opt;
+        o.textContent = opt;
+        sel.appendChild(o);
+      }
+      const current = w.options.find((o) => o.toLowerCase() === String(w.value || w.original).toLowerCase()) || w.options[0];
+      sel.value = current;
+      sel.addEventListener("change", () => afterWidgetChange(w.id, sel.value, sel.id));
       wrap.appendChild(cap);
-      wrap.appendChild(box);
-      nums.appendChild(wrap);
-      numberInputs.push(box);
+      wrap.appendChild(sel);
+      return wrap;
     }
-    row.appendChild(nums);
+    if (w.kind === "pick" || w.kind === "yn") {
+      const group = document.createElement("div");
+      group.className = "fill-pick";
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", w.kind === "yn" ? w.label : "Pick one: " + w.options.join(" or "));
+      const cap = document.createElement("span");
+      cap.className = "fill-num-cap";
+      cap.textContent = w.kind === "yn" ? "Y/N" : w.label;
+      group.appendChild(cap);
+      w.options.forEach((opt, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fill-chip";
+        b.id = "fill-num-" + w.id + "-" + i;
+        b.textContent = w.kind === "yn" ? (opt === "yes" ? "Yes" : "No") : opt;
+        b.setAttribute("aria-pressed", w.value === opt ? "true" : "false");
+        b.addEventListener("click", () => {
+          // Tapping the chosen chip again goes back to the template text.
+          const next = (fillState.values[w.id] || "") === opt ? "" : opt;
+          group.querySelectorAll(".fill-chip").forEach((c, j) => {
+            c.setAttribute("aria-pressed", next && w.options[j] === next ? "true" : "false");
+          });
+          afterWidgetChange(w.id, next, b.id);
+        });
+        group.appendChild(b);
+      });
+      return group;
+    }
+    const wrap = document.createElement("label");
+    wrap.className = "fill-num";
+    const cap = document.createElement("span");
+    cap.className = "fill-num-cap";
+    cap.textContent = w.label;
+    const box = document.createElement("input");
+    box.type = "text";
+    box.id = "fill-num-" + w.id;
+    box.className = "fill-num-input";
+    box.autocomplete = "off";
+    box.inputMode = /^\d+(?:\.\d+)?$/.test(w.original) ? "decimal" : "text";
+    box.placeholder = w.original;
+    box.setAttribute("aria-label", w.label + " (template says " + w.original + ")");
+    box.value = w.value;
+    box.addEventListener("input", () => afterWidgetChange(w.id, box.value, box.id));
+    wrap.appendChild(cap);
+    wrap.appendChild(box);
+    return wrap;
   }
 
   function refreshRow() {
@@ -824,6 +877,17 @@ function makePolarityRow(line, api) {
   return row;
 }
 
+const INLINE_FIELD_KINDS = { number: true, freq: true, pick: true, yn: true };
+
+function refocus(id) {
+  const again = id ? document.getElementById(id) : null;
+  if (!again) return;
+  again.focus();
+  if (typeof again.setSelectionRange === "function" && typeof again.value === "string") {
+    try { again.setSelectionRange(again.value.length, again.value.length); } catch (err) { /* select / button */ }
+  }
+}
+
 function makeCheckRow(className, text, checked, onChange) {
   const row = document.createElement("div");
   row.className = className;
@@ -841,7 +905,7 @@ function makeCheckRow(className, text, checked, onChange) {
   return row;
 }
 
-function makeFieldInput(field) {
+function makeFieldInput(field, line) {
   const wrap = document.createElement("div");
   wrap.className = "fill-field";
   const lab = document.createElement("label");
@@ -859,7 +923,15 @@ function makeFieldInput(field) {
   }
   input.value = fillState.values[field.id] || "";
   input.addEventListener("input", () => {
-    fillState.values[field.id] = input.value;
+    const api = fillApi();
+    const result = api.setFieldValue
+      ? api.setFieldValue(fillParsed, fillState, field.id, input.value)
+      : (fillState.values[field.id] = input.value, { ticked: false });
+    if (result.ticked && line) {
+      // The line was unticked: tick it and redraw its row, keeping focus here.
+      renderFillFields();
+      refocus(id);
+    }
     onFillControlChange();
   });
   wrap.appendChild(lab);

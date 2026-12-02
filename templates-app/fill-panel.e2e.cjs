@@ -150,3 +150,56 @@ test("fill panel: number boxes stay editable when a line is unticked and re-tick
   assert.equal(s.mixedFocusKept, true, "rebuilding the panel keeps focus in the number box");
   assert.equal(s.vitalT, true, "vital 'T 36.5' gets a box");
 });
+
+test("fill panel round 4: meds, durations, blanks, picks, Y/N, denials, times, sides, a/w details", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=round4`;
+  const dom = await runChrome(url, 390, 844);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify(r, null, 1));
+  const body = [
+    "Cough x ___/7",
+    "Tmax",
+    "-total times",
+    "-brown loose stools or watery stools, nil PR bleed",
+    "Tremor: Y/N",
+    "No travel history in the past 7 days",
+    "No positive swab test in the last 90days",
+    "Given around 1555hr",
+    "c/o right/left/both ear tinnitus X /52",
+    "a/w heartburn worse at night",
+    "a/w swelling, gradually worsening",
+    "Plan:",
+    "Omeprazole 20mg BD x 20",
+  ].join("\n");
+  assert.equal(r.untouched, body, "untouched copy-back is identical");
+  assert.equal(r.coughUnticked, "no cough");
+  assert.equal(r.durationVisibleWhenUnticked, true, "duration box stays on an unticked positive");
+  assert.equal(r.coughTyped, "Cough x 3/7");
+  assert.equal(r.coughReticked, true);
+  assert.equal(r.durationFocusKept, true);
+  assert.equal(r.travelEmptyOmitted, true, "unticked history denial with no details is still omitted");
+  assert.equal(r.travelDetailsVisible, true);
+  assert.equal(r.sideTicked, "c/o left ear tinnitus X /52");
+  assert.equal(r.sideUnticked, "no left ear tinnitus");
+  assert.deepEqual(r.freqOptions, ["OD", "OM", "ON", "BD", "TDS", "QDS", "nocte", "PRN"]);
+  assert.deepEqual(r.medBoxes, ["20", "20"]);
+  assert.equal(r.medLabel, "Omeprazole 40mg TDS x 30");
+  assert.ok(r.chipMinHeight >= 34, "chips are finger-sized");
+  assert.deepEqual(r.widgetTextRows, [], "no duplicate text rows for widgets");
+  assert.equal(r.final, [
+    "Cough x 3/7",
+    "Tmax 38.5",
+    "-total times 5",
+    "-watery stools, nil PR bleed",
+    "Tremor: yes",
+    "Travel history in the past 7 days: Bali",
+    "No positive swab test in the last 30days",
+    "Given around 1610hr",
+    "no left ear tinnitus",
+    "heartburn after meals only",
+    "no swelling",
+    "Plan:",
+    "Omeprazole 40mg TDS x 30",
+  ].join("\n"));
+});

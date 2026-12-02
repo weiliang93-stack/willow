@@ -27,6 +27,13 @@
 //      template still copies back unchanged. Unticking a positive line
 //      that carries a quantity drops the quantity ("a/w fever Tmax 38"
 //      -> "no fever") instead of writing "no fever Tmax 38".
+//      Round 4 adds more inline widgets on the same footing: a
+//      medication mini-editor (dose / count boxes, frequency picker,
+//      quantity), clock-time boxes, pick-one chips for "A or B" and
+//      right/left/both, and a Y/N toggle. On positive and omit lines
+//      every box stays usable when unticked and re-ticks the line.
+//      Denials get number boxes too; history denials and unflippable
+//      a/w lines take a details box on untick (empty = omitted).
 //   6. Unticked options in a slash-list are dropped; remaining options
 //      are joined with "/". If none remain, the whole line is dropped.
 //      Neighbouring blank lines collapse to at most one when a line is
@@ -127,6 +134,8 @@
       // BP 110/72, 15mg/5ml, 10mg/kg: a slash between numbers or a
       // dose per unit is not an option separator.
       "\\d\\s*/\\s*\\d",
+      // right/left/both is a side to pick, not a multi-select list.
+      "\\b(?:right|left|rt|lt|both|bilateral|bilat)(?:\\s*/\\s*(?:right|left|rt|lt|both|bilateral|bilat)\\b)+",
       "\\d\\s*[a-zA-Z]{1,4}\\s*/\\s*(?:\\d|kg\\b|ml\\b|dl\\b|l\\b|day\\b|dose\\b|hr\\b|h\\b|min\\b)",
     ].join("|"),
     "g",
@@ -243,6 +252,8 @@
         const start = m.index + lead;
         const end = start + numStr.length;
         if (THRESHOLD_BEFORE_RE.test(t.slice(Math.max(0, start - 14), start))) continue;
+        // Ages and age limits ("6 months+", "1 year old") are not the patient's quantity.
+        if (/^\s*[A-Za-z]+\s*(?:old\b|\+)/.test(t.slice(end))) continue;
         if (byStart.has(start)) continue;
         let phraseStart = hasPreGroup ? m.index + m[1].length : m.index;
         let cap = f.cap || "";
@@ -268,6 +279,233 @@
       if (kept.length >= MAX_NUMBERS_PER_LINE) break;
     }
     return kept;
+  }
+
+  // --- Inline widgets (round 4) -------------------------------------
+  // Besides plain number boxes a line can carry: a medication mini-editor
+  // (dose / count number boxes plus a frequency picker), clock-time boxes,
+  // pick-one controls for "A or B" and right/left/both, and a Y/N toggle.
+  // Every widget renders the template's own text until it is changed.
+  const FREQ_OPTIONS = ["OD", "OM", "ON", "BD", "TDS", "QDS", "nocte", "PRN"];
+  // OM / ON only count in capitals: "on" is an ordinary word.
+  const FREQ_TOKEN_RE = /\b(?:OD|BD|TDS|TID|QDS|QID|nocte|PRN)\b|\b(?:OM|ON)\b/gi;
+  function isFreqToken(tok) {
+    if (/^(om|on)$/i.test(tok)) return tok === tok.toUpperCase();
+    return true;
+  }
+  const DOSE_LOOK = "(?=\\s*(?:(?:mg|mcg|g|ml|mls|iu|units?)\\b|%))";
+  const COUNT_UNIT_RE = "(?:tabs?|tablets?|caps?|capsules?|sachets?|drops?|puffs?|suppositor(?:y|ies))";
+  const ADVICE_START_RE = /^\s*(?:\d+\.\s*)?(?:advis\w*|counsel\w*|explain\w*|educat\w*|informed|if|return|refer|to|not to|please|should|may|can|patient understands|given)\b/i;
+  const THRESHOLD_LINE_RE = /\b(less than|more than|at least|up to)\b/i;
+
+  function firstFreqToken(t) {
+    FREQ_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = FREQ_TOKEN_RE.exec(t)) !== null) {
+      if (isFreqToken(m[0])) return { start: m.index, end: m.index + m[0].length, raw: m[0] };
+    }
+    return null;
+  }
+
+  function isMedLine(text) {
+    const t = String(text || "");
+    if (ADVICE_START_RE.test(t) || THRESHOLD_LINE_RE.test(t)) return false;
+    const hasFreq = !!firstFreqToken(t) ||
+      /\b\d+\s*times\s+(?:a|per)\s+day\b/i.test(t) ||
+      /\b(?:once|twice)\s+(?:a\s+)?(?:daily|day)\b/i.test(t) ||
+      /\bevery\s+\d+\s*(?:hours?|hrs?|h)\b/i.test(t) || /\bq\d+h\b/i.test(t);
+    const hasDose = new RegExp("\\d\\s*(?:(?:mg|mcg|g|ml|mls|iu|units?)\\b|%)", "i").test(t) ||
+      new RegExp("\\b\\d+\\s*" + COUNT_UNIT_RE + "\\b", "i").test(t) ||
+      /(?:^|[^A-Za-z0-9])[xX]\s*\d/.test(t);
+    return hasFreq && hasDose;
+  }
+
+  function parenDepthAt(t, i) {
+    let d = 0;
+    for (let k = 0; k < i; k++) {
+      if (t[k] === "(") d += 1;
+      else if (t[k] === ")" && d > 0) d -= 1;
+    }
+    return d;
+  }
+
+  // Number-like tokens that only make sense on a medication line.
+  function findMedTokens(t) {
+    const out = [];
+    const finders = [
+      // 500mg, 4ml, 0.1% (not the formulation in brackets: "(15mg/5ml)")
+      { re: new RegExp(PRE + "()(" + NUM + ")" + DOSE_LOOK, "gi"), unit: true },
+      // 2 tabs, 1 sachet, 2 drops
+      { re: new RegExp(PRE + "()(" + NUM + ")(?=\\s*" + COUNT_UNIT_RE + "\\b)", "gi"), unit: true },
+      // "2 BD", "1 tds" (tablets per dose, no unit written)
+      { re: /(^|[^\w.\-\u2013/<>=])()(\d+)(?=\s+(?:OD|OM|ON|BD|TDS|TID|QDS|QID|nocte|PRN)\b)/gi, cap: "each" },
+      // 3 times a day
+      { re: new RegExp(PRE + "()(\\d+)(?=\\s*times\\s+(?:a|per)\\s+day\\b)", "gi"), cap: "times/day" },
+    ];
+    for (const f of finders) {
+      f.re.lastIndex = 0;
+      let m;
+      while ((m = f.re.exec(t)) !== null) {
+        if (m.index === f.re.lastIndex) f.re.lastIndex += 1;
+        const start = m.index + m[1].length + m[2].length;
+        const raw = m[3];
+        const end = start + raw.length;
+        if (parenDepthAt(t, start) > 0) continue;
+        if (/^\s*[-\u2013]\s*\d/.test(t.slice(end))) continue; // 1-2 tabs
+        let cap = f.cap || "";
+        if (f.unit) {
+          const u = t.slice(end).match(/^\s*([A-Za-z%]+)/);
+          cap = u ? u[1].toLowerCase() : "dose";
+        }
+        out.push({ start, end, raw, cap, kind: "number", phraseStart: start });
+      }
+    }
+    const fq = firstFreqToken(t);
+    if (fq) out.push({ start: fq.start, end: fq.end, raw: fq.raw, cap: "freq", kind: "freq" });
+    return out;
+  }
+
+  // 1600hr, at 0830hrs, 8.15pm, 3pm.
+  function findClockTokens(t) {
+    const out = [];
+    const re24 = /(^|[^\d.:])((?:[01]\d|2[0-3])[0-5]\d)(?=\s*(?:hrs?|h)\b)/gi;
+    const re12 = /(^|[^\w.:])((?:1[0-2]|0?[1-9])(?:[.:][0-5]\d)?\s*(?:am|pm))\b/gi;
+    let m;
+    while ((m = re24.exec(t)) !== null) {
+      const start = m.index + m[1].length;
+      out.push({ start, end: start + m[2].length, raw: m[2], cap: "time (hrs)", kind: "number", clock: true });
+    }
+    while ((m = re12.exec(t)) !== null) {
+      const start = m.index + m[1].length;
+      out.push({ start, end: start + m[2].length, raw: m[2], cap: "time", kind: "number", clock: true });
+    }
+    return out;
+  }
+
+  const SIDE_WORD = "(?:right|left|rt|lt|both|bilateral|bilat)";
+  const OR_LEFT_STOP = /^(a\/w|c\/o|with|either|of|in|on|at|to|for|and|the|a|an|no|nil|is|are|be|has|have|had|by|from)$/i;
+  const OR_RIGHT_STOP = /^(for|to|in|on|at|with|if|when|after|before|x|and|but|nil|no|due|of|the|a|an|by|from|since)$/i;
+
+  // "c/o right/left/both ear tinnitus", "Right/left/Bilateral lower limb".
+  function findSideTokens(t) {
+    const out = [];
+    const re = new RegExp("\\b" + SIDE_WORD + "(?:\\s*/\\s*" + SIDE_WORD + "\\b){1,3}", "gi");
+    let m;
+    while ((m = re.exec(t)) !== null) {
+      const options = m[0].split("/").map((x) => x.trim()).filter(Boolean);
+      out.push({ start: m.index, end: m.index + m[0].length, raw: m[0], cap: "side", kind: "pick", options });
+    }
+    return out;
+  }
+
+  function orLineAllowed(body) {
+    const t = String(body || "").trim();
+    if (!t || wordCount(t) > 14) return false;
+    if (/^(no|nil|not|denies|denied|-ve|negative|without)\b/i.test(t)) return false;
+    if (ADVICE_START_RE.test(t) || /^\d+\./.test(t)) return false;
+    if (/\b(if|your|advised|informed|counsel\w*|refer|should|avoid|not|may|can)\b/i.test(t)) return false;
+    return true;
+  }
+
+  // "brown loose stools or watery stools", "either contusion or rib fracture".
+  function findOrTokens(t) {
+    const out = [];
+    const re = /\s+or\s+/gi;
+    let m;
+    while ((m = re.exec(t)) !== null) {
+      const leftText = t.slice(0, m.index);
+      const rightText = t.slice(m.index + m[0].length);
+      // A denial earlier in the same clause ("no scales or ...") means neither.
+      const clause = leftText.split(/[,.;:]/).pop();
+      if (/\b(no|nil|not|without)\b/i.test(clause)) continue;
+      const lw = leftText.match(/[A-Za-z][\w'\-]*$/) ? leftText.split(/\s+/) : [];
+      const leftWords = [];
+      for (let i = lw.length - 1; i >= 0 && leftWords.length < 3; i--) {
+        const w = lw[i];
+        if (!w || /[,.;:()/]/.test(w) || OR_LEFT_STOP.test(w)) break;
+        leftWords.unshift(w);
+      }
+      const rw = rightText.split(/\s+/);
+      const rightWords = [];
+      // The right-hand option must run to punctuation or the line end,
+      // otherwise we are cutting a phrase ("difficulty in breathing").
+      let rightClosed = false;
+      for (let i = 0; i < rw.length && rightWords.length < 3; i++) {
+        const w = rw[i];
+        if (!w) {
+          rightClosed = true;
+          break;
+        }
+        if (OR_RIGHT_STOP.test(w)) break;
+        const cut = w.search(/[,.;:()/]/);
+        if (cut === 0) {
+          rightClosed = true;
+          break;
+        }
+        if (cut > 0) {
+          // Only real word-ending punctuation closes the option, not
+          // "albumin:creatinine".
+          if (!/^[,.;:)]+$/.test(w.slice(cut))) break;
+          rightWords.push(w.slice(0, cut));
+          rightClosed = true;
+          break;
+        }
+        rightWords.push(w);
+        if (i === rw.length - 1) rightClosed = true;
+      }
+      if (!leftWords.length || !rightWords.length || !rightClosed) continue;
+      // "hearing, smell or taste" is a list of three, not a pick-one.
+      const beforeLeft = leftText.slice(0, leftText.length - leftWords.join(" ").length);
+      if (/,\s*$/.test(beforeLeft)) continue;
+      if (Math.abs(leftWords.length - rightWords.length) > 1) continue;
+      const leftStr = leftWords.join(" ");
+      const rightStr = rightWords.join(" ");
+      const start = m.index - leftStr.length;
+      if (t.slice(start, m.index) !== leftStr) continue;
+      const end = m.index + m[0].length + rightStr.length;
+      if (t.slice(m.index + m[0].length, end) !== rightStr) continue;
+      out.push({ start, end, raw: t.slice(start, end), cap: "pick one", kind: "pick", options: [leftStr, rightStr] });
+    }
+    return out;
+  }
+
+  // "Heat intolerance: Y/N" at the end of a segment.
+  function findYnToken(t) {
+    const m = t.match(/(:\s*)(Y\s*\/\s*N)(\s*)$/i);
+    if (!m) return null;
+    const start = m.index + m[1].length;
+    const label = t.slice(0, m.index).trim();
+    return { start, end: start + m[2].length, raw: m[2], cap: label || "Y/N", kind: "yn", options: ["yes", "no"] };
+  }
+
+  const WIDGET_PRIORITY = { yn: 0, freq: 1, pick: 2, number: 3 };
+  // Field kinds drawn inside the tick row rather than as their own row.
+  const INLINE_KINDS = { number: true, freq: true, pick: true, yn: true };
+
+  // All inline widgets for one text segment of an item line.
+  function findWidgetTokens(text, ctx) {
+    const t = String(text || "");
+    let all = [];
+    const yn = ctx.yn ? findYnToken(t) : null;
+    if (yn) all.push(yn);
+    all = all.concat(findNumberTokens(t).map((x) => Object.assign({ kind: "number" }, x)));
+    all = all.concat(findClockTokens(t));
+    if (ctx.med) all = all.concat(findMedTokens(t));
+    if (ctx.picks) {
+      all = all.concat(findSideTokens(t));
+      if (ctx.or) all = all.concat(findOrTokens(t));
+    }
+    all.sort((a, b) => a.start - b.start || WIDGET_PRIORITY[a.kind] - WIDGET_PRIORITY[b.kind] || (b.end - b.start) - (a.end - a.start));
+    // Resolve overlaps by priority, then keep reading order.
+    const chosen = [];
+    const byPriority = all.slice().sort((a, b) => WIDGET_PRIORITY[a.kind] - WIDGET_PRIORITY[b.kind] || a.start - b.start);
+    for (const tok of byPriority) {
+      if (chosen.some((c) => tok.start < c.end && c.start < tok.end)) continue;
+      chosen.push(tok);
+    }
+    chosen.sort((a, b) => a.start - b.start);
+    const max = ctx.med ? 5 : MAX_NUMBERS_PER_LINE;
+    return chosen.slice(0, max);
   }
 
   // --- Symptom / history polarity ---------------------------------
@@ -473,10 +711,18 @@
     const pref = t.match(/^(a\/w|c\/o|w\/|with|associated with|complains of|complaining of|presenting with|p\/w)\s+(.+)$/i);
     if (pref) {
       const rest = stripDurationTail(pref[2]);
-      if (!isSafeSymptomRest(rest)) return null;
       // "a/w swelling, gradually worsening" cannot be denied as "no
-      // swelling, gradually worsening"; leave it to omit.
-      if (/\b(improv\w*|worse\w*|gradual\w*|likely|resolv\w*|started)\b/i.test(rest)) return null;
+      // swelling, gradually worsening". If the part before the first
+      // comma is a clean symptom, deny just that ("no swelling");
+      // otherwise leave it to omit (with a details box on untick).
+      if (!isSafeSymptomRest(rest) || /\b(improv\w*|worse\w*|gradual\w*|likely|resolv\w*|started)\b/i.test(rest)) {
+        const head = rest.split(/\s*[,;]\s*/)[0];
+        if (head && head !== rest && isSafeSymptomRest(head) && wordCount(head) <= 4 &&
+          !/\b(improv\w*|worse\w*|gradual\w*|likely|resolv\w*|started|feeling)\b/i.test(head) && SYMPTOM_RE.test(head)) {
+          return "no " + lowerFirstWord(head);
+        }
+        return null;
+      }
       return "no " + lowerFirstWord(rest);
     }
 
@@ -517,7 +763,49 @@
       return { kind: "positive", flipped: pos, label: "", hint: "untick: " + pos };
     }
 
+    const detail = detailsOnUntick(t);
+    if (detail) return detail;
     return { kind: "omit", flipped: "", label: "", hint: "omit" };
+  }
+
+  function upperFirst(s) {
+    const str = String(s || "");
+    return str ? str[0].toUpperCase() + str.slice(1) : str;
+  }
+
+  // Omit lines that still deserve a box when unticked. The kind stays
+  // "omit" (an empty box still drops the line), but typing writes:
+  //   "No travel history in the past 7 days" + "Bali" ->
+  //     "Travel history in the past 7 days: Bali"
+  //   "a/w heartburn worse at night" + "heartburn only after meals" ->
+  //     "heartburn only after meals" (typed text replaces the line)
+  function detailsOnUntick(t) {
+    const hist = t.match(/^(no|nil)\s+(.+)$/i);
+    if (hist && isHistoryContext(t) && !remainderHasExtraNegation(hist[2])) {
+      const stem = upperFirst(hist[2].replace(/[.\s]+$/, ""));
+      return { kind: "omit", flipped: "", label: "", hint: "omit", detailsStem: stem, detailsMode: "label" };
+    }
+    if (POSITIVE_PREFIX_RE.test(t)) {
+      return { kind: "omit", flipped: "", label: "", hint: "omit", detailsStem: "", detailsMode: "replace" };
+    }
+    return null;
+  }
+
+  function omitDetailsRendered(polarity, details) {
+    const d = String(details || "").trim();
+    if (!d || !polarity.detailsMode) return null;
+    if (polarity.detailsMode === "label") return formatLabelValue(polarity.detailsStem, d);
+    return d;
+  }
+
+  // The flipped wording, recomputed from the line as currently filled so
+  // a picked side, typed number or duration carries over to the flip.
+  function liveFlipped(line, state) {
+    const polarity = line.polarity;
+    const values = (state && state.values) || {};
+    if (!line.segments || !line.segments.some((s) => isFieldEdited(s, values))) return polarity.flipped;
+    const live = classifyPolarity(renderSegments(line.segments, values));
+    return live.kind === polarity.kind && live.flipped ? live.flipped : polarity.flipped;
   }
 
   function describeLine(line, state) {
@@ -536,40 +824,49 @@
     }
     const polarity = line.polarity || { kind: "omit", flipped: "", hint: "omit" };
     const numbers = numberBoxes(line, state);
+    const widgets = widgetBoxes(line, state);
+    const values = (state && state.values) || {};
     if (on) {
-      // With number boxes the label follows what was typed ("total times 6").
-      const liveLabel = numbers.length
-        ? renderSegments(line.segments, state && state.values ? state.values : {}).replace(/\s+/g, " ").trim()
+      // With inline widgets the label follows what was typed or picked
+      // ("total times 6", "c/o left ear tinnitus").
+      const liveLabel = widgets.length
+        ? renderSegments(line.segments, values).replace(/\s+/g, " ").trim()
         : preview;
+      const flippedNow = polarity.kind === "positive" || polarity.kind === "negative" ? liveFlipped(line, state) : "";
       return {
         kind: polarity.kind,
         label: liveLabel,
-        hint: polarity.kind === "omit" ? "" : (polarity.hint || ""),
+        hint: polarity.kind === "omit" ? "" : (flippedNow ? "untick: " + flippedNow : (polarity.hint || "")),
         showDetails: false,
         detailsPlaceholder: "",
         numbers,
+        widgets,
         rendered: line.raw,
       };
     }
     if (polarity.kind === "positive") {
+      const flipped = liveFlipped(line, state);
       return {
         kind: "positive",
-        label: polarity.flipped,
-        hint: numbers.length ? "written as negative; edit the number to put it back" : "written as negative",
+        label: flipped,
+        hint: widgets.length ? "written as negative; edit a box to put it back" : "written as negative",
         showDetails: false,
         detailsPlaceholder: "",
         numbers,
-        rendered: polarity.flipped,
+        widgets,
+        rendered: flipped,
       };
     }
     if (polarity.kind === "negative") {
-      const rendered = applyDetails(polarity.flipped, details);
+      const rendered = applyDetails(liveFlipped(line, state), details);
       return {
         kind: "negative",
         label: rendered,
         hint: "add details",
         showDetails: true,
         detailsPlaceholder: "e.g. x 2 days, 38.5",
+        numbers,
+        widgets,
         rendered,
       };
     }
@@ -584,16 +881,50 @@
         rendered,
       };
     }
-    const omitNumbers = numberBoxes(line, state);
+    if (polarity.detailsMode) {
+      const typed = omitDetailsRendered(polarity, details);
+      return {
+        kind: "omit",
+        label: typed || preview,
+        hint: typed ? "written from your details" : "omit, or type details",
+        showDetails: true,
+        detailsPlaceholder: polarity.detailsMode === "label" ? "details, e.g. Bali, 3 days ago" : "type what to write instead",
+        numbers,
+        widgets,
+        rendered: typed,
+      };
+    }
     return {
       kind: "omit",
       label: preview,
-      hint: omitNumbers.length ? "omit; edit the number to include it" : "omit",
+      hint: widgets.length ? "omit; edit a box to include it" : "omit",
       showDetails: false,
       detailsPlaceholder: "",
-      numbers: omitNumbers,
+      numbers,
+      widgets,
       rendered: null,
     };
+  }
+
+  // Every inline widget of an item line (number, freq, pick, yn), in
+  // reading order, with its current value.
+  function widgetBoxes(line, state) {
+    if (line.type !== "item") return [];
+    const out = [];
+    for (const s of line.segments) {
+      if (s.type === "field" && INLINE_KINDS[s.kind]) {
+        const v = state && state.values ? state.values[s.id] : undefined;
+        out.push({
+          id: s.id,
+          kind: s.kind,
+          label: s.label,
+          original: s.blankRaw,
+          value: v == null ? s.prefill : v,
+          options: s.options ? s.options.slice() : null,
+        });
+      }
+    }
+    return out;
   }
 
   // The inline number boxes of an item line, in reading order.
@@ -613,6 +944,9 @@
   // means the finding is present with that number, so the line is
   // ticked again. Returns { ticked: true } when that happened so the UI
   // can update the checkbox without rebuilding (and losing focus).
+  // Round 4: the same applies to every box on a positive or omit line
+  // (durations, blanks, pickers, Y/N), but never to denials, allergy or
+  // PMHx lines, whose untick has its own meaning.
   function setFieldValue(parsed, state, fieldId, value) {
     if (!state.values) state.values = {};
     state.values[fieldId] = value == null ? "" : String(value);
@@ -622,13 +956,20 @@
       if (line.type !== "item") continue;
       const seg = line.segments.find((s) => s.type === "field" && s.id === fieldId);
       if (!seg) continue;
-      if (seg.kind === "number" && state.included[line.id] === false) {
+      const kind = line.polarity ? line.polarity.kind : "omit";
+      if ((kind === "positive" || kind === "omit") && state.included[line.id] === false) {
         state.included[line.id] = true;
         return { ticked: true, lineId: line.id };
       }
       break;
     }
     return { ticked: false };
+  }
+
+  // Lines whose own boxes stay usable while unticked (typing re-ticks).
+  function fieldsLiveWhenUnticked(line) {
+    const kind = line && line.polarity ? line.polarity.kind : "omit";
+    return line && line.type === "item" && (kind === "positive" || kind === "omit");
   }
 
   function linePreviewTextInternal(line) {
@@ -738,7 +1079,7 @@
     return isExampleBracket(inner);
   }
 
-  const VITAL_LABELS = ["BP", "HR", "Temp", "SpO2", "BMI", "Height", "Weight"];
+  const VITAL_LABELS = ["BP", "HR", "Temp", "SpO2", "BMI", "Height", "Weight", "Tmax", "T", "Temperature", "RR"];
 
   function tryVitalLine(text) {
     const trimmed = text.trim();
@@ -909,11 +1250,29 @@
       // captured as text + underscore field. That's fine.
     }
 
+    // Bare count lines ("-total times", "times") get a blank after the label.
+    if (!segments.some((s) => s.type === "field")) {
+      const bare = body.match(/^(\s*(?:total\s+)?times)(\s*:?\s*)$/i);
+      if (bare) {
+        segments = [
+          { type: "text", text: bare[1] },
+          { type: "field", id: nextId("f"), kind: "text", label: "times", blankRaw: "", prefill: "", vital: true, joinPad: " " },
+        ];
+        if (bare[2]) segments.push({ type: "text", text: bare[2] });
+      }
+    }
+
     const polarity = classifyPolarity(body);
-    // Denials, allergy and PMHx lines carry no quantity to type; their
-    // untick already has a details / free-text box.
-    if (polarity.kind === "omit" || polarity.kind === "positive") {
-      segments = numberizeSegments(segments);
+    // Allergy and PMHx lines carry no quantity to type; their untick has
+    // a free-text box. Denials get number / time boxes only (round 4).
+    if (polarity.kind !== "allergy" && polarity.kind !== "pmhx") {
+      const denial = polarity.kind === "negative";
+      segments = widgetizeSegments(segments, {
+        med: !denial && isMedLine(body),
+        picks: !denial,
+        or: !denial && orLineAllowed(body),
+        yn: !denial && /:\s*Y\s*\/\s*N\s*$/i.test(body),
+      });
     }
 
     return {
@@ -932,14 +1291,16 @@
   // Split the plain-text segments of an item line around quantity
   // numbers, turning each into a "number" field whose prefill is the
   // number already in the template.
-  function numberizeSegments(segments) {
+  function widgetizeSegments(segments, ctx) {
     const out = [];
+    let budget = ctx.med ? 5 : MAX_NUMBERS_PER_LINE;
     for (const seg of segments) {
-      if (seg.type !== "text") {
+      if (seg.type !== "text" || budget <= 0) {
         out.push(seg);
         continue;
       }
-      const tokens = findNumberTokens(seg.text);
+      const tokens = findWidgetTokens(seg.text, ctx).slice(0, budget);
+      budget -= tokens.length;
       if (!tokens.length) {
         out.push(seg);
         continue;
@@ -947,14 +1308,21 @@
       let cursor = 0;
       for (const tok of tokens) {
         if (tok.start > cursor) out.push({ type: "text", text: seg.text.slice(cursor, tok.start) });
-        out.push({
+        const field = {
           type: "field",
           id: nextId("f"),
-          kind: "number",
+          kind: tok.kind || "number",
           label: tok.cap,
           blankRaw: tok.raw,
-          prefill: tok.raw,
-        });
+          prefill: tok.kind === "pick" || tok.kind === "yn" ? "" : tok.raw,
+        };
+        if (tok.options) field.options = tok.options.slice();
+        if (tok.kind === "freq") {
+          const known = FREQ_OPTIONS.find((o) => o.toLowerCase() === tok.raw.toLowerCase());
+          field.options = known ? FREQ_OPTIONS.slice() : [tok.raw].concat(FREQ_OPTIONS);
+        }
+        if (tok.clock) field.clock = true;
+        out.push(field);
         cursor = tok.end;
       }
       if (cursor < seg.text.length) out.push({ type: "text", text: seg.text.slice(cursor) });
@@ -1046,6 +1414,18 @@
     const v = value == null ? "" : String(value);
     const trimmed = v.trim();
     if (segment.kind === "number") return trimmed || segment.blankRaw;
+    if (segment.kind === "freq") {
+      if (!trimmed || trimmed.toLowerCase() === segment.blankRaw.toLowerCase()) return segment.blankRaw;
+      // Keep the template's own style: "tds" stays lower case.
+      const lower = segment.blankRaw === segment.blankRaw.toLowerCase();
+      return lower || /^nocte$/i.test(trimmed) ? trimmed.toLowerCase() : trimmed.toUpperCase();
+    }
+    if (segment.kind === "pick") {
+      return segment.options && segment.options.indexOf(trimmed) !== -1 ? trimmed : segment.blankRaw;
+    }
+    if (segment.kind === "yn") {
+      return trimmed === "yes" || trimmed === "no" ? trimmed : segment.blankRaw;
+    }
     if (segment.kind === "duration") {
       if (!trimmed) return segment.blankRaw;
       // "X/7" -> "3/7"; "x ___/7" or "x 2/52" -> "x 3/52".
@@ -1089,6 +1469,9 @@
     const v = String((values && values[s.id]) || "").trim();
     if (!v) return false;
     if (s.kind === "number" && v === s.blankRaw) return false;
+    if (s.kind === "freq" && v.toLowerCase() === s.blankRaw.toLowerCase()) return false;
+    if (s.kind === "pick" && (!s.options || s.options.indexOf(v) === -1)) return false;
+    if (s.kind === "yn" && v !== "yes" && v !== "no") return false;
     return true;
   }
 
@@ -1105,8 +1488,11 @@
     if (line.type === "blank") return line.raw;
     if (line.type === "heading") return line.raw;
     if (line.includable && state.included[line.id] === false) {
-      if (line.type === "item" && line.polarity && line.polarity.kind !== "omit") {
-        return describeLine(line, state).rendered;
+      if (line.type === "item" && line.polarity && (line.polarity.kind !== "omit" || line.polarity.detailsMode)) {
+        const r = describeLine(line, state).rendered;
+        if (r == null) return null;
+        // Typed-details omit lines keep their dash bullet.
+        return line.polarity.kind === "omit" ? line.bullet + r : r;
       }
       return null;
     }
@@ -1185,6 +1571,7 @@
     let textFields = 0;
     let durationFields = 0;
     let numberFields = 0;
+    let widgetFields = 0;
     let lineChecks = 0;
     let choiceLines = 0;
     let choiceOptions = 0;
@@ -1201,9 +1588,10 @@
     for (const f of parsed.fields) {
       if (f.kind === "duration") durationFields += 1;
       else if (f.kind === "number") numberFields += 1;
+      else if (f.kind === "freq" || f.kind === "pick" || f.kind === "yn") widgetFields += 1;
       else textFields += 1;
     }
-    return { textFields, durationFields, numberFields, lineChecks, choiceLines, choiceOptions, headings };
+    return { textFields, durationFields, numberFields, widgetFields, lineChecks, choiceLines, choiceOptions, headings };
   }
 
   // True when the default render of a body equals the original with
@@ -1226,6 +1614,8 @@
     classifyPolarity,
     describeLine,
     setFieldValue,
+    fieldsLiveWhenUnticked,
+    FREQ_OPTIONS,
     // Exported for tests
     _test: {
       normalizeHeading,
@@ -1240,6 +1630,9 @@
       stripDurationTail,
       applyDetails,
       findNumberTokens,
+      findWidgetTokens,
+      isMedLine,
+      orLineAllowed,
     },
   };
 });

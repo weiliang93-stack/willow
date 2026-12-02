@@ -71,7 +71,9 @@
       const scenario = params.get("scenario");
       const result = scenario === "numbers"
         ? await frame.contentWindow.runFillE2E("Mock gastroenteritis", "numbers")
-        : await frame.contentWindow.runFillE2E();
+        : scenario === "round4"
+          ? await frame.contentWindow.runFillE2E("Mock round four", "round4")
+          : await frame.contentWindow.runFillE2E();
       const iframeRect = frame.getBoundingClientRect();
       const tab = document.getElementById("tabbar").getBoundingClientRect();
       const dummy = document.getElementById("floatDummy").getBoundingClientRect();

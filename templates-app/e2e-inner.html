@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261202a">
+  <link rel="stylesheet" href="style.css?v=20261202b">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -246,6 +246,26 @@
           ].join("\n")
         },
         {
+          id: "tele-round4",
+          category: "General",
+          title: "Mock round four",
+          body: [
+            "Cough x ___/7",
+            "Tmax",
+            "-total times",
+            "-brown loose stools or watery stools, nil PR bleed",
+            "Tremor: Y/N",
+            "No travel history in the past 7 days",
+            "No positive swab test in the last 90days",
+            "Given around 1555hr",
+            "c/o right/left/both ear tinnitus X /52",
+            "a/w heartburn worse at night",
+            "a/w swelling, gradually worsening",
+            "Plan:",
+            "Omeprazole 20mg BD x 20"
+          ].join("\n")
+        },
+        {
           id: "tele-ref",
           category: "Standard Blocks",
           title: "Mock referral",
@@ -274,8 +294,8 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261202a"></script>
-  <script src="script.js?v=20261202a"></script>
+  <script src="template-fill.js?v=20261202b"></script>
+  <script src="script.js?v=20261202b"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -311,6 +331,109 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "round4") {
+        const pv = () => q("#fillPreview").value;
+        const lines = () => pv().split("\n");
+        function fire(el, type) { el.dispatchEvent(new Event(type, { bubbles: true })); }
+        function rowFor(re) {
+          const cb = qa(".fill-line input[type=checkbox]").find((c) => {
+            const lab = document.querySelector('label[for="' + c.id + '"]');
+            return lab && re.test(lab.textContent);
+          });
+          return cb ? cb.closest(".fill-line") : null;
+        }
+        function untick(row) {
+          const cb = row.querySelector("input[type=checkbox]");
+          cb.checked = false;
+          fire(cb, "change");
+        }
+        function chip(row, text) {
+          return qa(".fill-chip", row).find((b) => b.textContent === text);
+        }
+        const wait = () => new Promise((r) => setTimeout(r, 20));
+        const out = { untouched: pv() };
+        // (2) duration box on an unticked positive stays and re-ticks
+        untick(rowFor(/^Cough x ___\/7$/));
+        await wait();
+        out.coughUnticked = lines()[0];
+        const durInput = qa(".fill-field input").find((i) => i.placeholder === "e.g. 3");
+        out.durationVisibleWhenUnticked = visible(durInput);
+        durInput.focus();
+        durInput.value = "3";
+        fire(durInput, "input");
+        await wait();
+        out.coughTyped = lines()[0];
+        out.coughReticked = rowFor(/^Cough x/).querySelector("input[type=checkbox]").checked;
+        out.durationFocusKept = document.activeElement && document.activeElement.value === "3";
+        // (3) bare labels get blanks
+        const tmax = qa(".fill-field").find((f) => /tmax/i.test(f.textContent)).querySelector("input");
+        tmax.value = "38.5";
+        fire(tmax, "input");
+        const times = qa(".fill-field").find((f) => /^times/i.test(f.textContent.trim())).querySelector("input");
+        times.value = "5";
+        fire(times, "input");
+        await wait();
+        // (4) pick-one for "A or B"
+        chip(rowFor(/brown loose stools or watery stools/), "watery stools").click();
+        await wait();
+        // (5) Y/N toggle
+        chip(rowFor(/Tremor/), "Yes").click();
+        await wait();
+        // (6) denial with a number: edit the number, and untick-with-details on a history denial
+        const swabRow = rowFor(/No positive swab test/);
+        const swabBox = q(".fill-num-input", swabRow);
+        swabBox.value = "30";
+        fire(swabBox, "input");
+        const travelRow = rowFor(/No travel history/);
+        untick(travelRow);
+        await wait();
+        out.travelEmptyOmitted = !/travel history/i.test(pv());
+        const tdet = q(".fill-details", rowFor(/No travel history|Travel history/));
+        out.travelDetailsVisible = visible(tdet);
+        tdet.value = "Bali";
+        fire(tdet, "input");
+        await wait();
+        // (7) clock time
+        const clock = q(".fill-num-input", rowFor(/Given around/));
+        clock.value = "1610";
+        fire(clock, "input");
+        await wait();
+        // (8) laterality pick, then untick carries the side into the negative
+        chip(rowFor(/ear tinnitus/), "left").click();
+        await wait();
+        out.sideTicked = lines().find((l) => /tinnitus/.test(l));
+        untick(rowFor(/c\/o left ear tinnitus/));
+        await wait();
+        out.sideUnticked = lines().find((l) => /tinnitus/.test(l));
+        // (9) a/w omit-only line: untick + details; a/w with descriptor: clean flip
+        untick(rowFor(/a\/w heartburn worse at night/));
+        await wait();
+        const hdet = q(".fill-details", rowFor(/heartburn/));
+        hdet.value = "heartburn after meals only";
+        fire(hdet, "input");
+        untick(rowFor(/a\/w swelling, gradually worsening/));
+        await wait();
+        // (1) medication mini-editor
+        const medRow = rowFor(/Omeprazole/);
+        const sel = q("select.fill-num-select", medRow);
+        out.freqOptions = sel ? Array.from(sel.options).map((o) => o.value) : [];
+        sel.value = "TDS";
+        fire(sel, "change");
+        const medBoxes = qa(".fill-num-input", medRow);
+        out.medBoxes = medBoxes.map((b) => b.value);
+        medBoxes[0].value = "40";
+        fire(medBoxes[0], "input");
+        medBoxes[1].value = "30";
+        fire(medBoxes[1], "input");
+        await wait();
+        out.medLabel = q(".fill-line-label", rowFor(/Omeprazole/)).textContent;
+        out.final = pv();
+        out.chipMinHeight = parseFloat(getComputedStyle(q(".fill-chip")).minHeight);
+        // Widgets live in the tick row only, never as a second text row.
+        out.widgetTextRows = qa(".fill-field-label").map((l) => l.textContent.trim().toLowerCase())
+          .filter((t) => /^(pick one|side|freq|y\/n|time \(hrs\)|time)$/.test(t));
+        return out;
+      }
       if (scenario === "numbers") {
         function rowFor(re) {
           const cb = qa(".fill-line input[type=checkbox]").find((c) => {
