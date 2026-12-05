@@ -1022,6 +1022,100 @@ a {
   border-color: var(--accent);
 }
 
+/* Dictate (round 6): text from the device's own dictation, matched on
+   the device by TemplateFill.applyDictation. */
+.fill-dictate {
+  margin: 4px 0 14px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+.fill-dictate .fill-preview-label {
+  margin-top: 0;
+}
+
+.fill-dictate-input {
+  width: 100%;
+  min-height: 4.8em;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px; /* 16px stops iOS zooming on focus */
+  line-height: 1.45;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.fill-dictate-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.fill-dictate-hint {
+  margin: 6px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.fill-dictate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fill-dictate-btn {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  padding: 9px 14px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.fill-dictate-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.fill-dictate-btn.hidden {
+  display: none;
+}
+
+.fill-dictate-summary {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  min-height: 1em;
+}
+
+.fill-dictate-summary:empty {
+  display: none;
+}
+
+@keyframes fill-flash {
+  0% { background-color: rgba(255, 196, 0, 0.45); }
+  100% { background-color: transparent; }
+}
+
+.fill-flash {
+  border-radius: 8px;
+  animation: fill-flash 1.6s ease-out;
+}
+
+.fill-check {
+  box-shadow: inset 3px 0 0 #d18b00;
+  border-radius: 6px;
+}
+
 .fill-preview-label {
   display: block;
   font-family: 'IBM Plex Mono', monospace;

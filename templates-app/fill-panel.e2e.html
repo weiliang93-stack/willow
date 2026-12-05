@@ -75,7 +75,9 @@
           ? await frame.contentWindow.runFillE2E("Mock round four", "round4")
           : scenario === "vitals"
             ? await frame.contentWindow.runFillE2E("Mock vitals", "vitals")
-            : await frame.contentWindow.runFillE2E();
+            : scenario === "dictate"
+              ? await frame.contentWindow.runFillE2E("Mock dictate", "dictate")
+              : await frame.contentWindow.runFillE2E();
       const iframeRect = frame.getBoundingClientRect();
       const tab = document.getElementById("tabbar").getBoundingClientRect();
       const dummy = document.getElementById("floatDummy").getBoundingClientRect();

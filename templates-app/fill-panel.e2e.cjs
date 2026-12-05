@@ -229,3 +229,57 @@ test("fill panel: Temperature afebrile unticked takes a temperature box", async 
     "alert, comfortable",
   ].join("\n"));
 });
+
+test("fill panel round 6: Dictate box at phone width fills, highlights, undoes, and makes no network calls", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=dictate`;
+  const dom = await runChrome(url, 390, 844);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify(r, null, 1));
+  const body = [
+    "DA: NIL",
+    "Diarrhea x 1/7",
+    "-total times 4",
+    "-brown loose stools or watery stools, nil PR bleed",
+    "-no nausea/vomiting",
+    "-No fever",
+    "O/E:",
+    "Temperature afebrile (According to patient)",
+    "Imp:",
+    "Gastroenteritis",
+  ].join("\n");
+  assert.equal(r.untouched, body, "untouched copy-back is identical");
+  assert.equal(r.dictateVisible, true);
+  assert.equal(r.inScroll, true);
+  assert.equal(r.dictateAboveFields, true, "Dictate sits at the top of the panel");
+  assert.equal(r.dictateWidthOk, true, "Dictate box fits the phone width");
+  assert.ok(r.dictateFontPx >= 16, "16px+ so iOS does not zoom on focus");
+  assert.equal(r.spellcheck, "false", "browser spellcheck off (enhanced spellcheck can send text away)");
+  assert.match(r.hint, /Tap the mic on your keyboard and speak/);
+  assert.equal(r.applyVisible, true);
+  assert.equal(r.clearVisible, true);
+  assert.equal(r.undoHiddenBefore, true);
+  assert.equal(r.filled, [
+    "DA: penicillin",
+    "Diarrhea x 2/7",
+    "-total times 5",
+    "-watery stools, nil PR bleed",
+    "-no nausea/vomiting",
+    "-No fever",
+    "O/E:",
+    "Temperature 38.2",
+    "Imp:",
+    "Gastroenteritis",
+  ].join("\n"));
+  assert.match(r.summary, /^\d+ fields updated; 1 to check\. Check: no nausea\/vomiting$/);
+  assert.ok(r.flashCount >= 5, "changed fields are highlighted");
+  assert.equal(r.checkCount, 1, "the line needing a manual check is marked");
+  assert.equal(r.undoVisible, true);
+  assert.equal(r.flashGone, true, "highlight is brief");
+  assert.equal(r.afterUndo, body, "Undo restores the pre-fill state");
+  assert.equal(r.undoHiddenAfter, true);
+  assert.equal(r.clearedBox, "");
+  assert.deepEqual(r.networkCalls, [], "no network calls while matching");
+  assert.equal(r.lsUnchanged, true, "nothing written to localStorage");
+  assert.equal(r.lsHasDictation, false);
+});
