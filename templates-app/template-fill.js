@@ -41,6 +41,12 @@
 //      are joined with "/". If none remain, the whole line is dropped.
 //      Neighbouring blank lines collapse to at most one when a line is
 //      omitted.
+//   7. Fixed lines (round 8) are always copied: the teleconsult opening
+//      ("Photo Identity Verified", "Patient's current location confirmed"
+//      or "Current Location at home / confirmed", "Teleconsult started"), "Red flags and return advice given…", and
+//      "Limits of Teleconsult explained…". Matched by a case- and
+//      punctuation-insensitive prefix. They cannot be unticked or changed
+//      by dictation; blanks in them stay editable.
 //
 // What is parsed, and what is left alone:
 //   - Runs of 3+ underscores become text fields.
@@ -905,6 +911,18 @@
         rendered: on ? line.raw : null,
       };
     }
+    if (line.fixed) {
+      return {
+        kind: "fixed",
+        label: preview,
+        hint: "always included",
+        showDetails: false,
+        detailsPlaceholder: "",
+        numbers: numberBoxes(line, state),
+        widgets: widgetBoxes(line, state),
+        rendered: line.raw,
+      };
+    }
     const polarity = line.polarity || { kind: "omit", flipped: "", hint: "omit" };
     const numbers = numberBoxes(line, state);
     const widgets = widgetBoxes(line, state);
@@ -1304,6 +1322,45 @@
     return options;
   }
 
+  // Lines that always stay in the note: teleconsult opening, red-flag
+  // advice, and the limits-of-teleconsult closing. Matched by a folded
+  // prefix so trailing spaces, punctuation, "Patient's" vs "Patients",
+  // and "Current Location at home / confirmed" do not matter. Other "red flags" wording ("no red flags", "given
+  // red flag advice") is left alone.
+  const FIXED_PREFIXES = [
+    "photo identity verified",
+    "patients current location confirmed",
+    "current location",
+    "teleconsult started",
+    "red flags and return advice given",
+    "limits of teleconsult explained",
+  ];
+
+  function foldLineText(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/['\u2018\u2019\u201b\u2032`]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function isFixedLine(text) {
+    const key = foldLineText(text);
+    if (!key) return false;
+    for (const prefix of FIXED_PREFIXES) {
+      if (key === prefix || key.startsWith(prefix + " ")) return true;
+    }
+    return false;
+  }
+
+  function ensureFixedIncluded(parsed, state) {
+    if (!parsed || !state || !state.included) return state;
+    for (const line of parsed.lines) {
+      if (line.fixed) state.included[line.id] = true;
+    }
+    return state;
+  }
+
   function parseLine(raw, index) {
     if (raw.trim() === "") {
       return { type: "blank", index, raw, includable: false };
@@ -1390,12 +1447,14 @@
       });
     }
 
+    const fixed = isFixedLine(body);
     return {
       type: "item",
       index,
       raw,
       id: lineId,
       includable: true,
+      fixed,
       bullet,
       body,
       segments,
@@ -1522,7 +1581,8 @@
     for (const f of parsed.fields) {
       values[f.id] = f.prefill || "";
     }
-    return { included, values, options, details: {} };
+    const st = { included, values, options, details: {} };
+    return ensureFixedIncluded(parsed, st);
   }
 
   function fieldReplacement(segment, value) {
@@ -1602,7 +1662,7 @@
   function renderLine(line, state) {
     if (line.type === "blank") return line.raw;
     if (line.type === "heading") return line.raw;
-    if (line.includable && state.included[line.id] === false) {
+    if (line.includable && !line.fixed && state.included[line.id] === false) {
       if (line.type === "item" && line.polarity && (line.polarity.kind !== "omit" || line.polarity.detailsMode)) {
         const r = describeLine(line, state).rendered;
         if (r == null) return null;
@@ -1639,7 +1699,7 @@
 
   function hasStructuralChange(parsed, state) {
     for (const line of parsed.lines) {
-      if (line.includable && state.included[line.id] === false) {
+      if (line.includable && !line.fixed && state.included[line.id] === false) {
         if (!(line.type === "item" && line.polarity && line.polarity.kind !== "omit")) return true;
       }
       if (line.type === "choice") {
@@ -1652,6 +1712,7 @@
 
   function renderTemplate(parsed, state) {
     const st = state || defaultState(parsed);
+    ensureFixedIncluded(parsed, st);
     const out = [];
     for (const line of parsed.lines) {
       const rendered = renderLine(line, st);
@@ -2385,6 +2446,7 @@
 
   function applyDictation(parsed, state, text) {
     const next = cloneState(state);
+    ensureFixedIncluded(parsed, next);
     const changes = [];
     const flags = [];
     const flagLineIds = [];
@@ -2648,6 +2710,7 @@
     const pmhx = parsePmhx(parseText) || qaPmhx;
 
     function setIncluded(line, on, why) {
+      if (line.fixed) return;
       const before = next.included[line.id] !== false;
       if (before === on) return;
       next.included[line.id] = on;
@@ -2675,6 +2738,7 @@
     let lastConceptLine = null;
     for (const line of parsed.lines) {
       if (line.type !== "item") continue;
+      if (line.fixed) continue;
       const section = sections[line.id] || "hx";
       const pol = line.polarity || { kind: "omit" };
       const fields = fieldsOf(line);
@@ -2878,7 +2942,7 @@
     // Side and A-or-B chips on lines with no concept keyword (exam lines
     // excluded): "c/o right/left/both ear tinnitus" + "left ear".
     for (const line of parsed.lines) {
-      if (line.type !== "item" || (sections[line.id] || "hx") !== "hx") continue;
+      if (line.type !== "item" || line.fixed || (sections[line.id] || "hx") !== "hx") continue;
       if (lineConcepts(line).length) continue;
       for (const f of fieldsOf(line)) {
         if (f.kind !== "pick") continue;
@@ -3014,6 +3078,7 @@
     describeLine,
     setFieldValue,
     applyDictation,
+    isFixedLine,
     fieldsLiveWhenUnticked,
     FREQ_OPTIONS,
     // Exported for tests
@@ -3034,6 +3099,8 @@
       isMedLine,
       orLineAllowed,
       classifyNormalVital,
+      isFixedLine,
+      foldLineText,
       normalizeDictation,
       splitClauses,
       splitClausesQ,

@@ -855,6 +855,17 @@ a {
   font-style: italic;
 }
 
+/* Fixed lines (round 8): always in the note, tick is not toggleable. */
+.fill-line.fill-fixed > input[type="checkbox"] {
+  pointer-events: none;
+  cursor: default;
+  opacity: 1;
+  accent-color: var(--accent);
+}
+.fill-line.fill-fixed .fill-line-label {
+  cursor: default;
+}
+
 .fill-details {
   flex: 1 0 100%;
   margin: 0 0 6px 30px;

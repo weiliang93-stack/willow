@@ -816,19 +816,27 @@ function makePolarityRow(line, api) {
     showDetails: false,
     detailsPlaceholder: "",
   };
-  const included = fillState.included[line.id] !== false;
-  row.className = "fill-line fill-polarity-" + desc.kind + (included ? " is-on" : " is-off");
+  const fixed = !!line.fixed;
+  if (fixed && fillState.included) fillState.included[line.id] = true;
+  const included = fixed || fillState.included[line.id] !== false;
+  row.className = "fill-line fill-polarity-" + desc.kind + (included ? " is-on" : " is-off") + (fixed ? " fill-fixed" : "");
   row.dataset.lineId = line.id;
+  if (fixed) row.dataset.fixed = "1";
   const id = "fill-ctrl-" + line.id;
   const input = document.createElement("input");
   input.type = "checkbox";
   input.id = id;
   input.checked = included;
+  if (fixed) {
+    input.setAttribute("aria-disabled", "true");
+    input.setAttribute("aria-label", (desc.label || linePreviewText(line)) + " (always included)");
+    input.title = "Always included in the note";
+  }
   const textWrap = document.createElement("div");
   textWrap.className = "fill-line-text";
   const label = document.createElement("label");
   label.className = "fill-line-label";
-  label.htmlFor = id;
+  if (!fixed) label.htmlFor = id;
   label.textContent = desc.label;
   const hint = document.createElement("span");
   hint.className = "fill-hint";
@@ -937,11 +945,13 @@ function makePolarityRow(line, api) {
 
   function refreshRow() {
     const next = api.describeLine(line, fillState);
-    const on = fillState.included[line.id] !== false;
-    row.className = "fill-line fill-polarity-" + next.kind + (on ? " is-on" : " is-off");
+    if (line.fixed && fillState.included) fillState.included[line.id] = true;
+    const on = !!line.fixed || fillState.included[line.id] !== false;
+    row.className = "fill-line fill-polarity-" + next.kind + (on ? " is-on" : " is-off") + (line.fixed ? " fill-fixed" : "");
     label.textContent = next.label;
     hint.textContent = next.hint || "";
     hint.hidden = !next.hint;
+    if (line.fixed) input.checked = true;
   }
 
   const details = document.createElement("input");
@@ -962,7 +972,13 @@ function makePolarityRow(line, api) {
     hint.hidden = !next.hint;
     onFillControlChange();
   });
+  if (fixed) {
+    const keepOn = (e) => { e.preventDefault(); input.checked = true; fillState.included[line.id] = true; };
+    input.addEventListener("click", keepOn);
+    input.addEventListener("change", keepOn);
+  }
   input.addEventListener("change", () => {
+    if (line.fixed) { input.checked = true; fillState.included[line.id] = true; return; }
     fillState.included[line.id] = input.checked;
     // Rebuild so details / field boxes appear or hide with the tick.
     renderFillFields();
