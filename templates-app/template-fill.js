@@ -1802,6 +1802,12 @@
     t = t.replace(/\btwice\b/g, "2 times").replace(/\bthrice\b/g, "3 times");
     t = t.replace(/\bonce\b(?!\s+(?:a|per)\s+day|\s+daily)/g, "1 time");
     t = wordsToNumbers(t);
+    // Question particles ("fever ah?", "got fever ar?") become a "?" so the
+    // Q&A reader sees a question; then "a bit" / "little bit" read as a yes.
+    t = t.replace(/\b(?:ah|ar)\b(?=\s*\?|\s+(?:yes|yeah|ya|yah|yep|yup|no|nope|nah|got|never|not|nothing|can|a bit|a little|little)\b)/g, " ? ");
+    t = t.replace(/\bnot (?:a bit|a little|at all)\b/g, " no ")
+      .replace(/\b(?:a little bit of|a little of|a bit of|little bit of)\b/g, " ")
+      .replace(/\b(?:a little bit|little bit|a bit|abit|a little)\b/g, " yes ");
     t = t.replace(PARTICLE_RE, " ").replace(FILLER_RE, " ");
     t = t.replace(/\bdegrees?\b|\bdeg\b|°c?/g, " ");
     t = t.replace(/[ \t]+/g, " ");
@@ -2109,6 +2115,274 @@
     return { included: copy(s.included), values: copy(s.values), options, details: copy(s.details) };
   }
 
+  // --- Q&A reading (round 7) -------------------------------------------
+  // The doctor's questions and the patient's answers arrive in one
+  // transcript with no speaker labels and often no question marks. A
+  // symptom named inside a question is NOT evidence ("any fever" asks);
+  // the reply that follows decides. Everything here is plain keyword
+  // rules on this device.
+
+  // Clauses with the delimiter kept, so a clause that ended in "?" is
+  // known to be a question.
+  function splitClausesQ(t) {
+    const out = [];
+    const re = /([.;!?\n]+)(?=\s|$)|\n|\b(?:but|however|though|although|except|whereas)\b/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(t)) !== null) {
+      const text = t.slice(last, m.index).trim();
+      if (text) out.push({ text, q: !!m[1] && m[1].indexOf("?") !== -1 });
+      last = m.index + m[0].length;
+    }
+    const tail = t.slice(last).trim();
+    if (tail) out.push({ text: tail, q: false });
+    return out;
+  }
+
+  const Q_CUE_RE = /(?:^|\s)((?:any(?: other| more| kind of| type of| form of)?|do you (?:have|got|get|feel|experience)(?: any)?|did you (?:have|get|feel|experience|got)?|have you (?:been |also |ever )?(?:had|got|getting|having|felt|feeling|noticed|experienced)?(?: any)?|are you (?:having|feeling|getting|experiencing|got)(?: any)?|is there(?: any)?|are there(?: any)?|was there(?: any)?|were there(?: any)?|how about|what about|got any|ever (?:had|have|got)|you (?:got|have|having)(?: any)?))(?=\s|$)/g;
+  // "don't have any fever" is the patient talking, not a question. A bare "no" before
+  // "any" is a reply to the previous question ("any vomiting no any fever ...").
+  const NEG_BEFORE_CUE_RE = /(?:^|\s)(?:never have|never had|without|nil|nor|neither|don't have|dont have|dun have|do not have|no have|haven't|havent|hasn't|didn't have|didnt have|not have)\s*$/;
+  const Q_SUFFIX_RE = /^\s*(?:(?:got|have|has|is there|is it|ever|can)\s+)?or\s+(?:not|no|never)\b/;
+  const STILL_CUE_RE = /(?:^|\s)(still(?: got| have| having)?)\s*$/;
+  const ANSWER_AFTER_RE = /^\s*(?:yes|yeah|yea|yep|yup|ya|yah|no|nope|nah|not really|not|never|nothing)\b/;
+  const CONNECTOR_GAP_RE = /^[\s,\/]*(?:(?:and|or|and\/or)[\s,\/]*)*$/;
+  const QUAL_Q_RE = /\b(?:how many (?:times?|episodes?|bouts?|motions?|stools?)(?: (?:a|per|in a|each) day)?|how often|(?:for |since )?how long|since when|when did (?:it|this|that|the \w+) (?:start|begin)|when (?:it |this )?started|how many (?:days?|weeks?|months?|hours?)|how high(?: (?:was|is) (?:it|the (?:fever|temp(?:erature)?)))?|what(?:'s| is| was) the (?:temp(?:erature)?|highest))\b/g;
+  const QUAL_AFTER_RE = /^\s*(?:(?:you|have|had|are|been|did|do|of|with|the|it|this|got|for|having|your)\s+)*/;
+  const QUAL_BEFORE_GAP_RE = /^\s*(?:got|have|had|been|you|is|are|has)?\s*$/;
+  const ALLERGY_Q_RE = /\b(?:(?:any|do you have(?: any)?|have you (?:got|had)(?: any)?|got any|is there(?: any)?|are you allergic to(?: any)?)\s*(?:known |drug |medication |medicine |food )*(?:allerg(?:y|ies)|allergic)(?: to (?:any )?(?:drugs?|medicines?|medications?|anything))?(?:\s+or\s+(?:not|no))?|(?:drug )?allerg(?:y|ies) or (?:not|no))\b/g;
+  const PMHX_Q_RE = /\b(?:any|do you have(?: any)?|have you (?:got|had)(?: any)?|got any|is there(?: any)?)\s*(?:known |past |significant |other |chronic |previous )*(?:medical (?:history|problems?|conditions?|illness(?:es)?)|history|pmhx?|chronic (?:illness(?:es)?|diseases?|conditions?)|illness(?:es)?|health (?:problems?|conditions?))(?:\s+or\s+(?:not|no))?\b/g;
+  const PMHX_SPECIFIC_Q_RE = /\b(?:any|do you have(?: any)?|have you (?:got|had)(?: any)?|got any|is there(?: any)?)\s+(?:past )?(?:medical )?(?:history|hx) of ([a-z][a-z ]{2,30}?)(?=\s+(?:or not|yes|yeah|yea|ya|yah|yep|no|nope|nah|never|not|got|can)\b|\s*$)/g;
+
+  // Find the questions inside one clause. Returns events sorted by
+  // position: {kind:"q"|"qual"|"qa-allergy"|"qa-pmhx", start, end, ...}.
+  function qaEvents(c, endsQ) {
+    const events = [];
+    const mentions = findMentions(c);
+    const used = new Set();
+    function span(start, end) {
+      for (const m of mentions) if (m.start >= start && m.end <= end) used.add(m);
+    }
+
+    // Allergy / PMHx questions.
+    PMHX_SPECIFIC_Q_RE.lastIndex = 0;
+    let m;
+    while ((m = PMHX_SPECIFIC_Q_RE.exec(c)) !== null) {
+      events.push({ kind: "qa-pmhx", start: m.index, end: m.index + m[0].length, specific: m[1].trim() });
+    }
+    for (const [re, kind] of [[ALLERGY_Q_RE, "qa-allergy"], [PMHX_Q_RE, "qa-pmhx"]]) {
+      re.lastIndex = 0;
+      while ((m = re.exec(c)) !== null) {
+        const s = m.index;
+        const e = m.index + m[0].length;
+        if (events.some((x) => s < x.end && e > x.start)) continue;
+        if (NEG_BEFORE_CUE_RE.test(c.slice(0, s))) continue;
+        events.push({ kind, start: s, end: e, specific: "" });
+      }
+    }
+
+    // "how many times", "since when", "how long": a question about the
+    // number or the duration of the symptom being discussed.
+    QUAL_Q_RE.lastIndex = 0;
+    while ((m = QUAL_Q_RE.exec(c)) !== null) {
+      let start = m.index;
+      let end = m.index + m[0].length;
+      if (events.some((x) => start < x.end && end > x.start)) continue;
+      const text = m[0];
+      const isTemp = /how high|what(?:'s| is| was) the/.test(text);
+      const isCount = /how many (?:times?|episodes?|bouts?|motions?|stools?)|how often/.test(text);
+      const unitM = text.match(/how many (days?|weeks?|months?|hours?)/);
+      const ev0 = { kind: "qual", which: isTemp ? "temp" : isCount ? "count" : "duration", unit: unitM ? unitM[1][0] : "", concept: null, start, end };
+      // A symptom named right next to it belongs to the question.
+      const tail = c.slice(end).match(QUAL_AFTER_RE)[0];
+      const after = mentions.find((x) => x.start === end + tail.length && !used.has(x));
+      const before = mentions.filter((x) => x.end <= start && !used.has(x)).pop();
+      if (after) {
+        ev0.concept = after.concept;
+        ev0.end = after.end;
+        used.add(after);
+      } else if (before && QUAL_BEFORE_GAP_RE.test(c.slice(before.end, start))) {
+        ev0.concept = before.concept;
+        ev0.start = before.start;
+        used.add(before);
+      }
+      events.push(ev0);
+    }
+    for (const x of events) span(x.start, x.end);
+
+    // Symptom questions.
+    const cand = mentions.filter((x) => !used.has(x));
+    for (const x of cand) {
+      x.cue = null;
+      const before = c.slice(0, x.start);
+      Q_CUE_RE.lastIndex = 0;
+      const cues = [];
+      let cm;
+      while ((cm = Q_CUE_RE.exec(before)) !== null) {
+        const cs = cm.index + cm[0].length - cm[1].length;
+        cues.push({ start: cs, end: cs + cm[1].length });
+      }
+      for (let k = cues.length - 1; k >= 0; k--) {
+        const rest = before.slice(cues[k].end);
+        if (!/^\s*(?:[a-z']+\s+){0,2}$/.test(rest)) continue;
+        if (cand.some((o) => o !== x && o.start >= cues[k].end && o.end <= x.start)) continue;
+        const pre = before.slice(0, cues[k].start);
+        if (NEG_BEFORE_CUE_RE.test(pre)) continue;
+        // "no any headache" by itself is a denial; after a question it is
+        // the reply to that question followed by the next question.
+        const bare = /(?:^|\s)(?:no|nope|not|never|nothing|none)\s*$/.exec(pre);
+        if (bare) {
+          const lead = pre.slice(0, bare.index);
+          const afterQuestion = cand.some((o) => o !== x && o.end <= bare.index && /^\s*(?:(?:got|have|has)?\s*or\s+(?:not|no)\b)?\s*$/.test(lead.slice(o.end))) ||
+            events.some((o) => o.end <= bare.index && /^\s*$/.test(lead.slice(o.end)));
+          if (!afterQuestion) continue;
+        }
+        x.cue = cues[k].start;
+        break;
+      }
+      const sm = Q_SUFFIX_RE.exec(c.slice(x.end));
+      x.suffix = sm ? sm[0].length : 0;
+      x.asked = x.cue != null || x.suffix > 0;
+      if (!x.asked && STILL_CUE_RE.test(before) && ANSWER_AFTER_RE.test(c.slice(x.end))) {
+        x.asked = true;
+        x.cue = before.search(STILL_CUE_RE);
+        if (x.cue < 0) x.cue = null;
+      }
+    }
+    const askedAny = cand.some((x) => x.asked);
+    const groups = [];
+    let cur = null;
+    for (const x of cand) {
+      const gapOk = cur && CONNECTOR_GAP_RE.test(c.slice(cur.items[cur.items.length - 1].end, x.start));
+      if (x.cue != null) {
+        cur = { items: [x], start: x.cue, suffixOnly: false };
+        groups.push(cur);
+      } else if (cur && gapOk) {
+        cur.items.push(x);
+      } else if (x.suffix > 0) {
+        cur = { items: [x], start: x.start, suffixOnly: true };
+        groups.push(cur);
+      } else if (!askedAny && endsQ) {
+        cur = { items: [x], start: x.start, suffixOnly: true };
+        groups.push(cur);
+      } else {
+        cur = null;
+      }
+    }
+    for (const g of groups) {
+      // "got fever or cough or not": walk back over earlier mentions
+      // joined by connectors.
+      if (g.suffixOnly) {
+        let idx = cand.indexOf(g.items[0]);
+        while (idx > 0) {
+          const prev = cand[idx - 1];
+          if (groups.some((o) => o.items.indexOf(prev) !== -1)) break;
+          if (!CONNECTOR_GAP_RE.test(c.slice(prev.end, cand[idx].start))) break;
+          g.items.unshift(prev);
+          g.start = prev.start;
+          idx -= 1;
+        }
+      }
+      const first = g.items[0];
+      const last = g.items[g.items.length - 1];
+      // "got" / "have" right before a suffix-only question belongs to it.
+      let start = g.start;
+      if (g.suffixOnly) {
+        const lead = c.slice(0, first.start).match(/(?:^|\s)((?:got|have|has)\s+)$/);
+        if (lead) start = first.start - lead[1].length;
+      }
+      const concepts = [];
+      for (const x of g.items) if (concepts.indexOf(x.concept) === -1) concepts.push(x.concept);
+      events.push({
+        kind: "q",
+        start,
+        end: last.end + (last.suffix || 0),
+        concepts,
+        invert: g.items.every((x) => x.absentPhrase),
+      });
+    }
+    events.sort((a, b) => a.start - b.start || a.end - b.end);
+    const kept = [];
+    for (const x of events) {
+      if (kept.length && x.start < kept[kept.length - 1].end) continue;
+      kept.push(x);
+    }
+    return kept;
+  }
+
+  // Flat list of segments over every clause: statements ("stmt") and
+  // questions. A clause with no question in it stays one statement, so
+  // text without questions is read exactly as in round 6.
+  function qaSegments(clauseObjs) {
+    const segs = [];
+    for (const co of clauseObjs) {
+      const events = qaEvents(co.text, co.q);
+      if (!events.length) {
+        segs.push({ kind: "stmt", text: co.text });
+        continue;
+      }
+      let cursor = 0;
+      for (const ev of events) {
+        const lead = co.text.slice(cursor, ev.start).trim();
+        if (lead) segs.push({ kind: "stmt", text: lead });
+        segs.push(Object.assign({}, ev, { text: co.text.slice(ev.start, ev.end) }));
+        cursor = ev.end;
+      }
+      const tail = co.text.slice(cursor).trim();
+      if (tail) segs.push({ kind: "stmt", text: tail });
+    }
+    return segs;
+  }
+
+  const REPLY_FILLER_RE = /^(?:(?:ok(?:ay)?|um+|uh+|er+|erm|hmm+|mm+|then|so|well|oh|doctor|dr|sir|i)\b[\s,]*)+/;
+  const AFF_HEAD_RE = /^(?:yes|yeah|yea|yep|yup|ya|yah|ok got|got|have|has|had|can(?!['\u2019]t|\s+not)|sometimes|slightly|mild(?:ly)?|correct|right|true|still got|still have|still)\b/;
+  const NEG_HEAD_RE = /^(?:no(?:pe)?|nah|never(?: have)?|not really|not at all|not much|not so much|not|nothing|none|nil|don't have|dont have|dun have|do not have|no have|negative|haven't|havent|have not|didn't|didnt|did not)\b/;
+  const STRONG_AFF_RE = /^(?:yes|yeah|yea|yep|yup|ya|yah)\b/;
+  const QUAL_WORDS_RE = /^(?:(?:since|for|about|around|yesterday|last|night|ago|days?|weeks?|months?|hours?|times?|episodes?|x|today|this|morning|afternoon|evening|tonight|now|past|few|couple|more|than|at|in|a|an|the|one|and|ok|okay|doctor|dr|i|it|is|was|have|had|got|has|just|only|like|mild|mildly|slightly|then|every|each|per|lately|recently|\d+(?:\.\d+)?)\b[\s,]*)+/;
+  const IMPLICIT_YES_RE = /^(?:\d|since\b|for\b|about\b|around\b|yesterday\b|last night\b|today\b|just\b|only\b|a few\b|few\b)/;
+  const HEDGE_RE = /\b(?:think|guess|probably|not sure|unsure|maybe|don't know|dont know|dunno|cannot remember|can't remember|forgot|depends|or not)\b/;
+  const REPLY_REVERSAL_RE = /\b(?:went away|gone|all gone|stopped|better now|now better|ok now|now ok|okay now|now okay|recovered|resolved|settled|before|last time|used to|earlier|previously)\b/;
+
+  // Read the head of a reply: yes / no / implicit yes (a number or a
+  // duration), plus the qualifier words that go with it.
+  function readReplyHead(text) {
+    const R = text.trim().replace(REPLY_FILLER_RE, "").trim();
+    if (!R) return { kind: "none", R, qualText: "", remainder: "" };
+    let head = null;
+    let kind = "none";
+    let m = NEG_HEAD_RE.exec(R);
+    if (m) {
+      kind = "no";
+      head = m[0];
+    } else if ((m = AFF_HEAD_RE.exec(R))) {
+      kind = "yes";
+      head = m[0];
+    } else if (IMPLICIT_YES_RE.test(R)) {
+      kind = "yes";
+      head = "";
+    } else {
+      return { kind: "none", R, qualText: "", remainder: R };
+    }
+    let rest = R.slice(head.length).replace(/^[\s,]+/, "");
+    const qm = QUAL_WORDS_RE.exec(rest);
+    const qual = qm ? qm[0] : "";
+    rest = rest.slice(qual.length).trim();
+    return { kind, R, head, qualText: (head + " " + qual).trim(), qualConsumed: qual.trim().length > 0, remainder: rest };
+  }
+
+  function parseQualReply(q, R) {
+    if (R.split(/\s+/).filter(Boolean).length > 8) return null;
+    if (q.which === "count") {
+      const m = R.match(/\b(\d+)\b/);
+      return m ? { count: m[1] } : null;
+    }
+    const d = parseDurationIn(R);
+    if (d) return { duration: d };
+    const m = R.match(/^\s*(?:about |around |for )?(\d+)\s*$/);
+    if (m && q.unit && q.unit !== "h") return { duration: { n: Number(m[1]), unit: q.unit } };
+    return null;
+  }
+
   function applyDictation(parsed, state, text) {
     const next = cloneState(state);
     const changes = [];
@@ -2122,44 +2396,219 @@
     const raw = String(text || "");
     if (!raw.trim() || !parsed) return { state: next, changes, flags, flagLineIds: [], summary: "Nothing to match" };
     const norm = normalizeDictation(raw);
-    const clauses = splitClauses(norm);
+    const segs = qaSegments(splitClausesQ(norm));
+    const hasQa = segs.some((sg) => sg.kind !== "stmt");
 
     // 1. Evidence per concept.
     const ev = {};
+    function E(c) {
+      return ev[c] || (ev[c] = { pos: 0, neg: 0, unsure: false, askedUnclear: false, qual: null, clauses: [], mentions: [] });
+    }
+    let lastPositive = null;
     function note(concept, pol, clause, mention) {
-      const e = ev[concept] || (ev[concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] });
-      if (pol > 0) e.pos += 1;
-      else e.neg += 1;
+      const e = E(concept);
+      if (pol > 0) {
+        e.pos += 1;
+        lastPositive = concept;
+      } else e.neg += 1;
       e.clauses.push(clause);
       e.mentions.push({ clause, mention, pol });
     }
+    const stmtTexts = [];
     let prevConcepts = [];
-    for (const clause of clauses) {
+    function processStatement(clause) {
+      if (!clause || !clause.trim()) return;
+      stmtTexts.push(clause);
       const mentions = findMentions(clause);
       if (UNSURE_RE.test(clause)) {
-        for (const m of mentions) (ev[m.concept] || (ev[m.concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+        for (const m of mentions) E(m.concept).unsure = true;
         prevConcepts = mentions.map((m) => m.concept);
-        continue;
+        return;
       }
       if (!mentions.length) {
         // "fever yesterday but not today", "... now ok already": a denial
         // or resolution with no symptom of its own contradicts the
         // previous clause, so those findings are left alone.
         if (isBareReversal(clause) && prevConcepts.length) {
-          for (const c of prevConcepts) (ev[c] || (ev[c] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+          for (const c of prevConcepts) E(c).unsure = true;
         }
-        continue;
+        return;
       }
       for (const m of mentions) {
-        let pol = mentionPolarity(clause, m);
+        const pol = mentionPolarity(clause, m);
         if (pol > 0 && RESOLVED_RE.test(clause.slice(m.end))) {
-          (ev[m.concept] || (ev[m.concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+          E(m.concept).unsure = true;
           continue;
         }
         note(m.concept, pol, clause, m);
       }
       prevConcepts = mentions.map((m) => m.concept);
     }
+
+    // Q&A: each question takes the statement right after it as its reply.
+    const pairs = [];
+    let qaAllergy = null;
+    let qaPmhx = null;
+    let qaAllergyFlag = false;
+    let qaPmhxFlag = false;
+    let qaTmax = null;
+    let lastYes = null; // single symptom just answered "yes": a bare number next can still qualify it
+    function flagPair(pair, concepts) {
+      pair.status = "flag";
+      for (const c of concepts || []) if (c.charAt(0) !== "$") E(c).askedUnclear = true;
+    }
+    function itemsFrom(text) {
+      const t = cleanListText(text.replace(/^(?:it is|its|is|was|to|of)\s+/, ""));
+      return t && !/^(?:any|anything|nothing)$/.test(t) ? [t.replace(/\s+and\s+/g, ", ")] : [];
+    }
+    function handleQuestion(q, reply) {
+      const pair = { kind: q.kind, concepts: q.concepts || (q.concept ? [q.concept] : []), status: "flag" };
+      pairs.push(pair);
+      lastYes = null;
+      if (q.kind === "q") prevConcepts = q.concepts.slice();
+      else if (q.concept) prevConcepts = [q.concept];
+      if (!reply || !reply.text.trim()) return flagPair(pair, pair.concepts);
+      const read = readReplyHead(reply.text);
+
+      // Question about how many / how long.
+      if (q.kind === "qual") {
+        const concept = q.concept || (q.which === "temp" ? "fever" : lastPositive);
+        pair.concepts = concept ? [concept] : [];
+        if (q.which === "temp") {
+          const tm = read.R && !findMentions(read.R).length ? read.R.match(/\b(3[4-9](?:\.\d)?|4[0-2](?:\.\d)?)\b/) : null;
+          if (!tm) return flagPair(pair, pair.concepts);
+          qaTmax = tm[1];
+          reply.text = "";
+          pair.status = "ok";
+          return undefined;
+        }
+        if (!read.R || HEDGE_RE.test(read.R) || findMentions(read.R).length) return flagPair(pair, pair.concepts);
+        const got = parseQualReply(q, read.R);
+        if (!got || !concept) return flagPair(pair, pair.concepts);
+        const e = E(concept);
+        e.qual = Object.assign(e.qual || {}, got);
+        reply.text = "";
+        pair.status = "ok";
+        return undefined;
+      }
+
+      // Allergy / PMHx questions.
+      if (q.kind === "qa-allergy" || q.kind === "qa-pmhx") {
+        const isAllergy = q.kind === "qa-allergy";
+        pair.concepts = [isAllergy ? "$allergy" : "$pmhx"];
+        const keyword = isAllergy ? /allerg/ : /\b(?:history|hx|pmhx?|history of)\b/;
+        if (!read.R || HEDGE_RE.test(read.R) || REPLY_REVERSAL_RE.test(read.R)) return flagQa(isAllergy);
+        if (keyword.test(read.R)) {
+          pair.status = "ok"; // volunteers it in full: the statement reader takes it
+          return undefined;
+        }
+        if (read.kind === "no") {
+          if (read.remainder.split(/\s+/).filter(Boolean).length > 6) return flagQa(isAllergy);
+          if (!q.specific) {
+            if (isAllergy) qaAllergy = { none: true };
+            else qaPmhx = { none: true };
+          }
+          reply.text = "";
+          pair.status = "ok";
+          return undefined;
+        }
+        if (read.kind === "yes") {
+          const items = q.specific ? [q.specific] : itemsFrom(read.remainder);
+          if (!items.length) return flagQa(isAllergy);
+          if (isAllergy) qaAllergy = { items };
+          else qaPmhx = { items };
+          reply.text = "";
+          pair.status = "ok";
+          return undefined;
+        }
+        return flagQa(isAllergy);
+      }
+
+      // Symptom question.
+      const asked = q.concepts;
+      const multi = asked.length > 1;
+      if (!read.R) return flagPair(pair, asked);
+      if (HEDGE_RE.test(read.R) || REPLY_REVERSAL_RE.test(read.R) || (read.kind === "none" && isBareReversal(read.R))) return flagPair(pair, asked);
+      const rmentions = findMentions(read.R);
+      // The reply names a symptom that was asked: read it as an ordinary
+      // statement (round-6 rules), e.g. "no fever", "yes got fever 2 days".
+      if (rmentions.some((m) => asked.indexOf(m.concept) !== -1)) {
+        const named = new Set(rmentions.map((m) => m.concept));
+        const missing = asked.filter((c) => !named.has(c));
+        pair.status = "ok";
+        if (missing.length) flagPair(pair, missing);
+        return undefined;
+      }
+      if (read.kind === "none") {
+        flagPair(pair, asked); // some other talk: the statement reader still sees it
+        return undefined;
+      }
+      // A yes / no followed straight away by another symptom ("no cough"):
+      // that is a statement about the other symptom, not an answer.
+      const nextM = findMentions(read.remainder)[0];
+      if (nextM && nextM.start === 0 && !read.qualConsumed) {
+        flagPair(pair, asked);
+        return undefined;
+      }
+      const rem = read.remainder;
+      if (rem) {
+        const remWords = rem.split(/\s+/).filter(Boolean).length;
+        const opposite = read.kind === "yes" ? NEG_HEAD_RE.test(rem) : STRONG_AFF_RE.test(rem);
+        if (opposite) return flagPair(pair, asked); // contradictory: "yes no"
+        if (!findMentions(rem).length && remWords > 10) return flagPair(pair, asked); // rambling
+      }
+      const sign = (read.kind === "yes" ? 1 : -1) * (q.invert ? -1 : 1);
+      if (read.kind === "yes" && multi) {
+        flagPair(pair, asked); // "any fever or cough?" "yes": which one?
+        reply.text = rem;
+        return undefined;
+      }
+      for (const c of asked) {
+        note(c, sign, read.qualText || read.kind, { start: 0, end: 0, concept: c });
+      }
+      if (read.kind === "yes" && !multi && sign > 0) lastYes = asked[0];
+      reply.text = rem;
+      pair.status = "ok";
+      return undefined;
+    }
+    function flagQa(isAllergy) {
+      if (isAllergy) qaAllergyFlag = true;
+      else qaPmhxFlag = true;
+      pairs[pairs.length - 1].status = "flag";
+      return undefined;
+    }
+    for (let i = 0; i < segs.length; i++) {
+      const sg = segs[i];
+      if (sg.kind === "stmt") {
+        // A bare number right after a "yes": "any vomiting? yes. 3 times"
+        if (lastYes && sg.text.trim()) {
+          const t = sg.text.trim();
+          const vocab = QUAL_WORDS_RE.exec(t);
+          if (vocab && vocab[0].trim() === t && !findMentions(t).length) {
+            const e = E(lastYes);
+            const d = parseDurationIn(t);
+            const cts = countsIn(t);
+            const add = {};
+            if (d) add.duration = d;
+            if (cts.length) add.count = cts[0].n;
+            if (add.duration || add.count) {
+              e.qual = Object.assign(e.qual || {}, add);
+              continue;
+            }
+          }
+          lastYes = null;
+        }
+        processStatement(sg.text);
+        if (findMentions(sg.text).length) lastYes = null;
+        continue;
+      }
+      const nxt = segs[i + 1];
+      handleQuestion(sg, nxt && nxt.kind === "stmt" ? nxt : null);
+    }
+    // The other readers (meds, picks, Y/N, plain lines) only see
+    // statements, never question text.
+    const clauses = stmtTexts;
+
     function polarityOf(concept) {
       const e = ev[concept];
       if (!e || e.unsure) return e && e.unsure ? "conflict" : null;
@@ -2173,7 +2622,7 @@
     function qualifiersFor(concept) {
       const e = ev[concept];
       if (!e) return {};
-      const q = {};
+      const q = Object.assign({}, e.qual || {});
       for (const { clause, mention, pol } of e.mentions) {
         if (pol <= 0) continue;
         const d = parseDurationIn(clause);
@@ -2193,8 +2642,10 @@
 
     const sections = lineSections(parsed);
     const vitals = parseVitals(norm);
-    const allergy = parseAllergy(norm);
-    const pmhx = parsePmhx(norm);
+    if (qaTmax && !vitals.tmax) vitals.tmax = qaTmax;
+    const parseText = hasQa ? stmtTexts.join(". ") : norm;
+    const allergy = parseAllergy(parseText) || qaAllergy;
+    const pmhx = parsePmhx(parseText) || qaPmhx;
 
     function setIncluded(line, on, why) {
       const before = next.included[line.id] !== false;
@@ -2229,6 +2680,8 @@
       const fields = fieldsOf(line);
 
       // Allergy / PMHx lines.
+      if (pol.kind === "allergy" && qaAllergyFlag) flag(line);
+      if (pol.kind === "pmhx" && qaPmhxFlag && GENERAL_PMHX_RE.test(String(line.body || "").trim())) flag(line);
       if (pol.kind === "allergy" && allergy) {
         if (allergy.none) setIncluded(line, true, "no known drug allergies");
         else {
@@ -2358,6 +2811,7 @@
       if (!line.bullet || !lastConceptLine) lastConceptLine = { line, concept: concepts[0] };
       else if (concepts.length) lastConceptLine = { line, concept: concepts[0] };
 
+      if (concepts.some((c) => ev[c] && ev[c].askedUnclear)) flag(line);
       const evid = concepts.map((c) => ({ c, p: polarityOf(c) }));
       if (evid.some((e) => e.p === "conflict")) {
         flag(line);
@@ -2433,12 +2887,23 @@
       }
     }
 
+    // Q&A pairs: answered cleanly, or left for the doctor to check.
+    let qaApplied = 0;
+    let qaFlagged = 0;
+    for (const pr of pairs) {
+      const conflict = pr.status === "ok" && pr.concepts.some((c) => c.charAt(0) !== "$" && polarityOf(c) === "conflict");
+      if (pr.status === "ok" && !conflict) qaApplied += 1;
+      else qaFlagged += 1;
+    }
+    const qaNote = pairs.length ? "Q&A: " + qaApplied + " applied" + (qaFlagged ? ", " + qaFlagged + " flagged" : "") : "";
     const changedFields = new Set(changes.map((c) => c.fieldId || c.lineId));
     const n = changedFields.size;
-    const summary = n === 0
+    const summary = (n === 0
       ? "No matching fields found"
-      : n + (n === 1 ? " field updated" : " fields updated") + (flags.length ? "; " + flags.length + " to check" : "");
-    return { state: next, changes, flags, flagLineIds, summary, normalized: norm };
+      : n + (n === 1 ? " field updated" : " fields updated")) +
+      (qaNote ? "; " + qaNote : "") +
+      (n > 0 && flags.length ? "; " + flags.length + " to check" : "");
+    return { state: next, changes, flags, flagLineIds, summary, normalized: norm, qa: { applied: qaApplied, flagged: qaFlagged, pairs: pairs.map((pr) => ({ kind: pr.kind, concepts: pr.concepts, status: pr.status })) } };
   }
 
   function durationWords(d) {
@@ -2571,6 +3036,8 @@
       classifyNormalVital,
       normalizeDictation,
       splitClauses,
+      splitClausesQ,
+      qaSegments,
       findMentions,
       mentionPolarity,
       parseVitals,

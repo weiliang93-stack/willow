@@ -180,6 +180,40 @@ What it understands (all matching is keyword rules in
   say the side with the line's own words ("left ear"). It sets Y/N from
   the label ("got heat intolerance").
 
+**Questions and answers (round 7).** You can leave dictation running
+through the whole consult. The matcher tells your questions from the
+patient's answers without speaker labels and without question marks. A
+symptom named in a question is not a finding on its own: "any fever" asks,
+and the reply decides.
+
+- **What counts as a question:** "any X", "do you have X", "have you been
+  X", "is there X", "how about X", "still X?", "got X or not", "X got or
+  not", "X ah?" (or "X ah" followed by an answer), anything ending in a
+  question mark, and "how many times / how many days / since when / how
+  long / how high".
+- **The reply** is the words right after the question, up to the next
+  question. Yes: yes, yeah, ya, yah, got, have, can, a bit, a little bit.
+  No: no, nope, not really, don't / dun / no have, never, nothing. "2 days",
+  "three times" or "since yesterday" after a yes (or a "how many" question)
+  fill the duration and count boxes. A bare "3 times" or "two days" with
+  no yes also counts as a yes.
+- **Several symptoms in one question** ("any fever or cough?"): a bare no
+  denies all of them under the usual one-line rule. A bare yes is not
+  guessed; the lines are marked amber. Naming one ("cough") resolves it.
+- **Unclear, long, contradictory or missing answers** ("not sure", "yes
+  but not today", "yes no", a question with no reply) change nothing, and
+  the lines are marked amber and counted in the summary, e.g.
+  "2 fields updated; Q&A: 4 applied, 1 flagged".
+- **Not an answer:** if the patient volunteers something ("I vomit 3 times
+  since yesterday") it is read as an ordinary statement, as before.
+  "I don't have any fever" is the patient talking, not a question.
+- **Allergies and past history:** "any allergies? no" keeps NKDA, "any drug
+  allergy? yes penicillin" fills it; "any history of X? yes" fills PMHx.
+
+Questions and answers help, but a short summary at the end ("no fever, 2
+days of cough, sore throat, allergic to penicillin") is still the most
+accurate way to dictate, because there is no guessing who said what.
+
 It changes symptom lines only above the first O/E, Imp or Plan heading,
 so advice text is never touched. A line that lists several symptoms is
 unticked only when every symptom on it was contradicted. "Vomited 3 times"
