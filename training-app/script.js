@@ -96,21 +96,13 @@ function firstOfMonthStr() {
   return `${y}-${m}-01`;
 }
 
-// Identifies a week by the date of its Monday, so the checklist can tell
-// when a new training week has started (weeks run Mon-Sun, matching the
-// day tabs).
-function weekKeyFor(d) {
-  const day = d.getDay(); // 0 = Sun
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMonday);
-  const y = monday.getFullYear();
-  const m = String(monday.getMonth() + 1).padStart(2, "0");
-  const da = String(monday.getDate()).padStart(2, "0");
-  return `${y}-${m}-${da}`;
+function currentWeekKey() {
+  return TrainingChecklist.weekKeyFor(new Date());
 }
 
-function currentWeekKey() {
-  return weekKeyFor(new Date());
+function viewedChecklistDate() {
+  const weekKey = state.weekKey || currentWeekKey();
+  return TrainingChecklist.checklistDateForSlot(weekKey, state.dayIdx, todayStr());
 }
 
 function uid() {
@@ -245,11 +237,13 @@ function isOrderSwapped() {
   return state.order.some((v, i) => v !== i);
 }
 
-// Keyed by template id (not calendar slot) so logged progress follows the
-// workout when it's swapped to a different day.
+// Keyed by the checklist date + template id (not calendar slot) so
+// logged progress follows the workout when it's swapped to a different
+// day, but a Monday makeup of Saturday's template does not tick the
+// actual Saturday later in the same week.
 function key(exIdx, setIdx) {
   const templateIdx = state.order[state.dayIdx];
-  return `${templateIdx}-${exIdx}-${setIdx}`;
+  return TrainingChecklist.checklistKey(viewedChecklistDate(), templateIdx, exIdx, setIdx);
 }
 
 function toggleSet(exIdx, setIdx) {
@@ -291,9 +285,10 @@ function logSet(exIdx, setIdx) {
 
 function unlogSet(exIdx, setIdx) {
   const templateIdx = state.order[state.dayIdx];
+  const dates = [todayStr(), viewedChecklistDate()];
   for (let i = state.log.length - 1; i >= 0; i--) {
     const e = state.log[i];
-    if (e.templateIdx === templateIdx && e.exIdx === exIdx && e.setNumber === setIdx + 1) {
+    if (TrainingChecklist.logEntryMatchesSet(e, templateIdx, exIdx, setIdx, dates)) {
       state.log.splice(i, 1);
       break;
     }
@@ -302,9 +297,10 @@ function unlogSet(exIdx, setIdx) {
 
 function syncLogField(exIdx, setIdx, field, value) {
   const templateIdx = state.order[state.dayIdx];
+  const dates = [todayStr(), viewedChecklistDate()];
   for (let i = state.log.length - 1; i >= 0; i--) {
     const e = state.log[i];
-    if (e.templateIdx === templateIdx && e.exIdx === exIdx && e.setNumber === setIdx + 1) {
+    if (TrainingChecklist.logEntryMatchesSet(e, templateIdx, exIdx, setIdx, dates)) {
       e[field] = value;
       break;
     }
@@ -484,7 +480,7 @@ function playChime() {
 
 function resetDay() {
   const templateIdx = state.order[state.dayIdx];
-  const prefix = `${templateIdx}-`;
+  const prefix = `${viewedChecklistDate()}-${templateIdx}-`;
   [state.done, state.actualWeight, state.actualReps, state.rpe].forEach((obj) => {
     Object.keys(obj).forEach((k) => {
       if (k.startsWith(prefix)) delete obj[k];
@@ -495,13 +491,13 @@ function resetDay() {
   render();
 }
 
-// Clears the whole week's checklist (all days) the first time the app is
-// opened in a new week, so it doesn't show last week's checked-off sets
-// as if they were today's. History, swaps, and exercise edits are
-// untouched — only the live done/weight/reps/RPE checklist resets.
-// A missing weekKey (first run, or upgrading from before this existed)
-// just records the current week without wiping anything, so it never
-// destroys in-progress data the first time it runs.
+// Clears last week's checklist the first time the app is opened in a
+// new week, then rebuilds this week's ticks from log dates (so a set
+// logged on Monday under Saturday's template stays dated Monday).
+// History, swaps, and exercise edits are untouched. A missing weekKey
+// (first run, or upgrading from before this existed) just records the
+// current week without wiping anything, so it never destroys
+// in-progress data the first time it runs.
 function checkWeeklyRollover() {
   const thisWeek = currentWeekKey();
   if (state.weekKey && state.weekKey !== thisWeek) {
@@ -511,6 +507,7 @@ function checkWeeklyRollover() {
     state.rpe = {};
   }
   state.weekKey = thisWeek;
+  TrainingChecklist.migrateChecklistState(state, thisWeek);
   saveState();
 }
 
