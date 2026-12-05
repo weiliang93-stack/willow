@@ -316,8 +316,11 @@ function resolveTodayExercises(state: any) {
   return { templateIdx, focus, exercises };
 }
 
+// Must stay in lockstep with training-app/checklist-logic.js
+// checklistKey(today, templateIdx, exIdx, setIdx). Date-prefixed so a
+// set logged today does not tick the same template on a later weekday.
 function trainingKey(templateIdx: number, exIdx: number, setIdx: number) {
-  return `${templateIdx}-${exIdx}-${setIdx}`;
+  return `${todayStr()}-${templateIdx}-${exIdx}-${setIdx}`;
 }
 
 // Most recent past log entry for this exercise+set, for the "same as
