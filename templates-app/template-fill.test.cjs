@@ -309,21 +309,23 @@ test("referral-letter mock: labelled fields plus a bracket placeholder", () => {
   assert.doesNotMatch(filled, /___/);
 });
 
-test("standard-block boilerplate with no blanks still round-trips and is omittable per line", () => {
+test("standard-block boilerplate with no blanks still round-trips and stays in the note (round 8: always included)", () => {
   const body = [
     "Photo Identity Verified",
     "Patient's current location confirmed (address, contact no. verified as per records)",
     "Teleconsult started",
   ].join("\n");
-  const { summary, text } = fill(body);
+  const { parsed, summary, text } = fill(body);
   assert.equal(text, body);
   assert.equal(summary.textFields, 0);
   assert.equal(summary.lineChecks, 3);
+  assert.equal(parsed.lines.filter((l) => l.type === "item").every((l) => l.fixed), true);
   const { text: trimmed } = fill(body, (p, state) => {
     const line = p.lines.find((l) => /location confirmed/.test(l.raw));
     state.included[line.id] = false;
   });
-  assert.equal(trimmed, "Photo Identity Verified\nTeleconsult started");
+  // Round 8: these opening lines can no longer be omitted.
+  assert.equal(trimmed, body);
 });
 
 test("running prose with slashes and angles does not invent fields", () => {

@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205b">
+  <link rel="stylesheet" href="style.css?v=20261205c">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -286,6 +286,19 @@
           ].join("\n")
         },
         {
+          id: "tele-fixed",
+          category: "General",
+          title: "Mock fixed",
+          body: [
+            "Photo Identity Verified",
+            "Patient's current location confirmed",
+            "Teleconsult started",
+            "no fever",
+            "Red flags and return advice given - see doctor if fever persistent, develop shortness of breath, develop new/worsening/persistent symptoms, feeling unwell",
+            "Limits of Teleconsult explained. Patient advised to monitor progress, and to consult a doctor face to face should symptoms worsen or new symptoms develop. Patient understands."
+          ].join("\n")
+        },
+        {
           id: "tele-round4",
           category: "General",
           title: "Mock round four",
@@ -334,8 +347,8 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261205b"></script>
-  <script src="script.js?v=20261205b"></script>
+  <script src="template-fill.js?v=20261205c"></script>
+  <script src="script.js?v=20261205c"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -371,6 +384,74 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "fixed") {
+        const pv = () => q("#fillPreview").value;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms || 20));
+        function rowFor(re) {
+          return qa(".fill-line").find((row) => {
+            const lab = q(".fill-line-label", row);
+            return lab && re.test(lab.textContent);
+          }) || null;
+        }
+        const out = { untouched: pv() };
+        const locked = [
+          { re: /^Photo Identity Verified$/, line: "Photo Identity Verified" },
+          { re: /^Patient's current location confirmed$/, line: "Patient's current location confirmed" },
+          { re: /^Teleconsult started$/, line: "Teleconsult started" },
+          { re: /^Red flags and return advice given/, line: "Red flags and return advice given - see doctor if fever persistent, develop shortness of breath, develop new/worsening/persistent symptoms, feeling unwell" },
+          { re: /^Limits of Teleconsult explained/, line: "Limits of Teleconsult explained. Patient advised to monitor progress, and to consult a doctor face to face should symptoms worsen or new symptoms develop. Patient understands." },
+        ];
+        out.locked = [];
+        for (const item of locked) {
+          const row = rowFor(item.re);
+          const cb = row && q("input[type=checkbox]", row);
+          const info = {
+            found: !!row,
+            fixedClass: !!(row && row.classList.contains("fill-fixed")),
+            dataFixed: row ? row.getAttribute("data-fixed") : null,
+            ariaDisabled: cb ? cb.getAttribute("aria-disabled") : null,
+            checkedBefore: cb ? cb.checked : null,
+          };
+          if (cb) {
+            cb.disabled = false;
+            cb.checked = false;
+            cb.dispatchEvent(new Event("click", { bubbles: true }));
+            cb.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          await wait(20);
+          const row2 = rowFor(item.re);
+          const cb2 = row2 && q("input[type=checkbox]", row2);
+          info.checkedAfter = cb2 ? cb2.checked : null;
+          info.stillInNote = pv().split("\n").indexOf(item.line) !== -1;
+          out.locked.push(info);
+        }
+        const fever = rowFor(/^no fever$/);
+        out.feverFound = !!fever;
+        const feverCb = fever && q("input[type=checkbox]", fever);
+        out.feverLocked = !!(fever && fever.classList.contains("fill-fixed"));
+        if (feverCb) {
+          feverCb.checked = false;
+          feverCb.dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(20);
+        }
+        out.feverFlipped = pv().split("\n");
+        // tick fever back so the dictation test starts from the template default
+        const fever2 = rowFor(/^fever$/);
+        const fever2Cb = fever2 && q("input[type=checkbox]", fever2);
+        if (fever2Cb) {
+          fever2Cb.checked = true;
+          fever2Cb.dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(20);
+        }
+        const box = q("#fillDictate");
+        box.value = "no fever, no shortness of breath, feeling unwell, teleconsult not started, identity not verified, location not confirmed, patient does not understand";
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        q("#fillDictateApply").click();
+        await wait(40);
+        out.afterDictation = pv();
+        out.dictationSummary = (q("#fillDictateSummary") || {}).textContent || "";
+        return out;
+      }
       if (scenario === "dictate") {
         const pv = () => q("#fillPreview").value;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms || 20));

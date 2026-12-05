@@ -114,6 +114,16 @@ daily` are also left as a single line.
 9. If you type in the preview, that text is what Copy note uses.
    **Reset note from ticks** throws away the hand-edit and rebuilds
    the note from the ticks and text boxes.
+10. Fixed lines (round 8) always stay in the note: the teleconsult
+    opening (`Photo Identity Verified`, `Patient's current location
+    confirmed` or `Current Location at home` / `Current Location confirmed`,
+    `Teleconsult started`), `Red flags and return advice
+    given…`, and `Limits of Teleconsult explained…`. They are matched
+    by a case- and punctuation-insensitive prefix, so wording after
+    that prefix can vary. The tick is locked (not toggleable). Dictation,
+    reset, and polarity flips do not change them. Blanks in them stay
+    editable. Other “red flags” wording (`no red flags`, `given red
+    flag advice`) is left alone.
 
 ### Dictate (round 6)
 
@@ -240,7 +250,7 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)

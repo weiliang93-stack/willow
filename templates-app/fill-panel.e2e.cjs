@@ -304,3 +304,40 @@ test("fill panel round 6: Dictate box at phone width fills, highlights, undoes, 
   assert.equal(r.lsUnchanged, true, "nothing written to localStorage");
   assert.equal(r.lsHasDictation, false);
 });
+
+test("fill panel round 8: locked opening, red-flag and limits lines cannot be unticked and survive dictation", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=fixed`;
+  const dom = await runChrome(url, 390, 844);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify(r, null, 1));
+  const body = [
+    "Photo Identity Verified",
+    "Patient's current location confirmed",
+    "Teleconsult started",
+    "no fever",
+    "Red flags and return advice given - see doctor if fever persistent, develop shortness of breath, develop new/worsening/persistent symptoms, feeling unwell",
+    "Limits of Teleconsult explained. Patient advised to monitor progress, and to consult a doctor face to face should symptoms worsen or new symptoms develop. Patient understands.",
+  ].join("\n");
+  assert.equal(r.untouched, body, "untouched copy-back is identical");
+  assert.equal(r.locked.length, 5);
+  for (const row of r.locked) {
+    assert.equal(row.found, true, JSON.stringify(row));
+    assert.equal(row.fixedClass, true);
+    assert.equal(row.dataFixed, "1");
+    assert.equal(row.ariaDisabled, "true");
+    assert.equal(row.checkedBefore, true);
+    assert.equal(row.checkedAfter, true, "the locked tick cannot be turned off");
+    assert.equal(row.stillInNote, true, "the locked line stays in the note after a click");
+  }
+  assert.equal(r.feverFound, true);
+  assert.equal(r.feverLocked, false, "ordinary lines stay toggleable");
+  assert.equal(r.feverFlipped.includes("no fever"), false);
+  assert.equal(r.feverFlipped.includes("fever"), true);
+  const after = r.afterDictation.split("\n");
+  assert.equal(after.includes("Photo Identity Verified"), true);
+  assert.equal(after.includes("Patient's current location confirmed"), true);
+  assert.equal(after.includes("Teleconsult started"), true);
+  assert.ok(after.some((l) => l.startsWith("Red flags and return advice given")));
+  assert.ok(after.some((l) => l.startsWith("Limits of Teleconsult explained")));
+});
