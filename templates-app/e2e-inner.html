@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261202c">
+  <link rel="stylesheet" href="style.css?v=20261205a">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -139,6 +139,17 @@
           </div>
         </div>
         <div id="fillPanelScroll" class="fill-panel-scroll">
+          <section id="fillDictateBox" class="fill-dictate" aria-label="Dictate">
+            <label class="fill-preview-label" for="fillDictate">Dictate</label>
+            <textarea id="fillDictate" class="fill-dictate-input" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="sentences" placeholder="e.g. Diarrhoea 2 days, 6 times. Vomit 3 times. No fever. Temp 38.2."></textarea>
+            <p class="fill-dictate-hint">Tap the mic on your keyboard and speak (Mac: press Fn twice; Windows: Win+H). Matched on this device only; nothing is sent or saved.</p>
+            <div class="fill-dictate-actions">
+              <button id="fillDictateApply" type="button" class="fill-dictate-btn fill-dictate-primary">Fill from dictation</button>
+              <button id="fillDictateClear" type="button" class="fill-dictate-btn">Clear</button>
+              <button id="fillDictateUndo" type="button" class="fill-dictate-btn hidden">Undo</button>
+            </div>
+            <p id="fillDictateSummary" class="fill-dictate-summary" aria-live="polite"></p>
+          </section>
           <div id="fillFields" class="fill-fields"></div>
           <label class="fill-preview-label" for="fillPreview">Note preview</label>
           <textarea id="fillPreview" class="fill-preview" spellcheck="false"></textarea>
@@ -258,6 +269,23 @@
           ].join("\n")
         },
         {
+          id: "tele-dictate",
+          category: "General",
+          title: "Mock dictate",
+          body: [
+            "DA: NIL",
+            "Diarrhea x 1/7",
+            "-total times 4",
+            "-brown loose stools or watery stools, nil PR bleed",
+            "-no nausea/vomiting",
+            "-No fever",
+            "O/E:",
+            "Temperature afebrile (According to patient)",
+            "Imp:",
+            "Gastroenteritis"
+          ].join("\n")
+        },
+        {
           id: "tele-round4",
           category: "General",
           title: "Mock round four",
@@ -306,8 +334,8 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261202c"></script>
-  <script src="script.js?v=20261202c"></script>
+  <script src="template-fill.js?v=20261205a"></script>
+  <script src="script.js?v=20261205a"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -343,6 +371,61 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "dictate") {
+        const pv = () => q("#fillPreview").value;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms || 20));
+        const box = q("#fillDictate");
+        const out = { untouched: pv() };
+        const panelScroll = q("#fillPanelScroll");
+        const boxRect = box.getBoundingClientRect();
+        const fieldsRect = q("#fillFields").getBoundingClientRect();
+        out.dictateVisible = visible(box);
+        out.dictateAboveFields = boxRect.top < fieldsRect.top;
+        out.dictateWidthOk = boxRect.width >= 280 && boxRect.right <= window.innerWidth + 1;
+        out.dictateFontPx = parseFloat(window.getComputedStyle(box).fontSize);
+        out.spellcheck = box.getAttribute("spellcheck");
+        out.hint = (q(".fill-dictate-hint") || {}).textContent || "";
+        out.applyVisible = visible(q("#fillDictateApply"));
+        out.clearVisible = visible(q("#fillDictateClear"));
+        out.undoHiddenBefore = !visible(q("#fillDictateUndo"));
+        out.inScroll = panelScroll.contains(box);
+        // Network guard: record any fetch / XHR / beacon made while filling.
+        const calls = [];
+        const origFetch = window.fetch;
+        window.fetch = function () { calls.push("fetch"); return origFetch.apply(this, arguments); };
+        const origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function () { calls.push("xhr"); return origOpen.apply(this, arguments); };
+        const origBeacon = navigator.sendBeacon ? navigator.sendBeacon.bind(navigator) : null;
+        if (origBeacon) navigator.sendBeacon = function () { calls.push("beacon"); return origBeacon.apply(null, arguments); };
+        const lsBefore = JSON.stringify(Object.assign({}, window.localStorage));
+        box.focus();
+        box.value = "Lao sai since 2 days ago, five times already. Watery stools. Vomit 3 times lah. No fever leh. Temp 38 point 2. Allergic to penicillin.";
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        q("#fillDictateApply").click();
+        await wait(30);
+        out.flashCount = qa(".fill-flash").length;
+        out.checkCount = qa(".fill-check").length;
+        out.summary = q("#fillDictateSummary").textContent;
+        out.undoVisible = visible(q("#fillDictateUndo"));
+        out.filled = pv();
+        out.dictationKept = box.value.length > 0;
+        out.lsUnchanged = JSON.stringify(Object.assign({}, window.localStorage)) === lsBefore;
+        out.lsHasDictation = Object.keys(window.localStorage).some((k) => String(window.localStorage.getItem(k)).indexOf("Lao sai") !== -1);
+        await wait(1800);
+        out.flashGone = qa(".fill-flash").length === 0;
+        q("#fillDictateUndo").click();
+        await wait(30);
+        out.afterUndo = pv();
+        out.undoHiddenAfter = !visible(q("#fillDictateUndo"));
+        q("#fillDictateClear").click();
+        await wait(10);
+        out.clearedBox = box.value;
+        out.networkCalls = calls;
+        window.fetch = origFetch;
+        XMLHttpRequest.prototype.open = origOpen;
+        if (origBeacon) navigator.sendBeacon = origBeacon;
+        return out;
+      }
       if (scenario === "vitals") {
         const pv = () => q("#fillPreview").value;
         function fire(el, type) { el.dispatchEvent(new Event(type, { bubbles: true })); }

@@ -1718,6 +1718,825 @@
     return rendered === normalised;
   }
 
+  // --- Dictation matcher (round 6) -----------------------------------
+  // Pure, on-device keyword matching of text typed by the device's own
+  // dictation (Mac Fn-Fn, iPhone keyboard mic, Win+H). No network, no
+  // speech API, nothing stored. Given the parsed template and the
+  // current panel state it returns a NEW state plus a list of changes.
+  // It only touches fields it has evidence for, and leaves a field alone
+  // when the dictation contradicts itself ("fever yesterday but not
+  // today") or is unsure ("not sure got fever or not").
+
+  const NUMBER_WORDS = {
+    zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+    ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+    seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+    sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+  };
+  const TENS = { twenty: 1, thirty: 1, forty: 1, fifty: 1, sixty: 1, seventy: 1, eighty: 1, ninety: 1 };
+
+  // Singlish / spoken particles that carry no clinical meaning. They are
+  // removed before matching so "no fever leh" reads as "no fever".
+  const PARTICLE_RE = /\b(?:lah|lar|leh|lor|loh|meh|mah|sia|hor|liao|already|ah|eh|wor|one lah)\b/g;
+  // Fillers that are not clinical evidence on their own.
+  const FILLER_RE = /\b(?:jialat|cannot tahan|can't tahan|cant tahan|tahan|heaty|very|quite|abit|a bit|bit|so|really|damn|super|like that|also)\b/g;
+
+  function wordsToNumbers(text) {
+    // "thirty eight point two" -> "38.2", "three times" -> "3 times",
+    // "38 point 2" -> "38.2", "a hundred and twenty over eighty" ->
+    // "120 over 80".
+    const toks = text.split(/([a-z]+)/).filter((x) => x !== "");
+    const out = [];
+    let i = 0;
+    function readNum(k) {
+      // returns [value, nextIndex] reading word numbers from toks[k]
+      let total = null;
+      let cur = 0;
+      let j = k;
+      let consumed = false;
+      while (j < toks.length) {
+        const w = toks[j];
+        if (/^[ \t-]+$/.test(w)) { j += 1; continue; }
+        const lw = w.toLowerCase();
+        if (lw in NUMBER_WORDS) {
+          const v = NUMBER_WORDS[lw];
+          if (v === 100) cur = (cur || 1) * 100;
+          else if (TENS[lw] && cur % 100 !== 0) break;
+          else cur += v;
+          consumed = true;
+          j += 1;
+          // "twenty" may be followed by "one".."nine"
+          continue;
+        }
+        if (lw === "and" && consumed && cur >= 100) { j += 1; continue; }
+        break;
+      }
+      if (!consumed) return null;
+      total = cur;
+      // trim trailing whitespace consumed
+      while (j > k && /^[ \t-]+$/.test(toks[j - 1])) j -= 1;
+      return [total, j];
+    }
+    while (i < toks.length) {
+      const w = toks[i];
+      const lw = w.toLowerCase();
+      if (lw in NUMBER_WORDS && !(lw === "one" && /^\s*(?:of|day|more|side)\b/i.test(toks.slice(i + 1).join("")) && false)) {
+        const r = readNum(i);
+        if (r) {
+          out.push(String(r[0]));
+          i = r[1];
+          continue;
+        }
+      }
+      out.push(w);
+      i += 1;
+    }
+    return out.join("")
+      .replace(/\b(\d+)\s+point\s+(\d+)\b/g, "$1.$2")
+      .replace(/\b(\d+)\s*(?:over|on)\s*(\d+)\b/g, (m, a, b) => (Number(a) >= 60 && Number(a) <= 260 && Number(b) >= 30 && Number(b) <= 160 ? a + "/" + b : m));
+  }
+
+  function normalizeDictation(text) {
+    let t = String(text || "").toLowerCase();
+    t = t.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+    t = t.replace(/\btwice\b/g, "2 times").replace(/\bthrice\b/g, "3 times");
+    t = t.replace(/\bonce\b(?!\s+(?:a|per)\s+day|\s+daily)/g, "1 time");
+    t = wordsToNumbers(t);
+    t = t.replace(PARTICLE_RE, " ").replace(FILLER_RE, " ");
+    t = t.replace(/\bdegrees?\b|\bdeg\b|°c?/g, " ");
+    t = t.replace(/[ \t]+/g, " ");
+    return t;
+  }
+
+  // Clauses: sentence breaks, "but"/"however"/"though"/"except". Commas
+  // stay inside a clause; negation scope across a comma is decided per
+  // mention (see mentionPolarity).
+  function splitClauses(t) {
+    return t
+      .split(/(?:[.;!?\n]+(?=\s|$))|\n|\b(?:but|however|though|although|except|whereas)\b/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+  }
+
+  // concept -> dictation phrases (regex sources), line terms (template
+  // lines), inverse line terms (a line asserting the concept is ABSENT,
+  // e.g. "able to tolerate orally"), and absent phrases (dictation that
+  // means the concept is absent, e.g. "eating ok").
+  const CONCEPTS = [
+    { id: "fever", say: ["fever(?:ish)?", "feverish", "febrile", "high temp(?:erature)?", "hot hot", "warm body", "body hot"], line: /\bfever|\bpyrexi|\bfebrile\b/i },
+    { id: "chills", say: ["chills?", "rigou?rs?", "shivering", "cold sweat"], line: /\bchills?|\brigou?rs?/i },
+    { id: "cough", say: ["cough(?:ing)?", "coughs"], line: /\bcough/i },
+    { id: "phlegm", say: ["phlegm", "sputum", "kahak", "chesty cough", "productive cough"], absent: ["dry cough", "no phlegm cough"], line: /phlegm|sputum|productive/i, inverseLine: /^\s*dry(?:\s+cough)?\s*\.?\s*$/i },
+    { id: "soreThroat", say: ["sore throat", "throat (?:pain|painful|sore|itchy|itch|scratchy)", "itchy throat", "painful throat", "pain(?:ful)? (?:on|when) swallow(?:ing)?"], line: /sore throat|\bST\b|throat pain|odynophagia/ },
+    { id: "runnyNose", say: ["runny nose", "running nose", "rhinorrh?o?ea", "nose running", "flu", "nasal discharge", "sniffles?"], line: /runny nose|rhinorrh|\bRN\b|nasal discharge/ },
+    { id: "blockedNose", say: ["blocked nose", "stuffy nose", "nose blocked", "nasal congestion", "congested nose"], line: /blocked nose|nasal congestion|stuffy nose|\bBN\b/ },
+    { id: "nausea", say: ["nausea", "nauseous", "nauseated", "want to vomit", "feel like vomiting", "feel like vomit"], line: /nause/i },
+    { id: "vomiting", say: ["vomit(?:ing|ed|s)?", "threw up", "throw(?:ing)? up", "throwing up", "puk(?:e|ed|ing)"], line: /vomit/i },
+    { id: "diarrhoea", say: ["diarrh?o?ea", "lao sai", "lau sai", "laosai", "lausai", "lao sigh", "lau sigh", "lousy sai", "lousy(?=\\s+(?:\\d|since|for|x\\b|times?|stool))", "loose stools?", "loose motions?", "watery stools?", "stomach run(?:ning)?", "running stomach", "runny stools?"], line: /diarrh|loose stool|watery stool/i },
+    { id: "abdoPain", say: ["abd(?:o|ominal)? pain", "abdominal discomfort", "tummy (?:pain|ache|painful|discomfort)", "stomach (?:pain|ache|painful|discomfort|cramps?)", "stomachache", "tummyache", "stomach jialat", "stomach not (?:ok|good|comfortable)", "epigastric pain", "belly pain", "cramps?"], line: /abd(?:o|omen|ominal)?\.? (?:pain|discomfort)|abdominal discomfort|tummy|stomach pain|epigastric pain|central abdominal/i },
+    { id: "bloodStool", say: ["blood in (?:the )?stools?", "bloody stools?", "bloody diarrh?o?ea", "pr bleed(?:ing)?", "blood when (?:pass|passing) motion", "black stools?", "melaena", "melena"], line: /\bPR bleed|blood in stool|bloody stool|haematochezia|hematochezia|mela?ena/i },
+    { id: "headache", say: ["headaches?", "head pain", "head (?:very )?pain"], line: /headache/i },
+    { id: "giddiness", say: ["giddy", "giddiness", "dizzy", "dizziness", "head spin(?:ning)?", "head pusing", "pusing", "lightheaded", "light headed"], line: /giddi|dizz/i },
+    { id: "syncope", say: ["pengsan", "peng san", "pen san", "pang san", "fainted", "faint(?:ing)?", "black(?:ed)? out", "passed out", "syncope", "lost consciousness"], line: /syncope|\bfaint|\bLOC\b|loss of consciousness|blackout/i },
+    { id: "bodyAche", say: ["body (?:ache|aches|pain|pains|sore|aching)", "myalgia", "muscle (?:ache|aches|pain)", "aching all over"], line: /body ache|myalgia|body pain|muscle ache/i },
+    { id: "breathless", say: ["breathless(?:ness)?", "short(?:ness)? of breath", "sob", "cannot breathe(?: properly)?", "can't breathe(?: properly)?", "cant breathe(?: properly)?", "difficulty breathing", "chesty", "breathing difficult(?:y)?", "chest tight(?:ness)?"], line: /\bSOB\b|breathless|shortness of breath|dyspn|breathing difficult/i },
+    { id: "chestPain", say: ["chest pain", "chest painful", "pain (?:in|on) (?:the )?chest"], line: /chest pain/i },
+    { id: "rash", say: ["rash(?:es)?", "red spots"], line: /\brash/i },
+    { id: "itch", say: ["itch(?:y|ing|iness)?"], line: /\bitch|prurit/i },
+    { id: "poorIntake", say: ["cannot eat", "can't eat", "cant eat", "no appetite", "poor appetite", "loss of appetite", "lost appetite", "not eating", "don't feel like eating", "dont feel like eating", "eat (?:very )?little", "poor oral intake", "cannot keep (?:food|anything) down"], absent: ["eating (?:well|ok|okay|fine|normal(?:ly)?)", "can eat", "appetite (?:ok|okay|good|normal|fine)", "tolerating (?:well|orally|oral(?:ly)?)", "drinking (?:well|ok|okay)"], line: /\bappetite|\bLOA\b|oral intake/i, inverseLine: /able to tolerate|tolerat(?:e|ing) (?:well )?oral|tolerat(?:e|ing) well|eating well|appetite (?:ok|good|normal)/i },
+    { id: "insomnia", say: ["cannot sleep", "can't sleep", "cant sleep", "insomnia", "trouble sleeping", "poor sleep", "not sleeping"], absent: ["sleeping (?:well|ok|okay|fine)", "can sleep"], line: /insomnia|\bsleep/i, inverseLine: /sleeping well|sleep (?:ok|well|normal)/i },
+    { id: "fatigue", say: ["tired(?:ness)?", "lethargic", "lethargy", "fatigue", "no energy", "weak(?:ness)?"], line: /lethargy|lethargic|fatigue|tired/i },
+    { id: "constipation", say: ["constipat(?:ed|ion)", "cannot pass motion", "can't pass motion", "hard stools?"], line: /constipat/i },
+    { id: "dysuria", say: ["dysuria", "pain(?:ful)? (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "burning (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "pain passing urine"], line: /dysuria/i },
+    { id: "wheeze", say: ["wheez(?:e|y|ing)"], line: /wheez/i },
+    { id: "earPain", say: ["ear (?:pain|ache|painful)", "earache"], line: /ear pain|otalgia|earache/i },
+  ];
+  for (const c of CONCEPTS) {
+    c.sayRe = new RegExp("\\b(?:" + c.say.join("|") + ")\\b", "g");
+    c.absentRe = c.absent ? new RegExp("\\b(?:" + c.absent.join("|") + ")\\b", "g") : null;
+  }
+
+  // Multi-word cues first so "no have" / "never have" are one cue and the
+  // "have" inside them is not read as a presence word.
+  const NEG_CUE_RE = /\b(?:don't have|dont have|dun have|do not have|never have|never had|no have|didn't have|didnt have|did not have|doesn't have|does not have|negative for|no more|didn't|didnt|did not|doesn't|doesnt|does not|denies|denied|deny|without|nothing|neither|never|none|nil|nor|not|no)\b/g;
+  const POS_CUE_RE = /\b(?:got|have|has|having|had|still|with|complain(?:s|ing)? of|c\/o|a\/w|now got|also)\b/g;
+  const UNSURE_RE = /\b(?:not sure|unsure|maybe|don't know|dont know|dunno|or not|unclear|cannot remember|can't remember)\b/;
+  const RESOLVED_RE = /\b(?:ok now|now ok|okay now|now okay|recovered|resolved|gone|no more|better now|now better|settled|stopped)\b/;
+
+  function findMentions(clause) {
+    const out = [];
+    for (const c of CONCEPTS) {
+      c.sayRe.lastIndex = 0;
+      let m;
+      while ((m = c.sayRe.exec(clause)) !== null) {
+        out.push({ concept: c.id, start: m.index, end: m.index + m[0].length, text: m[0], absentPhrase: false });
+      }
+      if (c.absentRe) {
+        c.absentRe.lastIndex = 0;
+        while ((m = c.absentRe.exec(clause)) !== null) {
+          out.push({ concept: c.id, start: m.index, end: m.index + m[0].length, text: m[0], absentPhrase: true });
+        }
+      }
+    }
+    // Drop a mention fully inside a longer one ("cough" inside "chesty cough").
+    out.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+    const kept = [];
+    for (const m of out) {
+      if (kept.some((k) => m.start >= k.start && m.end <= k.end && !(m.concept !== k.concept && k.concept === "phlegm" && m.concept === "cough"))) continue;
+      kept.push(m);
+    }
+    return kept;
+  }
+
+  // Polarity of one mention: negated if a negation cue sits before it in
+  // the same clause with no presence cue in between, and the scope has
+  // not been broken by a comma that starts a new finding with a number.
+  function mentionPolarity(clause, mention) {
+    if (mention.absentPhrase) return -1;
+    const before = clause.slice(0, mention.start);
+    // A negation word inside the phrase itself ("no appetite", "cannot eat")
+    // is part of the symptom, not a denial.
+    let lastNeg = -1;
+    NEG_CUE_RE.lastIndex = 0;
+    let m;
+    while ((m = NEG_CUE_RE.exec(before)) !== null) lastNeg = m.index + m[0].length;
+    if (lastNeg < 0) return 1;
+    const between = before.slice(lastNeg);
+    POS_CUE_RE.lastIndex = 0;
+    if (POS_CUE_RE.test(between)) return 1;
+    // "no fever, vomit 3 times": a comma followed by a finding that carries
+    // a number or is long ends the denial's scope.
+    const parts = between.split(",");
+    for (let k = 1; k < parts.length; k++) {
+      const seg = k === parts.length - 1 ? parts[k] + clause.slice(mention.start).split(",")[0] : parts[k];
+      if (/\d/.test(seg) || wordCount(seg) > 4) return 1;
+    }
+    return -1;
+  }
+
+  // "but not today", "now ok already", "no more": a clause made only of
+  // denial / time / recovery words reverses the clause before it.
+  const REVERSAL_WORDS = /\b(?:no|not|nil|never|none|more|anymore|any|today|now|tonight|this|morning|afternoon|evening|night|since|then|after|that|it|is|was|ok|okay|fine|better|well|recovered|resolved|gone|settled|stopped|the|and|already|yet|still|same|day|week|last|yesterday|have|has|had|got|dont|don't|didn't|did)\b/g;
+  function isBareReversal(clause) {
+    const rest = clause.replace(REVERSAL_WORDS, " ").replace(/[^a-z0-9]+/g, "");
+    if (rest) return false;
+    NEG_CUE_RE.lastIndex = 0;
+    return NEG_CUE_RE.test(clause) || RESOLVED_RE.test(clause) || /\b(?:ok|okay|fine|better)\b/.test(clause);
+  }
+
+  function parseDurationIn(clause) {
+    let m = clause.match(/\b(\d+(?:\.\d+)?)\s*(days?|d|weeks?|wks?|months?|mths?)\b(?:\s*ago)?/);
+    if (m) {
+      const n = Number(m[1]);
+      const u = /^w/.test(m[2]) ? "w" : /^m/.test(m[2]) ? "m" : "d";
+      return { n, unit: u };
+    }
+    if (/\bday before yesterday\b/.test(clause)) return { n: 2, unit: "d" };
+    if (/\b(?:since )?(?:yesterday|last night|ytd)\b/.test(clause)) return { n: 1, unit: "d" };
+    return null;
+  }
+
+  function durationFor(unit, dur) {
+    if (!dur) return null;
+    const days = dur.unit === "d" ? dur.n : dur.unit === "w" ? dur.n * 7 : dur.n * 30;
+    if (unit === "7") return dur.unit === "d" ? String(dur.n) : dur.unit === "w" ? String(dur.n * 7) : null;
+    if (unit === "52") return dur.unit === "w" ? String(dur.n) : dur.unit === "d" && days % 7 === 0 ? String(days / 7) : null;
+    if (unit === "12") return dur.unit === "m" ? String(dur.n) : null;
+    return null;
+  }
+
+  // Counts: "vomit 3 times", "lao sai 5 times", "x3", "3 episodes".
+  function countsIn(clause) {
+    const out = [];
+    const re = /\b(\d+)\s*(?:times?|episodes?|bouts?|x\b)(?!\s+(?:a|per)\s+day)(?!\s+daily)|\bx\s*(\d+)\b(?!\s*(?:days?|weeks?|\/))/g;
+    let m;
+    while ((m = re.exec(clause)) !== null) out.push({ n: m[1] || m[2], at: m.index });
+    return out;
+  }
+
+  function parseVitals(t) {
+    const v = {};
+    let m = t.match(/\b(?:t\s*max|tmax|max(?:imum)? temp(?:erature)?|highest(?: temp(?:erature)?)?|fever (?:up to|of|until))\s*(?:is|was|of|:|up to)?\s*(3[4-9](?:\.\d)?|4[0-2](?:\.\d)?)\b/);
+    if (m) v.tmax = m[1];
+    m = t.match(/\b(?:temp(?:erature)?|t)\s*(?:is|was|of|:|now)?\s*(3[4-9](?:\.\d)?|4[0-2](?:\.\d)?)\b/);
+    if (m) v.temp = m[1];
+    else {
+      m = t.match(/\bfever\s*(?:of|is|was)?\s*(3[7-9](?:\.\d)?|4[0-2](?:\.\d)?)\b/);
+      if (m && !v.tmax) v.temp = m[1];
+    }
+    m = t.match(/\b(?:bp|blood pressure)\s*(?:is|was|of|:)?\s*(\d{2,3})\s*\/\s*(\d{2,3})\b/);
+    if (m) v.bp = m[1] + "/" + m[2];
+    m = t.match(/\b(?:hr|heart rate|pulse(?: rate)?)\s*(?:is|was|of|:)?\s*(\d{2,3})\b/);
+    if (m) v.hr = m[1];
+    m = t.match(/\b(?:spo2|sp o2|sats?|saturation|oxygen(?: level)?|o2)\s*(?:is|was|of|:)?\s*(\d{2,3})\s*%?/);
+    if (m && Number(m[1]) <= 100) v.spo2 = m[1];
+    m = t.match(/\b(?:rr|resp(?:iratory)? rate)\s*(?:is|was|of|:)?\s*(\d{1,2})\b/);
+    if (m) v.rr = m[1];
+    m = t.match(/\bpain (?:score|scale)\s*(?:is|was|of|:)?\s*(\d{1,2})\b/);
+    if (m && Number(m[1]) <= 10) v.pain = m[1];
+    return v;
+  }
+
+  function cleanListText(s) {
+    return String(s || "")
+      .replace(/\b(?:and|also|only)\s*$/g, "")
+      .replace(/^\s*(?:to|of|is|was|the)\s+/g, "")
+      .replace(/[.,;\s]+$/g, "")
+      .replace(/^[.,;\s]+/g, "")
+      .trim();
+  }
+
+  function parseAllergy(t) {
+    if (/\b(?:no known drug allerg(?:y|ies)|no drug allerg(?:y|ies)|no allerg(?:y|ies)|nkda|nka|not allergic to (?:any|anything)|no known allerg(?:y|ies)|don't have (?:any )?allerg(?:y|ies)|dont have (?:any )?allerg(?:y|ies)|never have allerg(?:y|ies)|no have allerg(?:y|ies))\b/.test(t)) {
+      return { none: true };
+    }
+    const items = [];
+    const re = /\b(?:allergic to|allergy to|allergies to|allergy is|allergic is)\s+([a-z0-9 ,\/-]+?)(?=[.;\n]|\s+(?:but|and got|got|no|since|for)\b|$)/g;
+    let m;
+    while ((m = re.exec(t)) !== null) {
+      const s = cleanListText(m[1]);
+      if (s && !/^(?:any|anything|nothing)$/.test(s)) items.push(s);
+    }
+    const re2 = /\b([a-z]{4,}(?: [a-z]{4,})?) allergy\b/g;
+    while ((m = re2.exec(t)) !== null) {
+      const s = m[1].replace(/^(?:drug|food|known|got|has|have|no)\s+/, "").trim();
+      if (s && !/^(?:drug|food|known|any|skin|nasal|dust)$/.test(s) && !items.includes(s)) items.push(s);
+    }
+    return items.length ? { items } : null;
+  }
+
+  function parsePmhx(t) {
+    if (/\b(?:no (?:past )?medical (?:history|problems?|conditions?|illness(?:es)?)|no pmhx?|no chronic (?:illness(?:es)?|disease|conditions?|medical problems?)|no medical background|no history of (?:any )?(?:illness|medical problems?)|healthy (?:otherwise|person)|otherwise healthy|no past history)\b/.test(t)) {
+      return { none: true };
+    }
+    const items = [];
+    const re = /\b(?<!family )(?<!travel )(?<!contact )(?:past medical history of|past history of|history of|hx of|known (?:case of|history of)?|background of|pmhx(?: of| is)?|got history of)\s+([a-z0-9 ,\/-]+?)(?=[.;\n]|\s+(?:but|no|since|for|on|and got|got)\b|$)/g;
+    let m;
+    while ((m = re.exec(t)) !== null) {
+      const pre = t.slice(Math.max(0, m.index - 10), m.index);
+      if (/\b(?:no|nil|denies|never)\s*$/.test(pre)) continue;
+      const s = cleanListText(m[1]);
+      if (s && !/^(?:any|anything|nothing|similar|this)$/.test(s)) items.push(s);
+    }
+    return items.length ? { items } : null;
+  }
+
+  const FREQ_PHRASES = [
+    [/\b(?:four times (?:a|per) day|4 times (?:a|per) day|qds|qid|4 times daily)\b/, "QDS"],
+    [/\b(?:three times (?:a|per) day|3 times (?:a|per) day|tds|tid|3 times daily)\b/, "TDS"],
+    [/\b(?:twice (?:a|per) day|2 times (?:a|per) day|two times (?:a|per) day|twice daily|bd|bid|2 times daily|morning and night)\b/, "BD"],
+    [/\b(?:at night|every night|night time|nighttime|before (?:bed|sleep)|bedtime|nightly|on)\b/, "ON"],
+    [/\b(?:in the morning|every morning|om)\b/, "OM"],
+    [/\b(?:once (?:a|per) day|1 time (?:a|per) day|once daily|daily|every day|od)\b/, "OD"],
+    [/\b(?:as needed|when needed|when necessary|if needed|when required|prn)\b/, "PRN"],
+  ];
+
+  const MED_STOP = /^(?:oral|ora|topical|tabs?|tablets?|caps?|capsules?|syrup|cream|ointment|gel|drops?|drop|spray|patch|plaster|empirical|antibiotics?|antibiotic|steroids?|antifungal|antihistamines?|paste|solution|suspension|lotion|nasal|eye|ear|both|eyes|vials?|sachets?|puffs?|inhaler|then|with|and|for|each|daily|limit|before|after|hours?|weeks?|days?|sleep|best|max|not|exceeding|to|in)$/;
+  // Drug names on a medication line: words before the first number plus
+  // names in brackets ("zopiclone (imovane)").
+  function medAliases(body) {
+    const t = String(body || "").toLowerCase();
+    const aliases = new Set();
+    const paren = t.match(/\(([a-z][a-z \-]{3,})\)/g) || [];
+    for (const p of paren) {
+      for (const w of p.replace(/[()]/g, "").split(/\s+/)) if (w.length >= 4 && !MED_STOP.test(w)) aliases.add(w);
+    }
+    const head = t.replace(/\([^)]*\)/g, " ").split(/\d/)[0];
+    for (const w of head.match(/[a-z][a-z\-]{3,}/g) || []) if (!MED_STOP.test(w)) aliases.add(w);
+    return Array.from(aliases);
+  }
+
+  const GENERAL_PMHX_RE = /^(?:pmhx?|pmh|past medical history|past hx|medical history)\s*[:\-]?\s*(?:nil|none|nad|-|nil significant|no significant)?\.?$|^(?:no|nil)\s+(?:significant\s+)?(?:pmhx?|pmh|past medical history|medical history)\.?$/i;
+  function joinItems(items) {
+    return items.join(", ").replace(/\s+and\s+/g, ", ").replace(/\s*,\s*,?\s*/g, ", ");
+  }
+
+  // Template lines grouped by section, so history keywords do not tick
+  // or untick exam / plan / advice lines.
+  const PLAN_HEADINGS = /^(?:imp|impression|plan|plans|advice|dx|diagnosis)$/;
+  const EXAM_HEADINGS = /^(?:o\/e|oe|on examination|exam|examination)$/;
+
+  function lineSections(parsed) {
+    let section = "hx";
+    const map = {};
+    for (const line of parsed.lines) {
+      if (line.type === "heading") {
+        const h = line.heading;
+        if (PLAN_HEADINGS.test(h)) section = "plan";
+        else if (EXAM_HEADINGS.test(h)) section = "exam";
+        else section = "hx";
+        continue;
+      }
+      if (line.id) map[line.id] = section;
+    }
+    return map;
+  }
+
+  function lineConcepts(line) {
+    const body = String(line.body || "");
+    const out = [];
+    for (const c of CONCEPTS) {
+      if (c.line.test(body) || (c.inverseLine && c.inverseLine.test(body))) out.push(c.id);
+    }
+    // "no abdo pain" mentions "pain" but not the other pain concepts.
+    return out;
+  }
+
+  function lineAssertsAbsence(line) {
+    const body = String(line.body || "").trim();
+    if (line.polarity && line.polarity.kind === "negative") return true;
+    if (/^(?:no|nil|not|denies|denied|without|-ve|negative)\b/i.test(body)) return true;
+    for (const c of CONCEPTS) if (c.inverseLine && c.inverseLine.test(body)) return true;
+    return false;
+  }
+
+  // A field's own label, else the words just before it ("BP ___").
+  function fieldLabel(line, field) {
+    if (field.label) return String(field.label).trim();
+    const segs = line.segments || [];
+    const i = segs.indexOf(field);
+    const prev = i > 0 ? segs[i - 1] : null;
+    if (!prev || prev.type !== "text") return "";
+    const m = prev.text.replace(/[\s:=\-]+$/, "").match(/([A-Za-z][A-Za-z0-9 ]{0,24})$/);
+    return m ? m[1].trim() : "";
+  }
+
+  function cloneState(state) {
+    const s = state || {};
+    const copy = (o) => Object.assign({}, o || {});
+    const options = {};
+    for (const k of Object.keys(s.options || {})) options[k] = copy(s.options[k]);
+    return { included: copy(s.included), values: copy(s.values), options, details: copy(s.details) };
+  }
+
+  function applyDictation(parsed, state, text) {
+    const next = cloneState(state);
+    const changes = [];
+    const flags = [];
+    const flagLineIds = [];
+    function flag(line) {
+      if (flagLineIds.indexOf(line.id) !== -1) return;
+      flagLineIds.push(line.id);
+      flags.push(linePreviewTextInternal(line));
+    }
+    const raw = String(text || "");
+    if (!raw.trim() || !parsed) return { state: next, changes, flags, flagLineIds: [], summary: "Nothing to match" };
+    const norm = normalizeDictation(raw);
+    const clauses = splitClauses(norm);
+
+    // 1. Evidence per concept.
+    const ev = {};
+    function note(concept, pol, clause, mention) {
+      const e = ev[concept] || (ev[concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] });
+      if (pol > 0) e.pos += 1;
+      else e.neg += 1;
+      e.clauses.push(clause);
+      e.mentions.push({ clause, mention, pol });
+    }
+    let prevConcepts = [];
+    for (const clause of clauses) {
+      const mentions = findMentions(clause);
+      if (UNSURE_RE.test(clause)) {
+        for (const m of mentions) (ev[m.concept] || (ev[m.concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+        prevConcepts = mentions.map((m) => m.concept);
+        continue;
+      }
+      if (!mentions.length) {
+        // "fever yesterday but not today", "... now ok already": a denial
+        // or resolution with no symptom of its own contradicts the
+        // previous clause, so those findings are left alone.
+        if (isBareReversal(clause) && prevConcepts.length) {
+          for (const c of prevConcepts) (ev[c] || (ev[c] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+        }
+        continue;
+      }
+      for (const m of mentions) {
+        let pol = mentionPolarity(clause, m);
+        if (pol > 0 && RESOLVED_RE.test(clause.slice(m.end))) {
+          (ev[m.concept] || (ev[m.concept] = { pos: 0, neg: 0, unsure: false, clauses: [], mentions: [] })).unsure = true;
+          continue;
+        }
+        note(m.concept, pol, clause, m);
+      }
+      prevConcepts = mentions.map((m) => m.concept);
+    }
+    function polarityOf(concept) {
+      const e = ev[concept];
+      if (!e || e.unsure) return e && e.unsure ? "conflict" : null;
+      if (e.pos && e.neg) return "conflict";
+      if (e.pos) return "present";
+      if (e.neg) return "absent";
+      return null;
+    }
+    // Qualifiers (duration / count) for a present concept, from the
+    // clauses that mention it positively.
+    function qualifiersFor(concept) {
+      const e = ev[concept];
+      if (!e) return {};
+      const q = {};
+      for (const { clause, mention, pol } of e.mentions) {
+        if (pol <= 0) continue;
+        const d = parseDurationIn(clause);
+        if (d && !q.duration) q.duration = d;
+        const counts = countsIn(clause);
+        if (counts.length && !q.count) {
+          // nearest count after this mention, else the nearest before
+          const all = findMentions(clause);
+          const after = counts.filter((c) => c.at >= mention.end);
+          const pick = after.find((c) => !all.some((o) => o !== mention && o.start > mention.end && o.start < c.at)) ||
+            counts.filter((c) => c.at < mention.start).pop();
+          if (pick) q.count = pick.n;
+        }
+      }
+      return q;
+    }
+
+    const sections = lineSections(parsed);
+    const vitals = parseVitals(norm);
+    const allergy = parseAllergy(norm);
+    const pmhx = parsePmhx(norm);
+
+    function setIncluded(line, on, why) {
+      const before = next.included[line.id] !== false;
+      if (before === on) return;
+      next.included[line.id] = on;
+      changes.push({ type: "tick", lineId: line.id, from: before, to: on, label: linePreviewTextInternal(line), why });
+    }
+    function setValue(line, field, value, why) {
+      const v = String(value);
+      const before = next.values[field.id] == null ? "" : String(next.values[field.id]);
+      if (before === v) return;
+      next.values[field.id] = v;
+      changes.push({ type: "value", lineId: line.id, fieldId: field.id, from: before, to: v, label: field.label || "", why });
+    }
+    function setDetails(line, value, why) {
+      const v = String(value);
+      const before = next.details[line.id] || "";
+      if (before === v) return;
+      next.details[line.id] = v;
+      changes.push({ type: "details", lineId: line.id, from: before, to: v, label: linePreviewTextInternal(line), why });
+    }
+    function fieldsOf(line) {
+      return (line.segments || []).filter((s) => s.type === "field");
+    }
+    function isTempLabel(l) { return /^(?:t|temp|temperature)$/i.test(String(l || "").trim()); }
+
+    let lastConceptLine = null;
+    for (const line of parsed.lines) {
+      if (line.type !== "item") continue;
+      const section = sections[line.id] || "hx";
+      const pol = line.polarity || { kind: "omit" };
+      const fields = fieldsOf(line);
+
+      // Allergy / PMHx lines.
+      if (pol.kind === "allergy" && allergy) {
+        if (allergy.none) setIncluded(line, true, "no known drug allergies");
+        else {
+          setIncluded(line, false, "allergy");
+          setDetails(line, joinItems(allergy.items), "allergy");
+        }
+        continue;
+      }
+      if (pol.kind === "pmhx" && pmhx && GENERAL_PMHX_RE.test(String(line.body || "").trim())) {
+        if (pmhx.none) setIncluded(line, true, "no past medical history");
+        else {
+          setIncluded(line, false, "past medical history");
+          setDetails(line, joinItems(pmhx.items), "past medical history");
+        }
+        continue;
+      }
+
+      // Vitals, any section.
+      if (pol.detailsMode === "vital") {
+        const key = pol.vital;
+        const val = key === "temp" ? (vitals.temp || vitals.tmax) : vitals[key];
+        if (val) {
+          setIncluded(line, false, "vital");
+          setDetails(line, val, "vital");
+        }
+      }
+      for (const f of fields) {
+        const lab = fieldLabel(line, f);
+        let val = null;
+        if (/^tmax$/i.test(lab)) val = vitals.tmax || vitals.temp;
+        else if (isTempLabel(lab)) val = vitals.temp || (section !== "exam" ? vitals.tmax : null);
+        else if (/^bp$/i.test(lab)) val = vitals.bp;
+        else if (/^(?:hr|pr|pulse)$/i.test(lab)) val = vitals.hr;
+        else if (/^spo2$/i.test(lab)) val = vitals.spo2;
+        else if (/^rr$/i.test(lab)) val = vitals.rr;
+        else if (/^pain (?:score|scale)$/i.test(lab)) val = vitals.pain;
+        if (val && (f.kind === "number" || f.kind === "text") && !f.clock) {
+          setValue(line, f, val, "vital");
+          if (next.included[line.id] === false && fieldsLiveWhenUnticked(line)) setIncluded(line, true, "vital");
+        }
+      }
+
+      // Medication lines: dose / frequency / days when the drug is named.
+      const freqField = fields.find((f) => f.kind === "freq");
+      const doseFields = fields.filter((f) => f.kind === "number" && /^(?:mg|mcg|g|ml|mls|iu|units?|%)$/i.test(f.label || ""));
+      if (freqField || doseFields.length || fields.some((f) => f.label === "times/day")) {
+        const aliases = medAliases(line.body);
+        const medSegs = [];
+        for (const clause of clauses) for (const seg of clause.split(/,|\band\b|\bthen\b|\bplus\b/)) if (seg.trim()) medSegs.push(seg);
+        for (const clause of medSegs) {
+          const hit = aliases.find((a) => new RegExp("\\b" + a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(clause));
+          if (!hit) continue;
+          const after = clause.slice(clause.indexOf(hit) + hit.length);
+          const dm = after.match(/\b(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|mls|iu|units?)\b/);
+          if (dm) {
+            const df = doseFields.find((f) => f.label.toLowerCase().replace(/s$/, "") === dm[2].replace(/s$/, "")) || (doseFields.length === 1 ? doseFields[0] : null);
+            if (df) setValue(line, df, dm[1], "medication dose");
+          }
+          const fq = FREQ_PHRASES.find(([re]) => re.test(after));
+          if (fq && freqField && freqField.options.indexOf(fq[1]) !== -1) setValue(line, freqField, fq[1], "medication frequency");
+          const perDay = after.match(/\b(\d)\s*times\s+(?:a|per)\s+day\b/);
+          const tpd = fields.find((f) => f.label === "times/day");
+          if (perDay && tpd) setValue(line, tpd, perDay[1], "medication frequency");
+          const days = after.match(/\bfor\s+(\d+)\s*(days?|weeks?)\b/);
+          if (days) {
+            const df2 = fields.find((f) => f.kind === "number" && /^(?:x\s+)?days?$/i.test(f.label || "") && /^d/.test(days[2])) ||
+              fields.find((f) => f.kind === "number" && /^(?:x\s+)?weeks?$/i.test(f.label || "") && /^w/.test(days[2]));
+            if (df2) setValue(line, df2, days[1], "medication days");
+          }
+          setIncluded(line, true, "medication mentioned");
+          break;
+        }
+        continue;
+      }
+
+      if (section !== "hx") continue;
+
+      // Symptom lines.
+      let concepts = lineConcepts(line);
+      const absenceLine = lineAssertsAbsence(line);
+      // Y/N lines use their own label as the keyword.
+      const yn = fields.find((f) => f.kind === "yn");
+      if (yn) {
+        const labelRe = new RegExp("\\b" + String(yn.label).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b");
+        let p = 0;
+        let n = 0;
+        for (const clause of clauses) {
+          const m = clause.match(labelRe);
+          if (!m) continue;
+          const pp = mentionPolarity(clause, { start: m.index, end: m.index + m[0].length });
+          if (pp > 0) p += 1;
+          else n += 1;
+        }
+        if (p && !n) setValue(line, yn, "yes", "Y/N");
+        else if (n && !p) setValue(line, yn, "no", "Y/N");
+        continue;
+      }
+
+      if (!concepts.length) {
+        // Sub-bullets ("-total times 4") inherit the previous symptom line
+        // for counts / durations only; they are never ticked from it.
+        if (line.bullet && lastConceptLine) {
+          const q = qualifiersFor(lastConceptLine.concept);
+          if (polarityOf(lastConceptLine.concept) === "present" && q.count) {
+            const cf = fields.find((f) => f.kind === "number" && /^times$/i.test(f.label || "")) ||
+              fields.find((f) => f.kind === "text" && /^times$/i.test(f.label || ""));
+            if (cf) {
+              setValue(line, cf, q.count, "count");
+              if (next.included[line.id] === false) setIncluded(line, true, "count");
+            }
+          }
+        }
+        // Ad-hoc keyword: a short denial or "a/w X" line matches its own words.
+        const stem = adHocStem(line);
+        if (!stem) continue;
+        const adhoc = adHocPolarity(stem, clauses);
+        if (!adhoc) continue;
+        if (adhoc === "conflict") continue;
+        if (absenceLine) {
+          if (adhoc === "absent") setIncluded(line, true, "denied");
+          else setIncluded(line, false, "reported");
+        } else if (adhoc === "present") setIncluded(line, true, "reported");
+        else setIncluded(line, false, "denied");
+        continue;
+      }
+
+      if (!line.bullet || !lastConceptLine) lastConceptLine = { line, concept: concepts[0] };
+      else if (concepts.length) lastConceptLine = { line, concept: concepts[0] };
+
+      const evid = concepts.map((c) => ({ c, p: polarityOf(c) }));
+      if (evid.some((e) => e.p === "conflict")) {
+        flag(line);
+        continue;
+      }
+      if (!evid.some((e) => e.p)) continue;
+
+      // A-or-B chips and side chips on the line.
+      for (const f of fields) {
+        if (f.kind !== "pick") continue;
+        const choice = pickFromDictation(f, clauses, line);
+        if (choice) setValue(line, f, choice, "pick");
+      }
+
+      // What the line itself says about each symptom ("brown loose stools,
+      // nil PR bleed" = diarrhoea present, PR bleed absent), compared with
+      // what was dictated.
+      const says = lineConceptPolarity(line, concepts);
+      const agree = evid.filter((e) => e.p && (e.p === "present") === (says[e.c] > 0));
+      const disagree = evid.filter((e) => e.p && (e.p === "present") !== (says[e.c] > 0));
+      const ticked = next.included[line.id] !== false;
+
+      if (!disagree.length) {
+        // Everything dictated matches the line: keep or tick it, and fill
+        // its boxes from the first reported symptom.
+        if (!ticked) setIncluded(line, true, "matches dictation");
+        const present = agree.find((e) => e.p === "present");
+        if (present) fillQualifiers(line, fields, present.c);
+        continue;
+      }
+      // Untick only when every symptom on the line was contradicted, so
+      // "no nausea/vomiting" never flips from "vomit 3 times" alone.
+      if (!agree.length && disagree.length === concepts.length) {
+        setIncluded(line, false, "contradicted");
+        if (concepts.length === 1 && pol.kind === "negative" && disagree[0].p === "present") {
+          const q = qualifiersFor(concepts[0]);
+          const bits = [];
+          if (q.count) bits.push("x " + q.count);
+          if (q.duration) bits.push(durationWords(q.duration));
+          if (concepts[0] === "fever" && (vitals.tmax || vitals.temp)) bits.push("Tmax " + (vitals.tmax || vitals.temp));
+          if (bits.length) setDetails(line, bits.join(", "), "details");
+        }
+        continue;
+      }
+      flag(line);
+    }
+
+    function fillQualifiers(line, fields, concept) {
+      const q = qualifiersFor(concept);
+      for (const f of fields) {
+        if (f.kind === "duration") {
+          const v = durationFor(f.durationUnit, q.duration);
+          if (v) setValue(line, f, v, "duration");
+        } else if (f.kind === "number" && /^(?:times|x|x times|x episodes)$/i.test(f.label || "") && q.count) {
+          setValue(line, f, q.count, "count");
+        }
+      }
+      if (concept === "fever") {
+        const tf = fields.find((f) => /^tmax$/i.test(f.label || ""));
+        if (tf && (vitals.tmax || vitals.temp)) setValue(line, tf, vitals.tmax || vitals.temp, "Tmax");
+      }
+    }
+
+    // Side and A-or-B chips on lines with no concept keyword (exam lines
+    // excluded): "c/o right/left/both ear tinnitus" + "left ear".
+    for (const line of parsed.lines) {
+      if (line.type !== "item" || (sections[line.id] || "hx") !== "hx") continue;
+      if (lineConcepts(line).length) continue;
+      for (const f of fieldsOf(line)) {
+        if (f.kind !== "pick") continue;
+        const choice = pickFromDictation(f, clauses, line);
+        if (choice) setValue(line, f, choice, "pick");
+      }
+    }
+
+    const changedFields = new Set(changes.map((c) => c.fieldId || c.lineId));
+    const n = changedFields.size;
+    const summary = n === 0
+      ? "No matching fields found"
+      : n + (n === 1 ? " field updated" : " fields updated") + (flags.length ? "; " + flags.length + " to check" : "");
+    return { state: next, changes, flags, flagLineIds, summary, normalized: norm };
+  }
+
+  function durationWords(d) {
+    const unit = d.unit === "d" ? "day" : d.unit === "w" ? "week" : "month";
+    return d.n + " " + unit + (d.n === 1 ? "" : "s");
+  }
+
+  // +1 / -1 per concept for what a template line asserts.
+  function lineConceptPolarity(line, concepts) {
+    const body = String(line.body || "").toLowerCase();
+    const out = {};
+    for (const id of concepts) {
+      const c = CONCEPTS.find((x) => x.id === id);
+      if (c.inverseLine && c.inverseLine.test(line.body)) {
+        out[id] = -1;
+        continue;
+      }
+      const re = new RegExp(c.line.source, "i");
+      const m = body.match(re);
+      if (!m) {
+        out[id] = 1;
+        continue;
+      }
+      // Commas in a template line separate findings, so a denial only
+      // reaches across "/" lists ("No cough/runny nose/sore throat").
+      const clause = body.slice(0, m.index).split(/[,.;]/).pop() + body.slice(m.index);
+      const at = clause.length - (body.length - m.index);
+      out[id] = mentionPolarity(clause, { start: at, end: at + m[0].length });
+      if (out[id] > 0 && /^\s*(?:no|nil)\b/.test(body) && body.indexOf(",") === -1) out[id] = -1;
+    }
+    return out;
+  }
+
+  const SIDE_ALIASES = { right: "right", rt: "right", left: "left", lt: "left", both: "both", bilateral: "both", bilat: "both" };
+
+  function pickFromDictation(field, clauses, line) {
+    const opts = field.options || [];
+    const sideOpts = opts.filter((o) => SIDE_ALIASES[o.toLowerCase()]);
+    if (sideOpts.length === opts.length && opts.length) {
+      // Side chips: only from a clause that shares a content word with the
+      // line ("left ear" for "... ear tinnitus").
+      const content = line ? String(line.body || "").toLowerCase().match(/[a-z]{3,}/g) || [] : [];
+      const words = content.filter((w) => !SIDE_ALIASES[w] && !/^(?:c\/o|with|and|the|sided|side|over|of)$/.test(w));
+      const found = new Set();
+      for (const clause of clauses) {
+        if (line && !words.some((w) => new RegExp("\\b" + w).test(clause))) continue;
+        const m = clause.match(/\b(right|rt|left|lt|both|bilateral|bilat)\b/g);
+        if (m) m.forEach((s) => found.add(SIDE_ALIASES[s]));
+      }
+      if (found.size !== 1) return null;
+      const want = Array.from(found)[0];
+      return opts.find((o) => SIDE_ALIASES[o.toLowerCase()] === want) || null;
+    }
+    if (opts.length !== 2) return null;
+    // A-or-B: words unique to one option ("brown"/"loose" vs "watery").
+    const words = opts.map((o) => o.toLowerCase().match(/[a-z]{3,}/g) || []);
+    const uniq = words.map((ws, i) => ws.filter((w) => !words[1 - i].includes(w) && !/^(?:stools?|the|and)$/.test(w)));
+    const hits = uniq.map((ws) => clauses.some((clause) => ws.some((w) => {
+      const m = clause.match(new RegExp("\\b" + w.replace(/s$/, "") + "s?\\b"));
+      return m && mentionPolarity(clause, { start: m.index, end: m.index + m[0].length }) > 0;
+    })));
+    if (hits[0] && !hits[1]) return opts[0];
+    if (hits[1] && !hits[0]) return opts[1];
+    return null;
+  }
+
+  // A short keyword from a line with no known concept: "no PR bleed" ->
+  // "pr bleed", "a/w tearing" -> "tearing". Only 1-3 words.
+  function adHocStem(line) {
+    const body = String(line.body || "").trim().toLowerCase().replace(/\s+/g, " ");
+    let m = body.match(/^(?:no|nil|denies|denied)\s+([a-z][a-z \/-]*?)\s*\.?$/);
+    if (!m) m = body.match(/^(?:a\/w|c\/o|with|complains of)\s+([a-z][a-z \/-]*?)\s*\.?$/);
+    if (!m) return null;
+    const stem = m[1].trim();
+    if (stem.indexOf("/") !== -1) return null;
+    if (wordCount(stem) > 3 || stem.length < 4) return null;
+    if (/\b(?:history|medications?|travel|contact|allerg|pmhx|symptoms?|issues?|problems?|signs?|changes?|recent|previous|other)\b/.test(stem)) return null;
+    return stem;
+  }
+
+  function adHocPolarity(stem, clauses) {
+    const re = new RegExp("\\b" + stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b");
+    let p = 0;
+    let n = 0;
+    for (const clause of clauses) {
+      if (UNSURE_RE.test(clause)) continue;
+      const m = clause.match(re);
+      if (!m) continue;
+      const pp = mentionPolarity(clause, { start: m.index, end: m.index + m[0].length });
+      if (pp > 0) p += 1;
+      else n += 1;
+    }
+    if (p && n) return "conflict";
+    if (p) return "present";
+    if (n) return "absent";
+    return null;
+  }
+
   return {
     parseTemplate,
     defaultState,
@@ -1729,6 +2548,7 @@
     classifyPolarity,
     describeLine,
     setFieldValue,
+    applyDictation,
     fieldsLiveWhenUnticked,
     FREQ_OPTIONS,
     // Exported for tests
@@ -1749,6 +2569,14 @@
       isMedLine,
       orLineAllowed,
       classifyNormalVital,
+      normalizeDictation,
+      splitClauses,
+      findMentions,
+      mentionPolarity,
+      parseVitals,
+      parseAllergy,
+      parsePmhx,
+      medAliases,
     },
   };
 });

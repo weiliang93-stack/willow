@@ -130,12 +130,21 @@ const fillResetBtn = document.getElementById("fillResetBtn");
 const fillCopyBtn = document.getElementById("fillCopyBtn");
 const fillCopyIcon = document.getElementById("fillCopyIcon");
 const fillCopyLabel = document.getElementById("fillCopyLabel");
+const fillDictate = document.getElementById("fillDictate");
+const fillDictateApply = document.getElementById("fillDictateApply");
+const fillDictateClear = document.getElementById("fillDictateClear");
+const fillDictateUndo = document.getElementById("fillDictateUndo");
+const fillDictateSummary = document.getElementById("fillDictateSummary");
 const fillWideQuery = window.matchMedia("(min-width: 900px)");
 
 let editing = false;
 let filling = false;
 let fillCollapsed = false;
 let fillDirty = false;
+// Panel state from just before the last "Fill from dictation", for Undo.
+// Kept in memory only; dictation text is never stored or sent.
+let fillDictateSnapshot = null;
+let fillFlashTimer = null;
 let fillParsed = null;
 let fillState = null;
 let fillSheetHeight = "48%";
@@ -635,6 +644,7 @@ function openFill() {
   fillDirty = false;
   fillParsed = api.parseTemplate(activeTemplate.body);
   fillState = api.defaultState(fillParsed);
+  resetDictate();
   renderFillFields();
   syncFillPreview();
   renderFillChrome();
@@ -650,8 +660,90 @@ function closeFill(opts) {
   fillDirty = false;
   fillParsed = null;
   fillState = null;
+  resetDictate();
   if (fillPreview) fillPreview.value = "";
   renderFillChrome();
+}
+
+function resetDictate() {
+  fillDictateSnapshot = null;
+  if (fillDictate) fillDictate.value = "";
+  if (fillDictateSummary) fillDictateSummary.textContent = "";
+  if (fillDictateUndo) fillDictateUndo.classList.add("hidden");
+}
+
+function cloneFillState(state) {
+  return JSON.parse(JSON.stringify(state));
+}
+
+// Match the dictation box against the panel, on this device only.
+function applyFillDictation() {
+  const api = fillApi();
+  if (!api || !api.applyDictation || !fillParsed || !fillState || !fillDictate) return;
+  const text = fillDictate.value;
+  if (!text.trim()) {
+    fillDictateSummary.textContent = "Nothing to fill yet: dictate or type first.";
+    return;
+  }
+  const before = cloneFillState(fillState);
+  const result = api.applyDictation(fillParsed, fillState, text);
+  if (result.changes.length && fillDirty && !confirm("Filling from dictation replaces your hand-edits to the note preview. Continue?")) return;
+  if (!result.changes.length) {
+    fillDictateSummary.textContent = result.summary + (result.flags.length ? ". Check: " + result.flags.join("; ") : "");
+    flashFillRows([], result.flagLineIds || []);
+    return;
+  }
+  fillDictateSnapshot = before;
+  fillState = result.state;
+  renderFillFields();
+  // A dictation fill replaces hand-edits in the preview, like Reset.
+  syncFillPreview();
+  fillDictateSummary.textContent = result.summary + (result.flags.length ? ". Check: " + result.flags.join("; ") : "");
+  fillDictateUndo.classList.remove("hidden");
+  flashFillRows(result.changes, result.flagLineIds || []);
+}
+
+function flashFillRows(changes, flagLineIds) {
+  if (fillFlashTimer) clearTimeout(fillFlashTimer);
+  fillFields.querySelectorAll(".fill-flash").forEach((el) => el.classList.remove("fill-flash"));
+  fillFields.querySelectorAll(".fill-check").forEach((el) => el.classList.remove("fill-check"));
+  const targets = new Set();
+  for (const c of changes) {
+    const field = c.fieldId ? (document.getElementById("fill-num-" + c.fieldId) || document.getElementById("fill-field-" + c.fieldId)) : null;
+    const el = field ? (field.closest(".fill-num, .fill-pick, .fill-field") || field) : fillFields.querySelector('[data-line-id="' + c.lineId + '"]');
+    if (el) targets.add(el);
+    const row = fillFields.querySelector('[data-line-id="' + c.lineId + '"]');
+    if (row && c.type !== "value") targets.add(row);
+  }
+  targets.forEach((el) => el.classList.add("fill-flash"));
+  for (const id of flagLineIds) {
+    const row = fillFields.querySelector('[data-line-id="' + id + '"]');
+    if (row) row.classList.add("fill-check");
+  }
+  const first = targets.values().next().value;
+  if (first && typeof first.scrollIntoView === "function") {
+    try { first.scrollIntoView({ block: "nearest" }); } catch (err) { /* old browsers */ }
+  }
+  fillFlashTimer = setTimeout(() => {
+    fillFields.querySelectorAll(".fill-flash").forEach((el) => el.classList.remove("fill-flash"));
+  }, 1700);
+}
+
+function undoFillDictation() {
+  if (!fillDictateSnapshot || !fillParsed) return;
+  fillState = fillDictateSnapshot;
+  fillDictateSnapshot = null;
+  renderFillFields();
+  syncFillPreview();
+  fillDictateUndo.classList.add("hidden");
+  fillDictateSummary.textContent = "Undone.";
+}
+
+function clearFillDictation() {
+  if (!fillDictate) return;
+  fillDictate.value = "";
+  fillDictateSummary.textContent = "";
+  fillDictate.focus();
 }
 
 function toggleFillCollapsed() {
@@ -726,6 +818,7 @@ function makePolarityRow(line, api) {
   };
   const included = fillState.included[line.id] !== false;
   row.className = "fill-line fill-polarity-" + desc.kind + (included ? " is-on" : " is-off");
+  row.dataset.lineId = line.id;
   const id = "fill-ctrl-" + line.id;
   const input = document.createElement("input");
   input.type = "checkbox";
@@ -1078,6 +1171,9 @@ function bindEvents() {
   fillCloseBtn.addEventListener("click", () => closeFill());
   fillCollapseBtn.addEventListener("click", toggleFillCollapsed);
   fillResetBtn.addEventListener("click", resetFillPreview);
+  if (fillDictateApply) fillDictateApply.addEventListener("click", applyFillDictation);
+  if (fillDictateClear) fillDictateClear.addEventListener("click", clearFillDictation);
+  if (fillDictateUndo) fillDictateUndo.addEventListener("click", undoFillDictation);
   fillCopyBtn.addEventListener("click", handleFillCopy);
   fillPreview.addEventListener("input", onFillPreviewInput);
   bindFillResize();

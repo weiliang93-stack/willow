@@ -115,10 +115,98 @@ daily` are also left as a single line.
    **Reset note from ticks** throws away the hand-edit and rebuilds
    the note from the ticks and text boxes.
 
+### Dictate (round 6)
+
+The **Dictate** box at the top of the fill panel takes text from your
+device's own dictation. Tap in the box, dictate, then press **Fill from
+dictation**. The panel ticks, unticks and fills only the lines your words
+give evidence for. Everything else stays as it was. Changed lines flash
+briefly and a one-line summary says how many fields changed. Lines left
+for you to check are marked with an amber bar and named in the summary.
+**Undo** puts the panel back to how it was before the fill. **Clear**
+empties the box.
+
+How to dictate:
+
+| Device | How | Language |
+| --- | --- | --- |
+| iPhone / iPad | Tap the mic on the keyboard | Settings → General → Keyboard → Dictation Languages: add **English (Singapore)** |
+| Mac (Safari, Chrome, Edge) | Press **Fn** twice (or the mic key) | System Settings → Keyboard → Dictation → Language: **English (Singapore)** |
+| Windows (any browser) | **Win + H** (voice typing) | Settings → Time & language → Language & region / Speech: English (Singapore) if listed, otherwise English (UK) |
+| Android | Tap the mic on Gboard | Gboard → Voice typing → Languages: English (Singapore) |
+
+Setting the dictation language to English (Singapore) helps with local
+words like "lao sai", "pengsan" and "giddy".
+
+What it understands (all matching is keyword rules in
+`TemplateFill.applyDictation`, in `template-fill.js`):
+
+- **Symptoms, with negation in the same clause.** "no fever", "denies
+  cough", "not vomiting", "without", "nil", "never have", "don't / dun /
+  no have". Clauses split at full stops and at "but / however / though".
+  "no fever, cough or runny nose" denies all three, while "no fever,
+  vomited 4 times" denies only fever.
+- **Contradictions and doubt leave the line alone.** "fever yesterday but
+  not today", "got diarrhoea but now ok already" and "not sure got fever
+  or not" change nothing.
+- **Singlish.** "got fever / got cough got phlegm" mean present. The
+  particles lah, leh, lor, meh, sia, liao, hor and "already" are stripped
+  first, so they never flip a meaning. Phrases understood: lao sai / lau
+  sai / stomach run / loose stools → diarrhoea; throw up → vomiting;
+  pengsan / pen san → syncope; giddy / head spin → giddiness; tummy /
+  stomach pain / stomach jialat → abdominal pain; flu → runny nose; throat
+  itchy → sore throat; chesty / cannot breathe properly → breathless;
+  cannot eat / no appetite → poor intake; cannot sleep → insomnia; body
+  ache / body pain. "Cannot tahan" and "heaty" are ignored. "Lousy" only
+  counts as lao sai when a count, "stool" or "since" follows it.
+- **Durations and counts.** "2 days", "since yesterday / last night" (1
+  day), "3 days ago" go into `x _/7` and `x _/52` boxes. "vomited 4
+  times" and "lao sai 5 times" go into a count box such as `-total times`.
+- **Spoken numbers.** "thirty eight point two" and "38 point 2" both become
+  38.2, "three times" becomes 3, and "130 over 80" becomes 130/80.
+- **Vitals.** Temperature / Tmax, BP, HR / pulse, SpO2 / sats, RR and pain
+  score fill the matching boxes, or the value box on "Temperature
+  afebrile".
+- **Allergies and PMHx.** "no known drug allergies" keeps NKDA ticked.
+  "allergic to penicillin" unticks it and writes `DA: penicillin`.
+  "history of hypertension" fills a general PMHx line. "family history
+  of…" and "no history of…" do not.
+- **Medicines.** When you name the drug: dose (mg / ml), frequency (once a
+  day → OD, twice a day → BD, three times a day → TDS, four times a day →
+  QDS, at night → ON, in the morning → OM, when needed → PRN), and "for N
+  days".
+- **Chips.** It picks an A-or-B option when you say one of its distinctive
+  words ("watery stools"). It picks a side (left / right / both) when you
+  say the side with the line's own words ("left ear"). It sets Y/N from
+  the label ("got heat intolerance").
+
+It changes symptom lines only above the first O/E, Imp or Plan heading,
+so advice text is never touched. A line that lists several symptoms is
+unticked only when every symptom on it was contradicted. "Vomited 3 times"
+against `no nausea/vomiting` is flagged for you, not changed, because
+nausea was not mentioned.
+
+**Privacy.** The matching is plain JavaScript running in the page. It
+makes no network calls, uses no AI and does not use the browser's Web
+Speech API. The dictation text is not saved anywhere: not in
+localStorage, not in Supabase, and not in the note unless you copy it in.
+It is wiped when the panel closes. The box has browser spellcheck turned
+off, because Chrome's "enhanced spell check" can send typed text to
+Google. The e2e test asserts that the page makes no fetch, XHR or beacon
+calls and writes nothing to localStorage while filling. One thing the app
+cannot control is the dictation itself, which is done by your phone or
+computer's operating system. Apple does supported languages on-device on
+recent iPhones and Apple silicon Macs. Otherwise, and for some languages,
+the audio goes to Apple's servers (System Settings → Keyboard →
+Dictation says which applies). Windows voice typing uses Microsoft's
+online speech service. Gboard can work offline once you download the
+offline language pack. If that matters for a consult, type into the box
+instead: the matcher works the same on typed text.
+
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
