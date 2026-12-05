@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205a">
+  <link rel="stylesheet" href="style.css?v=20261205b">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -142,7 +142,7 @@
           <section id="fillDictateBox" class="fill-dictate" aria-label="Dictate">
             <label class="fill-preview-label" for="fillDictate">Dictate</label>
             <textarea id="fillDictate" class="fill-dictate-input" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="sentences" placeholder="e.g. Diarrhoea 2 days, 6 times. Vomit 3 times. No fever. Temp 38.2."></textarea>
-            <p class="fill-dictate-hint">Tap the mic on your keyboard and speak (Mac: press Fn twice; Windows: Win+H). Matched on this device only; nothing is sent or saved.</p>
+            <p class="fill-dictate-hint">Tap the mic on your keyboard and speak (Mac: press Fn twice; Windows: Win+H). Questions and answers are understood. Matched on this device only; nothing is sent or saved.</p>
             <div class="fill-dictate-actions">
               <button id="fillDictateApply" type="button" class="fill-dictate-btn fill-dictate-primary">Fill from dictation</button>
               <button id="fillDictateClear" type="button" class="fill-dictate-btn">Clear</button>
@@ -334,8 +334,8 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261205a"></script>
-  <script src="script.js?v=20261205a"></script>
+  <script src="template-fill.js?v=20261205b"></script>
+  <script src="script.js?v=20261205b"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -420,6 +420,26 @@
         q("#fillDictateClear").click();
         await wait(10);
         out.clearedBox = box.value;
+        // Round 7: doctor questions and patient answers in one transcript.
+        box.value = "any fever? any diarrhoea yes how many days two days how many times five times any vomiting no";
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        q("#fillDictateApply").click();
+        await wait(30);
+        out.qaFilled = pv();
+        out.qaSummary = q("#fillDictateSummary").textContent;
+        out.qaChecks = qa(".fill-check").length;
+        out.qaFlash = qa(".fill-flash").length;
+        out.qaUndoVisible = visible(q("#fillDictateUndo"));
+        q("#fillDictateUndo").click();
+        await wait(30);
+        out.qaAfterUndo = pv();
+        // A question alone changes nothing.
+        box.value = "any fever?";
+        q("#fillDictateApply").click();
+        await wait(30);
+        out.qaQuestionOnly = pv();
+        out.qaQuestionOnlySummary = q("#fillDictateSummary").textContent;
+        out.qaQuestionOnlyUndoHidden = !visible(q("#fillDictateUndo"));
         out.networkCalls = calls;
         window.fetch = origFetch;
         XMLHttpRequest.prototype.open = origOpen;

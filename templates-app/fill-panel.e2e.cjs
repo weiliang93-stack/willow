@@ -279,6 +279,27 @@ test("fill panel round 6: Dictate box at phone width fills, highlights, undoes, 
   assert.equal(r.afterUndo, body, "Undo restores the pre-fill state");
   assert.equal(r.undoHiddenAfter, true);
   assert.equal(r.clearedBox, "");
+  // Round 7: Q&A in the same box
+  assert.equal(r.qaFilled, [
+    "DA: NIL",
+    "Diarrhea x 2/7",
+    "-total times 5",
+    "-brown loose stools or watery stools, nil PR bleed",
+    "-no nausea/vomiting",
+    "-No fever",
+    "O/E:",
+    "Temperature afebrile (According to patient)",
+    "Imp:",
+    "Gastroenteritis",
+  ].join("\n"));
+  assert.match(r.qaSummary, /^2 fields updated; Q&A: 4 applied, 1 flagged; 1 to check\. Check: No fever$/);
+  assert.equal(r.qaChecks, 1, "the unanswered 'any fever' line is amber");
+  assert.ok(r.qaFlash >= 2);
+  assert.equal(r.qaUndoVisible, true);
+  assert.equal(r.qaAfterUndo, body, "Undo restores the pre-fill state after a Q&A fill");
+  assert.equal(r.qaQuestionOnly, body, "a question alone changes nothing");
+  assert.match(r.qaQuestionOnlySummary, /Q&A: 0 applied, 1 flagged/);
+  assert.equal(r.qaQuestionOnlyUndoHidden, true, "nothing changed, so nothing to undo");
   assert.deepEqual(r.networkCalls, [], "no network calls while matching");
   assert.equal(r.lsUnchanged, true, "nothing written to localStorage");
   assert.equal(r.lsHasDictation, false);

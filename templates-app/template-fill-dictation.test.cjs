@@ -232,3 +232,248 @@ test("plan / advice lines are never touched by symptom words", () => {
   const r = run(GASTRO, "no bloody diarrhoea, no high fever");
   has(r.note, "Advised to see doctor if high fever/bloody diarrhoea");
 });
+
+// ---------------------------------------------------------------------
+// Round 7: Q&A reading. The transcript mixes the doctor's questions and
+// the patient's answers, no speaker labels, often no "?".
+// ---------------------------------------------------------------------
+const QDEN = "no fever\nno vomiting\nno diarrhoea\nCough x 1/7";
+
+test("Q&A: a symptom inside a question is not a finding (with and without '?')", () => {
+  for (const [tpl, q, line] of [
+    [URTI, "any fever?", "no fever"],
+    [URTI, "any fever", "no fever"],
+    [URTI, "do you have fever", "no fever"],
+    [URTI, "have you been coughing", "Cough x 1/7"],
+    [URTI, "is there any headache", "no headache"],
+    [URTI, "fever ah?", "no fever"],
+    [URTI, "got fever or not", "no fever"],
+    [URTI, "fever got or not", "no fever"],
+    [URTI, "got headache or not", "no headache"],
+    [URTI, "still got fever?", "no fever"],
+    [QDEN, "any vomiting", "no vomiting"],
+    [QDEN, "did you vomit", "no vomiting"],
+    [GASTRO, "any blood in the stool", "-brown loose stools or watery stools, nil PR bleed"],
+  ]) {
+    const r = run(tpl, q);
+    assert.equal(r.note, r.base, q);
+    assert.equal(r.out.changes.length, 0, q);
+    assert.equal(r.out.qa.applied, 0, q);
+    assert.equal(r.out.qa.flagged, 1, q + " is left for the doctor to check");
+  }
+  // the unanswered line is marked amber
+  const r = run(URTI, "any fever?");
+  assert.ok(r.out.flags.includes("no fever"));
+});
+
+test("Q&A English, punctuated: yes with a duration, no, bare yes", () => {
+  const r = run(URTI, "Any fever? No. Any cough? Yes, three days. Any phlegm? No. Sore throat? Yes.");
+  has(r.note, "Cough x 3/7");
+  has(r.note, "no fever");
+  has(r.note, "Dry");
+  has(r.note, "a/w Sore throat");
+  assert.equal(r.out.qa.applied, 4);
+  assert.equal(r.out.qa.flagged, 0);
+  assert.match(r.out.summary, /^1 field updated; Q&A: 4 applied$/);
+});
+
+test("Q&A English, no punctuation at all", () => {
+  const r = run(URTI, "any fever yes since yesterday any cough yes any runny nose no any sore throat yes");
+  has(r.note, "fever 1 day");
+  lacks(r.note, "no fever");
+  has(r.note, "Cough x 1/7");
+  // runny nose denied but blocked nose never asked: the combined line is left alone and flagged
+  has(r.note, "a/w rhinorrhoea and nasal congestion, clear mucus");
+  assert.deepEqual(r.out.flags, ["a/w rhinorrhoea and nasal congestion, clear mucus"]);
+  assert.equal(r.out.qa.applied, 4);
+});
+
+test("Q&A English: how many times / how many days / since when / how high", () => {
+  let r = run(GASTRO, "any diarrhoea? yes. how many days? two days. how many times? five times. any vomiting? no. any fever? no.");
+  has(r.note, "Diarrhea x 2/7");
+  has(r.note, "-total times 5");
+  has(r.note, "-No fever");
+  has(r.note, "-no nausea/vomiting");
+  assert.equal(r.out.flags.length, 0);
+  assert.match(r.out.summary, /Q&A: 5 applied/);
+  // a bare number after the question
+  r = run(GASTRO, "any diarrhoea yes how many times 6");
+  has(r.note, "-total times 6");
+  // a bare yes, then a bare number or duration as its own sentence
+  r = run(GASTRO, "any diarrhoea? yes. three days. how many times? five times");
+  has(r.note, "Diarrhea x 3/7");
+  has(r.note, "-total times 5");
+  r = run(URTI, "any fever? yes. since when? since yesterday. how high? 38.5");
+  has(r.note, "fever 1 day, Tmax 38.5");
+  has(r.note, "Temperature 38.5");
+  // the question can name the symptom itself
+  r = run(QDEN, "any headache yes how many times did you vomit 4");
+  assert.equal(r.out.qa.pairs.length, 2);
+});
+
+test("Q&A Singlish, no punctuation: got X or not, X got or not, particles, a bit", () => {
+  let r = run(URTI, "doctor any fever no leh any cough yes lah three days already any phlegm got a bit");
+  has(r.note, "Cough x 3/7");
+  has(r.note, "no fever");
+  lacks(r.note, "Dry");
+  assert.equal(r.out.qa.applied, 3);
+  r = run(URTI, "fever got or not yes how many days already two days");
+  has(r.note, "fever 2 days");
+  r = run(QDEN, "got vomit or not no got diarrhoea or not got lah how many days already two days");
+  has(r.note, "no vomiting");
+  lacks(r.note, "no diarrhoea");
+  assert.ok(lines(r.note).some((l) => /^diarrhoea.*2 days$/.test(l)), r.note);
+});
+
+test("Q&A Singlish, punctuated: Don't have lah / Got got / A bit / not really / nope", () => {
+  let r = run(URTI, "Fever got or not? Don't have lah. Cough got or not? Got got, two days. Sore throat? A bit.");
+  has(r.note, "no fever");
+  has(r.note, "Cough x 2/7");
+  assert.equal(r.out.qa.applied, 3);
+  r = run(GASTRO, "any blood in the stool? nope. any fever? not really. any abdominal pain? a little bit");
+  assert.equal(r.out.changes.length, 0);
+  assert.equal(r.out.qa.applied, 3);
+  r = run(GASTRO, "vomit ah? no. loose stool ah? got got. how many times? 6 times");
+  has(r.note, "-total times 6");
+  has(r.note, "-no nausea/vomiting");
+  assert.equal(r.out.qa.flagged, 0);
+});
+
+test("Q&A: a bare yes to a denial line flips it; a reply of a duration or number alone means yes", () => {
+  let r = run(QDEN, "any vomiting? yes");
+  has(r.note, "vomiting");
+  lacks(r.note, "no vomiting");
+  r = run(QDEN, "any vomiting? three times since yesterday");
+  has(r.note, "vomiting x 3, 1 day");
+  r = run(QDEN, "any vomiting? yes. 3 times. since yesterday.");
+  has(r.note, "vomiting x 3, 1 day");
+  r = run(QDEN, "any vomiting? no");
+  assert.equal(r.note, r.base);
+  assert.equal(r.out.qa.applied, 1);
+});
+
+test("Q&A multi-symptom: bare yes is flagged, bare no denies all asked, naming one resolves it", () => {
+  let r = run(URTI, "any fever or cough? yes");
+  assert.equal(r.note, r.base);
+  assert.equal(r.out.qa.flagged, 1);
+  assert.ok(r.out.flags.includes("no fever") && r.out.flags.includes("Cough x 1/7"));
+  r = run(URTI, "any fever or cough no");
+  has(r.note, "no fever");
+  has(r.note, "no cough"); // both denied: the cough line flips
+  lacks(r.note, "Cough x 1/7");
+  r = run(URTI, "any fever or cough? cough");
+  has(r.note, "no fever"); // fever was never answered
+  assert.deepEqual(r.out.flags, ["no fever"]);
+  // round-6 rule: a combined line only flips when everything on it is covered
+  r = run(GASTRO, "any nausea or vomiting no");
+  assert.equal(r.note, r.base);
+  assert.equal(r.out.qa.applied, 1);
+  r = run(GASTRO, "any nausea or vomiting yes");
+  assert.equal(r.note, r.base);
+  assert.ok(r.out.flags.includes("no nausea/vomiting"));
+  r = run(QDEN, "any vomiting or diarrhoea? no");
+  assert.equal(r.note, r.base);
+});
+
+test("Q&A: unclear, long, contradictory or missing answers change nothing and are flagged", () => {
+  const bad = [
+    "any vomiting? not sure leh",
+    "any vomiting? yes maybe",
+    "any vomiting? yes no",
+    "any vomiting? no yes",
+    "any vomiting? yes but not today",
+    "any vomiting? yes then it stopped",
+    "any vomiting? yes I think maybe two days ago but then it went away and now ok",
+    "any vomiting? yes the thing is my wife also said that last week I was eating at the hawker centre and the food tasted funny but I was fine after that and nothing else happened",
+    "any vomiting? let me think",
+    "any vomiting? ok",
+    "any vomiting",
+    "any vomiting any diarrhoea",
+    "any vomiting? how many days?",
+  ];
+  for (const t of bad) {
+    const r = run(QDEN, t);
+    assert.equal(r.note, r.base, t);
+    assert.ok(r.out.qa.flagged >= 1, t);
+    assert.ok(r.out.flags.length >= 1, t + " should be marked amber");
+  }
+});
+
+test("Q&A: unanswered questions change nothing, later answers still land", () => {
+  const r = run(QDEN, "any fever any vomiting yes three times how many days two days any diarrhoea");
+  has(r.note, "vomiting x 3, 2 days");
+  has(r.note, "no fever"); // fever question had no answer
+  has(r.note, "no diarrhoea"); // trailing question, no answer
+  assert.ok(r.out.flags.includes("no fever"));
+  assert.ok(r.out.flags.includes("no diarrhoea"));
+  assert.match(r.out.summary, /Q&A: 2 applied, 2 flagged/);
+});
+
+test("Q&A: statements that are not answers keep round-6 behaviour", () => {
+  let r = run(QDEN, "I vomit 3 times since yesterday");
+  has(r.note, "vomiting x 3, 1 day");
+  r = run(QDEN, "any fever? no. I vomit 3 times since yesterday");
+  has(r.note, "no fever");
+  has(r.note, "vomiting x 3, 1 day");
+  r = run(QDEN, "any vomiting? I vomit 3 times since yesterday");
+  has(r.note, "vomiting x 3, 1 day");
+  assert.equal(r.out.qa.applied, 1);
+  r = run(QDEN, "got diarrhoea got vomit");
+  assert.equal(r.out.qa.pairs.length, 0);
+  lacks(r.note, "no vomiting");
+  lacks(r.note, "no diarrhoea");
+  // denials by the patient are not questions: "don't have any X"
+  r = run(URTI, "I don't have any fever. never had any cough. no any headache");
+  has(r.note, "no fever");
+  has(r.note, "no cough");
+  assert.equal(r.out.qa.pairs.length, 0);
+  // "got ... ah" at the end is a particle, not a question
+  r = run(URTI, "I got fever since yesterday ah");
+  has(r.note, "fever 1 day");
+  assert.equal(r.out.qa.pairs.length, 0);
+});
+
+test("Q&A: 'no any X' right after a reply is the next question, not a denial", () => {
+  const r = run(URTI, "any fever no any cough no any phlegm no");
+  assert.equal(r.out.qa.pairs.length, 3);
+  has(r.note, "no fever");
+  has(r.note, "no cough");
+});
+
+test("Q&A: allergies and past history", () => {
+  let r = run(URTI, "any drug allergy yes penicillin any history of asthma yes");
+  has(r.note, "DA: penicillin");
+  has(r.note, "PMH: asthma");
+  r = run(URTI, "any allergies? no. any medical problems? no.");
+  assert.equal(r.note, r.base);
+  assert.equal(r.out.qa.applied, 2);
+  // asking about history is not history
+  r = run(URTI, "any history of hypertension? no");
+  has(r.note, "PMH: NIL");
+  r = run(URTI, "do you have any allergies yes");
+  has(r.note, "DA: NIL");
+  assert.ok(r.out.flags.includes("DA: NIL"), "bare yes: which drug? left for the doctor");
+  r = run(URTI, "any history of hypertension? yes");
+  has(r.note, "PMH: hypertension");
+});
+
+test("Q&A: scope and state rules still hold", () => {
+  const r = run(GASTRO, "any bloody diarrhoea yes any high fever yes");
+  has(r.note, "Advised to see doctor if high fever/bloody diarrhoea");
+  has(r.note, "Imp:");
+  // input state is never touched (run() checks), and a second fill from the same state is the same
+  const parsed = TF.parseTemplate(URTI);
+  const state = TF.defaultState(parsed);
+  const a = TF.applyDictation(parsed, state, "any fever yes since yesterday");
+  const b = TF.applyDictation(parsed, state, "any fever yes since yesterday");
+  assert.deepEqual(a.state, b.state);
+  assert.deepEqual(a.changes.map((c) => c.to), b.changes.map((c) => c.to));
+});
+
+test("Q&A: summary names applied and flagged pairs only when questions were found", () => {
+  let r = run(URTI, "no fever. got cough");
+  assert.equal(r.out.summary.indexOf("Q&A"), -1);
+  assert.equal(r.out.qa.pairs.length, 0);
+  r = run(URTI, "any fever yes any cough? hmm");
+  assert.match(r.out.summary, /Q&A: 1 applied, 1 flagged/);
+});
