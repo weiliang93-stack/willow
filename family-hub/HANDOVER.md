@@ -199,6 +199,27 @@ The Docs tab heading is "Anna & home" and the seed key date is "Anna
 due". The `baby2` object key and the `baby2-due` id stay as they are
 for compatibility with rows already saved.
 
+### Auto-refresh, trips and the trip card
+
+Coming back to the page refreshes the data quietly: on
+`visibilitychange` to visible and on window `focus`, the hub re-pulls
+the `familyhub` row, Money and the Family calendar and re-renders, at
+most once per 30 seconds (`shouldRefresh` in `logic.js`). It is skipped
+while signed out, while the editor dialog is open, while an inline-add
+input holds unsaved text, or while a save is in flight, and a failed
+pull keeps the copy already on screen with no toast. This refreshes
+data only — new app code after a deploy still needs a page reload.
+
+Place-bound recurring items (title matching childcare or clinic) are
+suppressed while the family is away: after a trip's departure day
+through its return day inclusive (`awayOnTrip` in `logic.js`), so no
+childcare drop-off or clinic day shows mid-trip. Departure day keeps
+them, and bills, key dates and Family events are unchanged.
+
+The trip card carries its own padding (`.trip-card` in `style.css`);
+`.card` itself is unpadded, which used to clip the trip title at the
+card's rounded edge.
+
 ### Privacy
 
 The page is public on GitHub Pages, so the files are readable by anyone. The

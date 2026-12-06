@@ -390,10 +390,29 @@
     return item.where || item.rruleNote || "";
   }
 
+  // Away mid-trip: after departure day, through the return day. The
+  // departure morning's routine can still happen, so trip.start itself
+  // is kept; the return day is still travel, so trip.end is away.
+  function awayOnTrip(state, iso) {
+    return (state.trips || []).some(
+      (trip) =>
+        trip &&
+        isoOrEmpty(trip.start) &&
+        isoOrEmpty(trip.end) &&
+        trip.start < iso &&
+        iso <= trip.end
+    );
+  }
+
   function eventsOn(state, iso, extras) {
     const events = [];
+    const away = awayOnTrip(state, iso);
     for (const item of state.recurring || []) {
       if (!occursOn(item, iso)) continue;
+      // Place-bound routines do not happen while the family is away:
+      // no childcare drop-off or clinic day mid-trip. Bills and other
+      // recurring items, key dates and Family events are unchanged.
+      if (away && /childcare|clinic/i.test(item.title || "")) continue;
       const clinic = /clinic/i.test(item.title || "");
       events.push({
         id: `${item.id}:${iso}`,
@@ -526,6 +545,18 @@
     return (items || []).some(
       (item) => item && !item.done && String(item.text || "").trim().toLowerCase() === wanted
     );
+  }
+
+  // Auto-refresh throttle: at most one quiet re-pull per interval when
+  // the page becomes visible / regains focus. No previous refresh (or
+  // a bogus timestamp) means refresh now; a clock that went backwards
+  // waits rather than hammering.
+  function shouldRefresh(lastMs, nowMs, minIntervalMs) {
+    const interval =
+      Number.isFinite(minIntervalMs) && minIntervalMs > 0 ? minIntervalMs : 30000;
+    if (!Number.isFinite(nowMs)) return false;
+    if (!Number.isFinite(lastMs) || lastMs <= 0) return true;
+    return nowMs - lastMs >= interval;
   }
 
   function upcomingKeyDates(state, today, limit) {
@@ -1365,6 +1396,8 @@
     homeAgenda,
     needsAttention,
     hasOpenListItem,
+    shouldRefresh,
+    awayOnTrip,
     upcomingKeyDates,
     round2,
     formatMoney,

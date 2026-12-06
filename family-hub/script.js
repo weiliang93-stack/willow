@@ -22,6 +22,9 @@ let currentUser = null;
 let editsPaused = false;
 let seededThisSession = false;
 let saveChain = Promise.resolve();
+let savePending = 0;
+let lastRefreshMs = 0;
+let refreshInFlight = false;
 let moneyStatus = "loading";
 let expensesState = null;
 let autoState = null;
@@ -199,6 +202,7 @@ function revealApp() {
 
 async function boot(user) {
   currentUser = user || null;
+  lastRefreshMs = Date.now();
   // Privacy: a signed-out visitor never gets the hub. The seed and the
   // phone's cached copy are only shown on a device that has signed in
   // before (offline use), and then read-only.
@@ -228,6 +232,7 @@ async function boot(user) {
   if (remote && remote.state) {
     state = normalize(remote.state);
     editsPaused = false;
+    lastRefreshMs = Date.now();
     persistLocal();
   } else if (loadLocal()) {
     state = normalize(loadLocal());
@@ -250,7 +255,8 @@ async function boot(user) {
   loadFamily(today());
 }
 
-async function loadMoney() {
+async function loadMoney(options) {
+  const quiet = Boolean(options && options.quiet);
   if (!window.SupaSync || !SupaSync.configured || !currentUser) {
     moneyStatus = "signed-out";
     expensesState = null;
@@ -258,13 +264,18 @@ async function loadMoney() {
     render();
     return;
   }
-  moneyStatus = "loading";
-  render();
+  if (!quiet) {
+    moneyStatus = "loading";
+    render();
+  }
   const [expensesRemote, autoRemote] = await Promise.all([
     SupaSync.pullState("expenses"),
     SupaSync.pullState("expenses_automation"),
   ]);
   if (!expensesRemote && !autoRemote) {
+    // A quiet refresh that cannot read keeps the figures already on
+    // screen rather than blanking them; a first/manual load says so.
+    if (quiet && (expensesState || autoState)) return;
     moneyStatus = "unavailable";
     expensesState = null;
     autoState = null;
@@ -277,11 +288,15 @@ async function loadMoney() {
 }
 
 function commit(mutator) {
+  savePending += 1;
   saveChain = saveChain
     .then(() => commitNow(mutator))
     .catch((err) => {
       console.error(err);
       flash("Couldn't save that change.");
+    })
+    .finally(() => {
+      savePending = Math.max(0, savePending - 1);
     });
   return saveChain;
 }
@@ -317,6 +332,56 @@ async function commitNow(mutator) {
   state = normalize(next);
   persistLocal();
   render();
+}
+
+// Quiet data refresh when the phone comes back to the hub. This pulls
+// fresh data only — new app code still needs a page reload. Skipped
+// while editing, typing, or saving, so a re-render never clobbers
+// unsaved text; throttled to once per 30 seconds because
+// visibilitychange and focus usually fire together on return.
+function hasUnsavedInput() {
+  const dialog = document.getElementById("editor");
+  if (dialog && dialog.open) return true;
+  const main = document.getElementById("main");
+  if (!main) return false;
+  const active = document.activeElement;
+  if (
+    active &&
+    main.contains(active) &&
+    /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) &&
+    String(active.value || "").trim()
+  ) {
+    return true;
+  }
+  return Array.from(main.querySelectorAll(".inline-add input")).some((input) =>
+    String(input.value || "").trim()
+  );
+}
+
+async function refreshOnReturn() {
+  if (document.visibilityState !== "visible") return;
+  if (!state || !currentUser || !window.SupaSync || !SupaSync.configured) return;
+  if (refreshInFlight || savePending > 0 || hasUnsavedInput()) return;
+  if (!L.shouldRefresh(lastRefreshMs, Date.now(), 30000)) return;
+  refreshInFlight = true;
+  lastRefreshMs = Date.now();
+  try {
+    const remote = await SupaSync.pullState("familyhub");
+    if (!remote || !remote.state) return; // keep showing current copy, silently
+    if (savePending > 0 || hasUnsavedInput()) return;
+    state = normalize(remote.state);
+    editsPaused = false;
+    lastRefreshMs = Date.now();
+    persistLocal();
+    render();
+    loadMoney({ quiet: true });
+    loadFamily(today(), { force: true, quiet: true });
+  } catch (err) {
+    // Silent: the copy already on screen stays until the next return.
+    console.error(err);
+  } finally {
+    refreshInFlight = false;
+  }
 }
 
 function sectionHead(title, aside, extra) {
@@ -733,10 +798,12 @@ function familyNote() {
   return `<p class="family-note">${esc(text)}</p>`;
 }
 
-async function loadFamily(from) {
+async function loadFamily(from, options) {
+  const force = Boolean(options && options.force);
+  const quiet = Boolean(options && options.quiet);
   if (!from) return;
   if (familyLoadingFrom === from) return;
-  if (familyFrom === from && (familyStatus === "ready" || familyStatus === "disconnected" || familyStatus === "signed-out")) return;
+  if (!force && familyFrom === from && (familyStatus === "ready" || familyStatus === "disconnected" || familyStatus === "signed-out")) return;
   familyLoadingFrom = from;
   if (!window.SupaSync || !SupaSync.configured || !currentUser) {
     familyStatus = "signed-out";
@@ -746,13 +813,16 @@ async function loadFamily(from) {
     render();
     return;
   }
-  familyStatus = "loading";
+  if (!quiet) familyStatus = "loading";
   const result = await SupaSync.invokeFunction("family-calendar", { from });
   if (familyLoadingFrom !== from && familyFrom && familyFrom !== from) return;
   const data = result && result.ok ? result.data : null;
   if (!result || !result.ok) {
-    familyStatus = "unavailable";
-    familyEvents = [];
+    // Quiet refresh keeps the events already on screen on failure.
+    if (!(quiet && familyStatus === "ready")) {
+      familyStatus = "unavailable";
+      familyEvents = [];
+    }
   } else if (!data || data.connected === false) {
     familyStatus = "disconnected";
     familyEvents = [];
@@ -1832,6 +1902,10 @@ document.getElementById("main").addEventListener("submit", onSubmit);
 document.getElementById("editor-form").addEventListener("submit", onEditorSubmit);
 document.getElementById("editor-delete").addEventListener("click", onEditorDelete);
 document.getElementById("editor-cancel").addEventListener("click", () => document.getElementById("editor").close());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshOnReturn();
+});
+window.addEventListener("focus", refreshOnReturn);
 
 if (window.SupaSync) {
   const authClient = SupaSync.getClient ? SupaSync.getClient() : null;

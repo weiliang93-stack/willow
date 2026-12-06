@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207/);
+  assert.match(html, /script\.js\?v=20261207b/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -748,4 +748,53 @@ test("restock dedupe: unchecked same text blocks, ticked or different text does 
   assert.equal(logic.hasOpenListItem(items, "Diapers — Anya M"), false);
   assert.equal(logic.hasOpenListItem(items, "  "), false);
   assert.equal(logic.hasOpenListItem(null, "Tissue carton"), false);
+});
+
+test("auto-refresh throttle: once per interval, first refresh always", () => {
+  assert.equal(logic.shouldRefresh(0, 100000, 30000), true);
+  assert.equal(logic.shouldRefresh(null, 100000, 30000), true);
+  assert.equal(logic.shouldRefresh(100000, 100000, 30000), false);
+  assert.equal(logic.shouldRefresh(100000, 129999, 30000), false);
+  assert.equal(logic.shouldRefresh(100000, 130000, 30000), true);
+  assert.equal(logic.shouldRefresh(100000, 90000, 30000), false, "clock backwards waits");
+  assert.equal(logic.shouldRefresh(100000, Number.NaN, 30000), false);
+  assert.equal(logic.shouldRefresh(100000, 131000), true, "default interval is 30s");
+});
+
+test("place-bound recurring is suppressed mid-trip, kept on departure and after return", () => {
+  const recurring = [
+    { id: "childcare", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
+    { id: "clinic", title: "Clinic at Inspire Medical", rruleNote: "Weekdays" },
+    { id: "power", title: "Geneco electricity", rruleNote: "Weekdays", kind: "bill" },
+  ];
+  const state = {
+    recurring,
+    trips: [{ id: "trip", title: "Japan trip", start: "2026-11-30", end: "2026-12-04" }],
+    keyDates: [{ id: "kd", title: "Mid-trip date", date: "2026-12-02", kind: "task" }],
+  };
+  const titles = (iso, extras) => logic.eventsOn(state, iso, extras).map((event) => event.title);
+
+  // Departure day (Mon 30 Nov): the morning routine can still happen.
+  assert.ok(titles("2026-11-30").includes("Childcare drop-off"));
+  assert.ok(titles("2026-11-30").includes("Clinic at Inspire Medical"));
+
+  // Mid-trip (Wed 2 Dec): childcare and clinic are suppressed, bills,
+  // key dates and Family events are not.
+  const mid = titles("2026-12-02", [{ id: "fam", title: "Family lunch", date: "2026-12-02", allDay: true }]);
+  assert.equal(mid.includes("Childcare drop-off"), false);
+  assert.equal(mid.includes("Clinic at Inspire Medical"), false);
+  assert.ok(mid.includes("Geneco electricity"));
+  assert.ok(mid.includes("Mid-trip date"));
+  assert.ok(mid.includes("Family lunch"));
+
+  // Return day (Fri 4 Dec) is still travel; the next weekday is back.
+  assert.equal(titles("2026-12-04").includes("Childcare drop-off"), false);
+  assert.ok(titles("2026-12-07").includes("Childcare drop-off"));
+  assert.ok(titles("2026-12-07").includes("Clinic at Inspire Medical"));
+
+  // No trip, or a trip with unusable dates, changes nothing.
+  const noTrip = { recurring, trips: [] };
+  assert.ok(logic.eventsOn(noTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
+  const badTrip = { recurring, trips: [{ id: "x", title: "Someday", start: "soon", end: "later" }] };
+  assert.ok(logic.eventsOn(badTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
 });

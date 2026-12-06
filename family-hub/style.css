@@ -645,7 +645,9 @@ main {
 }
 
 /* Trip card */
-.trip-card .section-head { margin-bottom: 4px; }
+.trip-card { padding: 16px; margin-bottom: 12px; }
+.trip-card .section-head { margin: 0 0 4px; }
+.trip-card .subhead { margin-left: 0; }
 .trip-item { padding: 10px 0; border-top: 1px solid rgba(60, 48, 34, 0.1); }
 .subhead + .trip-item { border-top: 0; }
 .trip-item h3 { margin: 2px 0 2px; font-size: 16px; }
