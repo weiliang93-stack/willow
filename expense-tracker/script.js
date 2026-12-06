@@ -250,6 +250,7 @@ const expenseCardPickerEl = document.getElementById("expense-card-picker");
 const expenseDateInput = document.getElementById("expense-date");
 const expenseNoteInput = document.getElementById("expense-note");
 const expenseFormHintEl = document.getElementById("expense-form-hint");
+const expenseOneOffInput = document.getElementById("expense-one-off");
 
 let selectedExpenseCategory = null;
 let selectedExpensePaymentMethod = null;
@@ -749,6 +750,14 @@ function buildExpenseEditForm(expense) {
   noteInput.value = expense.note || "";
   noteInput.className = "edit-expense-note";
 
+  const oneOffLabel = document.createElement("label");
+  oneOffLabel.className = "one-off-check";
+  const oneOffInput = document.createElement("input");
+  oneOffInput.type = "checkbox";
+  oneOffInput.className = "edit-expense-one-off";
+  oneOffInput.checked = BudgetLogic.isOneOff(expense);
+  oneOffLabel.append(oneOffInput, " One-off (left out of the monthly budget)");
+
   const actions = document.createElement("div");
   actions.className = "form-actions";
 
@@ -764,7 +773,7 @@ function buildExpenseEditForm(expense) {
   cancelBtn.className = "secondary cancel-expense-edit";
 
   actions.append(saveBtn, cancelBtn);
-  form.append(amountInput, categorySelect, paymentSelect, dateInput, noteInput, actions);
+  form.append(amountInput, categorySelect, paymentSelect, dateInput, noteInput, oneOffLabel, actions);
   row.appendChild(form);
   return row;
 }
@@ -1040,14 +1049,19 @@ expenseForm.addEventListener("submit", (event) => {
   }
   expenseFormHintEl.classList.add("hidden");
 
-  expenses.push({
-    id: uid(),
-    amount: parseFloat(expenseAmountInput.value),
-    category: selectedExpenseCategory,
-    cardId: selectedExpensePaymentMethod,
-    date: expenseDateInput.value,
-    note: expenseNoteInput.value.trim(),
-  });
+  expenses.push(
+    BudgetLogic.withOneOff(
+      {
+        id: uid(),
+        amount: parseFloat(expenseAmountInput.value),
+        category: selectedExpenseCategory,
+        cardId: selectedExpensePaymentMethod,
+        date: expenseDateInput.value,
+        note: expenseNoteInput.value.trim(),
+      },
+      expenseOneOffInput.checked
+    )
+  );
   save();
   expenseForm.reset();
   expenseDateInput.value = todayStr();
@@ -1079,6 +1093,7 @@ function onExpenseRowClick(event) {
     const cardId = row.querySelector(".edit-expense-card").value;
     const date = row.querySelector(".edit-expense-date").value;
     const note = row.querySelector(".edit-expense-note").value.trim();
+    const oneOff = row.querySelector(".edit-expense-one-off").checked;
     const expense = expenses.find((e) => e.id === saveBtn.dataset.id);
     if (expense && !Number.isNaN(amount) && category && cardId && date) {
       expense.amount = amount;
@@ -1086,6 +1101,8 @@ function onExpenseRowClick(event) {
       expense.cardId = cardId;
       expense.date = date;
       expense.note = note;
+      if (oneOff) expense.scope = "one-off";
+      else if (BudgetLogic.isOneOff(expense)) delete expense.scope;
       save();
     }
     editingExpenseId = null;
