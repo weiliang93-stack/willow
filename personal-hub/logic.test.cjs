@@ -172,8 +172,8 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261207a/);
-  assert.match(html, /script\.js\?v=20261208/);
-  assert.match(html, /logic\.js\?v=20261208/);
+  assert.match(html, /script\.js\?v=20261209/);
+  assert.match(html, /logic\.js\?v=20261209/);
   assert.match(html, /style\.css\?v=20261208/);
 });
 
@@ -307,3 +307,79 @@ test("Week and Health wiring: today above the hero, no Needs you or renewals UI,
   assert.doesNotMatch(script, /pullState\(\s*["']diary["']/, "the hub still never reads the diary row");
 });
 
+
+test("relative days: weeks band for mid-range future dates, past unchanged", () => {
+  assert.equal(L.relativeDays(0), "today");
+  assert.equal(L.relativeDays(1), "tomorrow");
+  assert.equal(L.relativeDays(13), "in 13 days");
+  assert.equal(L.relativeDays(14), "in 2 weeks");
+  assert.equal(L.relativeDays(75), "in 11 weeks");
+  assert.equal(L.relativeDays(119), "in 17 weeks");
+  assert.equal(L.relativeDays(120), "in 4 months");
+  assert.equal(L.relativeDays(-1), "yesterday");
+  assert.equal(L.relativeDays(-30), "30 days ago");
+});
+
+test("ankle streak: today done, yesterday done, gap breaks, toggle undoes", () => {
+  const days = ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25"];
+  const done = L.ankleView({ days }, TODAY);
+  assert.deepEqual([done.doneToday, done.current, done.longest, done.total], [true, 6, 6, 6]);
+
+  const pending = L.ankleView({ days: days.slice(0, -1) }, TODAY);
+  assert.deepEqual([pending.doneToday, pending.current, pending.longest], [false, 5, 5], "yesterday done keeps the streak alive");
+
+  const gap = L.ankleView({ days: ["2026-11-20", "2026-11-21", "2026-11-24", "2026-11-25"] }, TODAY);
+  assert.deepEqual([gap.current, gap.longest], [2, 2], "a missed day breaks the run");
+
+  const stale = L.ankleView({ days: ["2026-11-20", "2026-11-21"] }, TODAY);
+  assert.deepEqual([stale.current, stale.longest, stale.last], [0, 2, "2026-11-21"]);
+
+  assert.deepEqual(L.ankleView(undefined, TODAY), { doneToday: false, current: 0, longest: 0, total: 0, last: null });
+  assert.equal(L.ankleView({ days: ["bad", TODAY, TODAY, "2026-12-01"] }, TODAY).total, 1, "junk, duplicates and future days are dropped");
+
+  const on = L.toggleAnkleDay({ days: ["2026-11-24"] }, TODAY);
+  assert.deepEqual(on.days, ["2026-11-24", TODAY]);
+  assert.deepEqual(L.toggleAnkleDay(on, TODAY).days, ["2026-11-24"], "tapping again undoes today");
+  assert.deepEqual(L.toggleAnkleDay(undefined, TODAY).days, [TODAY]);
+});
+
+test("blood pressure: latest, average, one reading per date, sane ranges only", () => {
+  const view = L.bpView(
+    [
+      { date: "2026-11-01", systolic: 120, diastolic: 80 },
+      { date: "2026-11-10", systolic: 118, diastolic: 76 },
+      { date: "2026-11-10", systolic: 122, diastolic: 78 },
+      { date: "bad", systolic: 120, diastolic: 80 },
+      { date: "2026-11-12", systolic: 999, diastolic: 80 },
+      { date: "2026-11-13", systolic: 90, diastolic: 95 },
+    ],
+    TODAY
+  );
+  assert.equal(view.count, 2, "same date replaced; junk and out-of-range dropped");
+  assert.deepEqual([view.latest.systolic, view.latest.diastolic, view.latest.daysAgo], [122, 78, 15]);
+  assert.deepEqual(view.average, { systolic: 121, diastolic: 79 });
+  assert.deepEqual(L.bpView(undefined, TODAY), { latest: null, average: null, count: 0, series: [] });
+
+  assert.equal(L.validateBp(TODAY, 120, 80).ok, true);
+  assert.deepEqual(L.validateBp(TODAY, "120.4", "79.6").entry, { date: TODAY, systolic: 120, diastolic: 80 });
+  assert.equal(L.validateBp("nope", 120, 80).ok, false);
+  assert.equal(L.validateBp(TODAY, 59, 80).ok, false);
+  assert.equal(L.validateBp(TODAY, 120, 181).ok, false);
+  assert.equal(L.validateBp(TODAY, 80, 120).ok, false, "systolic must beat diastolic");
+  assert.equal(L.validateBp(TODAY, "", "").ok, false);
+});
+
+test("Health wiring: body-fat and lean sparks, blood pressure, ankle streak", () => {
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(script, /spark\(scan\.series, "bodyFatPct"\)/);
+  assert.match(script, /spark\(scan\.series, "leanKg"\)/);
+  assert.match(script, /sectionHead\("Blood pressure"/);
+  assert.match(script, /plusButton\("bp"\)/);
+  assert.match(script, /L\.bpView\(state\.health\.bp, day\)/);
+  assert.match(script, /No blood pressure readings yet\./);
+  assert.match(script, /sectionHead\("Ankle routine"/);
+  assert.match(script, /data-ankle-toggle/);
+  assert.match(script, /L\.toggleAnkleDay\(draft\.health\.ankle, day\)/);
+  const seedText = fs.readFileSync(path.join(__dirname, "seed.js"), "utf8");
+  assert.doesNotMatch(seedText, /"bp"|ankle/i, "no seeded readings or streak days in the public repo");
+});

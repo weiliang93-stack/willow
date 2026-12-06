@@ -666,6 +666,10 @@ without the user needing to re-explain anything — read this first.
   `set_personalhub_labs` (service_role only, same grants): whole-array replace of
   `state.health.labs.markers` as `{name, unit, results: [{date, value}]}`;
   `recheck` is left unchanged unless `p_recheck_note` or `p_recheck_date` is passed.
+  Blood pressure (`state.health.bp`, `[{date, systolic, diastolic}]` mmHg) and the
+  ankle-routine streak (`state.health.ankle.days`, Singapore dates) are hand-entered
+  on the Health tab through the usual pull-merge-push save; neither is seeded, and
+  the recheck countdown reads in weeks when it is 2–17 weeks out.
   Notes:
   `personal-hub/README.md`.
 

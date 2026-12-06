@@ -95,6 +95,8 @@ function normalize(raw) {
   if (!Array.isArray(s.health.scans)) s.health.scans = [];
   if (s.money != null && (typeof s.money !== "object" || Array.isArray(s.money))) delete s.money;
   if (s.health.recovery != null && (typeof s.health.recovery !== "object" || Array.isArray(s.health.recovery))) delete s.health.recovery;
+  if (s.health.bp != null && !Array.isArray(s.health.bp)) delete s.health.bp;
+  if (s.health.ankle != null && (typeof s.health.ankle !== "object" || Array.isArray(s.health.ankle))) delete s.health.ankle;
   if (!Array.isArray(s.renewals)) s.renewals = clone(SEED.renewals);
   if (!Array.isArray(s.docs)) s.docs = [];
   s.docs = s.docs.filter((d) => d && d.id !== "d-car" && !/\bcar\b/i.test(`${d.title || ""} ${d.subtitle || ""}`));
@@ -506,6 +508,34 @@ function mealTallyCard(day) {
     </div></div>`;
 }
 
+function renderBp(day) {
+  const view = L.bpView(state.health.bp, day);
+  if (!view.latest) return '<div class="card empty-card">No blood pressure readings yet. Tap + to add one.</div>';
+  const age = view.latest.daysAgo <= 0 ? "today" : L.relativeDays(-view.latest.daysAgo);
+  const tiles = `<div class="tile-grid">
+      <div class="tile"><span>Latest</span><b>${view.latest.systolic}/${view.latest.diastolic}</b><small>${esc(L.formatDayMonthYear(view.latest.date))} (${esc(age)})</small></div>
+      <div class="tile"><span>Average</span><b>${view.average.systolic}/${view.average.diastolic}</b><small>${view.count} reading${view.count === 1 ? "" : "s"}</small></div>
+    </div>`;
+  const chart = view.series.length > 1
+    ? `<div class="card spark-card"><span>Systolic, last ${view.series.length} readings</span>${spark(view.series, "systolic")}</div>`
+    : "";
+  return `${tiles}${chart}<p class="footnote">mmHg, entered by hand. One reading per date; adding the same date again replaces it.</p>`;
+}
+
+function renderAnkle(day) {
+  const view = L.ankleView(state.health.ankle, day);
+  const streak = view.current === 1 ? "1 day" : `${view.current} days`;
+  const note = view.doneToday
+    ? "Done today. Tap again to undo."
+    : view.current > 0
+      ? "Not yet today — the streak is still alive."
+      : "Tap when today's routine is done.";
+  return `<div class="card list-card"><div class="date-row">
+      <span class="date-title"><b>${esc(streak)} streak</b><small>${esc(note)} Longest ${view.longest} day${view.longest === 1 ? "" : "s"} · ${view.total} day${view.total === 1 ? "" : "s"} in all.</small></span>
+      <button type="button" class="text-btn" data-ankle-toggle aria-pressed="${view.doneToday}">${view.doneToday ? "Done ✓" : "Mark done"}</button>
+    </div></div>`;
+}
+
 function renderHealth(day) {
   const scan = L.scanSummary(state.health.scans, day);
   const tiles = scan
@@ -545,8 +575,12 @@ function renderHealth(day) {
   return `${header("Health")}
     ${mealTallyCard(day)}
     ${sectionHead("Body composition", "", plusButton("scan"))}${tiles}
-    ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight, last ${scan.series.length} scans</span>${spark(scan.series, "weightKg")}</div>` : ""}
+    ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight (kg), last ${scan.series.length} scans</span>${spark(scan.series, "weightKg")}</div>
+    <div class="card spark-card"><span>Body fat %, last ${scan.series.length} scans</span>${spark(scan.series, "bodyFatPct")}</div>
+    <div class="card spark-card"><span>Lean mass (kg), last ${scan.series.length} scans</span>${spark(scan.series, "leanKg")}</div>` : ""}
+    ${sectionHead("Blood pressure", '<span class="aside">mmHg</span>', plusButton("bp"))}${renderBp(day)}
     ${sectionHead("Recovery", '<span class="aside">Sleep, resting HR, HRV</span>')}${renderRecovery(day)}
+    ${sectionHead("Ankle routine", '<span class="aside">Daily streak</span>')}${renderAnkle(day)}
     ${sectionHead("Strength", '<span class="aside">Main lifts</span>')}${strength}
     ${sectionHead("Labs", '<span class="aside">Trends over time</span>')}${renderLabs(day)}
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
@@ -723,6 +757,9 @@ function openEditor(mode, id) {
   } else if (mode === "scan") {
     title.textContent = "Add a full scale scan";
     fields.append(field("date", "date", "Date", today()), field("weightKg", "number", "Weight (kg)", ""), field("bodyFatPct", "number", "Body fat (%)", ""), field("leanKg", "number", "Lean mass (kg)", ""));
+  } else if (mode === "bp") {
+    title.textContent = "Add a blood pressure reading";
+    fields.append(field("date", "date", "Date", today()), field("systolic", "number", "Systolic (top, mmHg)", ""), field("diastolic", "number", "Diastolic (bottom, mmHg)", ""));
   } else {
     return;
   }
@@ -746,6 +783,13 @@ function onEditorSubmit(event) {
       return;
     }
   }
+  if (mode === "bp") {
+    const checked = L.validateBp(data.date, data.systolic, data.diastolic);
+    if (!checked.ok || !data.systolic || !data.diastolic) {
+      flash(checked.ok ? "A reading needs both numbers." : checked.error);
+      return;
+    }
+  }
   if (mode === "doc" && data.url && !L.safeUrl(data.url)) {
     flash("That link doesn't look right.");
     return;
@@ -760,6 +804,11 @@ function onEditorSubmit(event) {
     } else if (mode === "scan") {
       draft.health.scans = draft.health.scans.filter((s) => s.date !== data.date);
       draft.health.scans.push({ date: data.date, weightKg: Number(data.weightKg), bodyFatPct: Number(data.bodyFatPct), leanKg: Number(data.leanKg), source: "hub" });
+    } else if (mode === "bp") {
+      const entry = L.validateBp(data.date, data.systolic, data.diastolic).entry;
+      draft.health.bp = (Array.isArray(draft.health.bp) ? draft.health.bp : []).filter((r) => r.date !== entry.date);
+      draft.health.bp.push(entry);
+      draft.health.bp.sort((a, b) => a.date.localeCompare(b.date));
     }
   });
 }
@@ -783,6 +832,13 @@ function onClick(event) {
   }
   if (event.target.closest("[data-meal-tally]")) {
     openMealTally();
+    return;
+  }
+  if (event.target.closest("[data-ankle-toggle]")) {
+    const day = today();
+    commit((draft) => {
+      draft.health.ankle = L.toggleAnkleDay(draft.health.ankle, day);
+    });
     return;
   }
   if (event.target.closest('[data-action="tasks-refresh"]')) {
