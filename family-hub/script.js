@@ -16,7 +16,7 @@ const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e" };
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
-const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, showCancelled: false };
+const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, showCancelled: false, moneyMonth: "last" };
 let state = null;
 let currentUser = null;
 let editsPaused = false;
@@ -94,6 +94,10 @@ function normalize(raw) {
   if (!s.baby2 || typeof s.baby2 !== "object") s.baby2 = { due: SEED.baby2.due, prep: [] };
   if (!s.baby2.due) s.baby2.due = SEED.baby2.due;
   if (!Array.isArray(s.baby2.prep)) s.baby2.prep = [];
+  if (!s.tripPrep || typeof s.tripPrep !== "object" || Array.isArray(s.tripPrep)) s.tripPrep = {};
+  if (!s.moneyChecklist || typeof s.moneyChecklist !== "object" || Array.isArray(s.moneyChecklist)) s.moneyChecklist = {};
+  if (!s.moneyChecklist.months || typeof s.moneyChecklist.months !== "object" || Array.isArray(s.moneyChecklist.months)) s.moneyChecklist.months = {};
+  if (!Array.isArray(s.moneyChecklist.settledIds)) s.moneyChecklist.settledIds = [];
   L.normalizeKids(s);
   return s;
 }
@@ -160,6 +164,31 @@ async function confirmNoFamilyHubRow() {
   }
 }
 
+function showSignedOutGate() {
+  const app = document.getElementById("app-content");
+  app.hidden = true;
+  app.style.display = "none";
+  const main = document.getElementById("main");
+  if (main) main.replaceChildren();
+  const brand = document.getElementById("gateBrand");
+  if (brand) brand.hidden = false;
+  const gate = document.getElementById("authGate");
+  if (gate && !gate.firstElementChild) {
+    gate.hidden = false;
+    gate.innerHTML = '<div class="auth-box"><h2>Sign in required</h2><p class="auth-hint">The sign-in service did not load. Check your connection and reload.</p></div>';
+  }
+}
+
+function clearLocalHub() {
+  try {
+    localStorage.removeItem(LOCAL_KEY);
+    localStorage.removeItem(TAB_KEY);
+    localStorage.removeItem(CHILD_KEY);
+  } catch (err) {
+    /* nothing to clear */
+  }
+}
+
 function revealApp() {
   const brand = document.getElementById("gateBrand");
   if (brand) brand.hidden = true;
@@ -170,16 +199,23 @@ function revealApp() {
 
 async function boot(user) {
   currentUser = user || null;
+  // Privacy: a signed-out visitor never gets the hub. The seed and the
+  // phone's cached copy are only shown on a device that has signed in
+  // before (offline use), and then read-only.
+  if (!user && !(readAccessToken() && loadLocal())) {
+    showSignedOutGate();
+    return;
+  }
   revealApp();
   const saved = localStorage.getItem(TAB_KEY);
   if (TABS.includes(saved)) ui.tab = saved;
   const savedChild = localStorage.getItem(CHILD_KEY);
-  if (savedChild) ui.child = savedChild;
+  if (savedChild) ui.child = savedChild === "yuna" ? "anna" : savedChild;
   ui.calWeek = L.weekStart(today());
 
   if (!window.SupaSync || !SupaSync.configured || !user) {
-    state = normalize(loadLocal() || clone(SEED));
-    editsPaused = false;
+    state = normalize(loadLocal());
+    editsPaused = true;
     moneyStatus = "signed-out";
     familyStatus = "signed-out";
     familyFrom = today();
@@ -813,6 +849,50 @@ function insuranceHtml(day) {
   </section>`;
 }
 
+function moneyChecklistHtml(day) {
+  const view = L.moneyChecklistView(moneyStatus === "ready" ? autoState : null, state, day, ui.moneyMonth);
+  const switcher = `<div class="kid-switch" role="tablist" aria-label="Month">
+      <button type="button" data-action="money-month" data-value="last" role="tab" aria-selected="${view.which === "last"}" class="${view.which === "last" ? "is-on" : ""}">Last month</button>
+      <button type="button" data-action="money-month" data-value="current" role="tab" aria-selected="${view.which === "current"}" class="${view.which === "current" ? "is-on" : ""}">This month</button>
+    </div>`;
+  if (!view.found) {
+    return `${sectionHead("Month-end checklist", "")}
+    <section class="card budget-card">${switcher}<p class="empty-copy">${esc(moneyMessage())}</p></section>`;
+  }
+  const steps = view.steps
+    .map((step) => {
+      const amount = step.amount === null ? "" : `<b>${esc(L.formatMoney(step.amount))}</b>`;
+      return `<div class="check-row${step.done ? " is-done" : ""}">
+        <input type="checkbox" data-check="moneystep" data-id="${esc(`${view.month}|${step.id}`)}" ${step.done ? "checked" : ""} aria-label="${esc(step.label)}">
+        <span>${esc(step.label)}<small class="aside">${esc(step.detail)}</small></span>
+        ${amount}
+      </div>`;
+    })
+    .join("");
+  const owedLine = view.owed.count
+    ? `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(view.owed.total))}</b></p>
+       <p class="lede">${view.owed.count} personal charge${view.owed.count === 1 ? "" : "s"} paid from the household cards. Tick each one when she has paid it back.</p>`
+    : `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(0))}</b></p>
+       <p class="lede">${view.receivables.length ? "Every personal charge is ticked as paid back." : "No personal charges logged against the household cards."}</p>`;
+  const receivables = view.receivables
+    .map(
+      (row) => `<div class="check-row${row.settled ? " is-done" : ""}">
+        <input type="checkbox" data-check="owed" data-id="${esc(row.id)}" ${row.settled ? "checked" : ""} aria-label="Paid back: ${esc(row.category)} ${esc(L.formatDayMonth(row.date))}">
+        <span>${esc(row.category)}<small class="aside">${esc(row.date ? L.formatDayMonth(row.date) : "")}</small></span>
+        <b>${esc(L.formatMoney(row.amount))}</b>
+      </div>`
+    )
+    .join("");
+  return `${sectionHead("Month-end checklist", `<span class="aside">${esc(view.title)}</span>`)}
+    <section class="card budget-card">
+      ${switcher}
+      <div class="list-card">${steps}</div>
+      ${owedLine}
+      ${receivables ? `<div class="list-card">${receivables}</div>` : ""}
+      <p class="fine-print">Read from the household expense log. Ticks are kept in the hub only; nothing is written back to the log.</p>
+    </section>`;
+}
+
 function renderMoney(day) {
   const summary = moneyStatus === "ready" ? L.summarizeMoney(expensesState, autoState, day, state) : null;
   const bills = (summary || L.summarizeMoney({ monthlyBudget: null, expenses: [] }, { excludedExpenses: [] }, day, state)).bills;
@@ -914,6 +994,7 @@ function renderMoney(day) {
     ${netWorthHtml()}
     ${budgetHtml}
     ${bars}
+    ${moneyChecklistHtml(day)}
     ${fixedCostsHtml()}
     ${insuranceHtml(day)}
     ${tripHtml}
@@ -986,7 +1067,8 @@ function bornChildHtml(day, kid) {
     <div class="sleep-grid">
       <div class="sleep-tile naps"><span>Naps</span><b>${esc(sleep.napsPerDay ?? "—")} a day</b><small>${esc(sleep.napNote || "")}</small></div>
       <div class="sleep-tile bed"><span>Bedtime</span><b>${esc(L.formatBedtime(sleep.bedtime))}</b><small>${esc(sleep.bedtimeNote || "")}</small></div>
-    </div>`;
+    </div>
+    ${renewalsTripsHtml(day, kid)}`;
 }
 
 function pregnancyCardHtml(day, kid) {
@@ -1045,7 +1127,83 @@ function unbornChildHtml(day, kid) {
     <div class="card list-card">${appointmentHtml}</div>
     ${sectionHead("Baby prep", "", plusButton("kidprep"))}
     <div class="card list-card">${checkRows(kid.prep || [], "kidprep")}${inlineAdd("kidprep", "", "Add a prep item")}</div>
+    ${renewalsTripsHtml(day, kid)}
     <button type="button" class="text-btn" data-edit="born">Set birth date</button>`;
+}
+
+function travelLinksHtml() {
+  const group = L.docLinkGroups(state.docLinks).find((row) => row.group === "Travel");
+  if (!group) return "";
+  return group.links
+    .filter((link) => link.url)
+    .map((link) => `<a class="text-btn" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`)
+    .join("");
+}
+
+function tripPrepCardHtml(trip) {
+  const when = `${L.formatDayMonth(trip.start)} – ${L.formatDayMonthYear(trip.end)}`;
+  const togo = trip.daysToGo === 1 ? "1 day to go" : `${trip.daysToGo} days to go`;
+  const rows = trip.items.length
+    ? trip.items
+        .map(
+          (item) => `<div class="check-row${item.done ? " is-done" : ""}">
+            <input type="checkbox" data-check="tripitem" data-id="${esc(`${trip.id}|${item.id}`)}" ${item.done ? "checked" : ""} aria-label="${esc(item.text)}">
+            <span>${esc(item.text)}</span>
+            ${pencilButton("tripitem", `${trip.id}|${item.id}`)}
+          </div>`
+        )
+        .join("")
+    : '<p class="empty-line">Nothing here yet.</p>';
+  const note = (kind, label, text) =>
+    `<button type="button" class="note-card" data-edit="tripnote" data-id="${esc(`${trip.id}|${kind}`)}"><b>${esc(label)}</b><br>${esc(text || `Add ${label.toLowerCase()}`)}</button>`;
+  const links = travelLinksHtml();
+  return `<section class="card trip-prep">
+    <p class="hero-kicker">${esc(trip.title)} · ${esc(togo)}</p>
+    <h3>${esc(when)} · ${trip.nights} night${trip.nights === 1 ? "" : "s"}</h3>
+    <p class="lede"><b>${esc(trip.hotelBooked ? "Stay" : "Hotel")}:</b> ${esc(trip.hotel)}</p>
+    ${trip.notes ? `<p class="lede">${esc(trip.notes)}</p>` : ""}
+    <div class="list-card">${rows}${inlineAdd("tripitem", trip.id, "Add a trip item")}</div>
+    <p class="track-meta">${trip.doneCount} of ${trip.items.length} done</p>
+    ${note("packing", "Packing notes", trip.packing)}
+    ${note("carSeat", "Car-seat notes", trip.carSeat)}
+    ${links ? `<div class="trip-actions">${links}</div>` : ""}
+  </section>`;
+}
+
+function kidLinksHtml(kid) {
+  const links = (Array.isArray(kid.docLinks) ? kid.docLinks : [])
+    .map((link) => ({ label: link && link.label ? String(link.label) : "", url: L.safeUrl(link && link.url) }))
+    .filter((link) => link.label && link.url);
+  if (!links.length) return "";
+  return `${sectionHead("Links", "")}<div class="card list-card">${links
+    .map((link) => `<a class="date-row" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer"><span class="date-title">${esc(link.label)}</span></a>`)
+    .join("")}</div>`;
+}
+
+function renewalsTripsHtml(day, kid) {
+  const renewals = L.kidRenewals(state, kid, day);
+  const renewalHtml = renewals.length
+    ? renewals
+        .map(
+          (item) => `<div class="date-row">
+            <i class="dot" style="background:${dotColor("renewal")}"></i>
+            <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
+            <span class="date-when">${esc(L.formatDayMonthYear(item.date))}</span>
+          </div>`
+        )
+        .join("")
+    : '<p class="empty-line">No renewals in the next 13 months.</p>';
+  const trips = kid.bornDate ? L.tripPrepView(state, day) : [];
+  const tripsHtml = trips.length
+    ? trips.map(tripPrepCardHtml).join("")
+    : kid.bornDate
+      ? '<div class="card empty-card">No upcoming trips on the hub.</div>'
+      : "";
+  return `${sectionHead("Renewals", '<span class="aside">Next 13 months</span>')}
+    <div class="card list-card">${renewalHtml}</div>
+    ${kid.bornDate ? sectionHead("Trip checklist", "") : ""}
+    ${tripsHtml}
+    ${kidLinksHtml(kid)}`;
 }
 
 function renderKids(day) {
@@ -1170,6 +1328,11 @@ function onClick(event) {
     loadMoney();
     return;
   }
+  if (actionEl.dataset.action === "money-month") {
+    ui.moneyMonth = actionEl.dataset.value === "current" ? "current" : "last";
+    render();
+    return;
+  }
   if (actionEl.dataset.action === "toggle-cancelled") {
     ui.showCancelled = !ui.showCancelled;
     render();
@@ -1224,6 +1387,15 @@ function onClick(event) {
   }
 }
 
+// Copies the default checklist into the hub on the first edit, so a tick
+// or a new item never leaves the other defaults behind.
+function tripPrepOf(draft, tripId) {
+  if (!draft.tripPrep[tripId] || typeof draft.tripPrep[tripId] !== "object") draft.tripPrep[tripId] = {};
+  const prep = draft.tripPrep[tripId];
+  if (!Array.isArray(prep.items)) prep.items = L.defaultTripItems();
+  return prep;
+}
+
 function onChange(event) {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || !input.dataset.check) return;
@@ -1249,6 +1421,19 @@ function onChange(event) {
         const item = (kid.prep || []).find((row) => row.id === id);
         if (item) item.done = done;
       });
+    } else if (kind === "tripitem") {
+      const [tripId, itemId] = String(id).split("|");
+      const item = tripPrepOf(draft, tripId).items.find((row) => row.id === itemId);
+      if (item) item.done = done;
+    } else if (kind === "moneystep") {
+      const [month, step] = String(id).split("|");
+      if (step !== "pay" && step !== "reclaim") return;
+      draft.moneyChecklist.months[month] = { ...(draft.moneyChecklist.months[month] || {}), [step]: done };
+    } else if (kind === "owed") {
+      const ids = new Set(draft.moneyChecklist.settledIds.map(String));
+      if (done) ids.add(String(id));
+      else ids.delete(String(id));
+      draft.moneyChecklist.settledIds = [...ids];
     }
   });
 }
@@ -1281,6 +1466,8 @@ function onSubmit(event) {
         kid.prep = kid.prep || [];
         kid.prep.push({ id: uid(), text, done: false });
       });
+    } else if (kind === "tripitem") {
+      tripPrepOf(draft, listId).items.push({ id: uid(), text, done: false });
     }
   });
 }
@@ -1356,6 +1543,16 @@ function findItem(mode, id, listId) {
   if (mode === "keyDate") return state.keyDates.find((row) => row.id === id);
   if (mode === "doc") return state.docs.find((row) => row.id === id);
   if (mode === "tripref") return findTripPart(state, id);
+  if (mode === "tripitem") {
+    const [tripId, itemId] = String(id).split("|");
+    const view = L.tripPrepView(state, "0000-01-01", 100000).find((row) => row.id === tripId);
+    return view ? view.items.find((row) => row.id === itemId) || null : null;
+  }
+  if (mode === "tripnote") {
+    const [tripId, kind] = String(id).split("|");
+    const prep = state.tripPrep && state.tripPrep[tripId];
+    return { text: prep && typeof prep[kind] === "string" ? prep[kind] : "" };
+  }
   return null;
 }
 
@@ -1377,7 +1574,7 @@ function openEditor(mode, id, listId) {
   const title = document.getElementById("editor-title");
   const del = document.getElementById("editor-delete");
   fields.replaceChildren();
-  del.hidden = !id || mode === "notes" || mode === "sleep" || mode === "born" || mode === "tripref";
+  del.hidden = !id || mode === "notes" || mode === "sleep" || mode === "born" || mode === "tripref" || mode === "tripnote";
   del.textContent = "Delete";
   del.dataset.armed = "";
   const item = findItem(mode, id, listId);
@@ -1409,7 +1606,14 @@ function openEditor(mode, id, listId) {
       ])
     );
     fields.append(field("notes", "text", "Note (optional)", item ? item.notes || "" : ""));
-    fields.append(selectField("child", "Child (optional)", item && item.child ? item.child : "", [["", "None"], ["anya", "Anya"], ["yuna", "Yuna"]]));
+    fields.append(selectField("child", "Child (optional)", item && item.child ? item.child : "", [["", "None"], ["anya", "Anya"], ["anna", "Anna"]]));
+  } else if (mode === "tripitem") {
+    title.textContent = "Edit trip item";
+    fields.append(field("text", "text", "Item", item ? item.text : ""));
+  } else if (mode === "tripnote") {
+    const kind = String(id).split("|")[1];
+    title.textContent = kind === "carSeat" ? "Car-seat notes" : "Packing notes";
+    fields.append(area("note", "Note", item ? item.text : ""));
   } else if (mode === "tripref") {
     title.textContent = "Booking ref";
     fields.append(field("bookingRef", "text", "Booking ref", item ? item.bookingRef || "" : ""));
@@ -1498,6 +1702,15 @@ function onEditorSubmit(event) {
         const item = draft.keyDates.find((row) => row.id === id);
         if (item) Object.assign(item, next);
       } else draft.keyDates.push({ id: uid(), ...next });
+    } else if (mode === "tripitem") {
+      if (!text("text")) return;
+      const [tripId, itemId] = String(id).split("|");
+      const item = tripPrepOf(draft, tripId).items.find((row) => row.id === itemId);
+      if (item) item.text = text("text");
+    } else if (mode === "tripnote") {
+      const [tripId, kind] = String(id).split("|");
+      if (kind !== "packing" && kind !== "carSeat") return;
+      tripPrepOf(draft, tripId)[kind] = text("note");
     } else if (mode === "tripref") {
       const part = findTripPart(draft, id);
       if (part) part.bookingRef = text("bookingRef");
@@ -1564,6 +1777,11 @@ function onEditorDelete() {
       });
     }     else if (mode === "keyDate") draft.keyDates = draft.keyDates.filter((row) => row.id !== id);
     else if (mode === "doc") draft.docs = draft.docs.filter((row) => row.id !== id);
+    else if (mode === "tripitem") {
+      const [tripId, itemId] = String(id).split("|");
+      const prep = tripPrepOf(draft, tripId);
+      prep.items = prep.items.filter((row) => row.id !== itemId);
+    }
   });
   document.getElementById("editor").close();
 }
@@ -1577,6 +1795,18 @@ document.getElementById("editor-delete").addEventListener("click", onEditorDelet
 document.getElementById("editor-cancel").addEventListener("click", () => document.getElementById("editor").close());
 
 if (window.SupaSync) {
+  const authClient = SupaSync.getClient ? SupaSync.getClient() : null;
+  if (authClient) {
+    // Signing out must not leave the hub on screen or a cached copy behind.
+    authClient.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_OUT") return;
+      clearLocalHub();
+      state = null;
+      expensesState = null;
+      autoState = null;
+      location.reload();
+    });
+  }
   SupaSync.mountAuthGate(document.getElementById("authGate"), (user) => {
     boot(user);
   });

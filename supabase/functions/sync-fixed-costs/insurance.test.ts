@@ -86,3 +86,17 @@ test("fails when a policy has no premium", () => {
   ];
   assert.throws(() => parseInsurance(grid, "2026-11-24"), /Premium missing/);
 });
+
+test("the second child's band parses under her name, old or new", () => {
+  for (const label of ["ANNA", "YUNA"]) {
+    const grid: unknown[][] = [
+      ["", "INSURANCE"],
+      ["", label],
+      ["", "Type", "Cover", "Monthly", "Yearly", "Bought date", "Policy No", "Remarks", "Verified"],
+      ["", "HEALTH"],
+      ["", "Example rider", "Rider", "", 60, "", "11110000", "Due 1 Jun 2027, GIRO.", ""],
+    ];
+    const parsed = parseInsurance(grid, "2026-12-06");
+    assert.deepEqual(parsed.policies.map((policy) => policy.person), ["Anna"]);
+  }
+});

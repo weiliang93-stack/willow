@@ -6,7 +6,7 @@ The app is a normal phone page in this repo. It is not a mockup.
 ## What it is
 
 Wei Liang and Zhen Ling's shared home screen: the week ahead, a simple
-calendar, money, the kids (Anya and Yuna), and baby #2 plus household
+calendar, money, the kids (Anya and Anna), and baby #2 plus household
 document links.
 
 After this branch is merged to `main`, the live page is:
@@ -68,7 +68,7 @@ Shape, shortened:
   },
   "kids": [
     { "id": "anya", "name": "Anya", "bornDate": "2025-11-27", "milestones": [], "vaccines": [], "notes": "", "prep": [] },
-    { "id": "yuna", "name": "Yuna", "dueDate": "2027-05-10", "bornDate": null, "prep": [] }
+    { "id": "anna", "name": "Anna", "dueDate": "2027-05-10", "bornDate": null, "prep": [] }
   ],
   "baby2": { "due": "2027-05-10", "prep": [{ "id": "p1", "text": "Move crib to Bedroom 3", "done": false }] },
   "docs": [{ "id": "d-car", "title": "Car", "subtitle": "Add the Drive folder link", "url": "" }]
@@ -90,7 +90,7 @@ Milestones start unticked. They are a checklist, not a clinical record.
 ### Kids
 
 The bottom tab is labelled Kids. A switch at the top chooses Anya or
-Yuna, and the last choice is remembered on the phone
+Anna, and the last choice is remembered on the phone
 (`familyhub.activeChild`).
 
 `state.kids` is the list of children. On load, if Anya is missing from
@@ -98,24 +98,32 @@ that list, she is copied from the older `state.anya` object (`born`
 becomes `bornDate`, and sleep, milestones, vaccines, and notes come
 across). Those arrays stay shared with `state.anya`, so an older reader
 still sees her. Nothing already stored on a child is overwritten.
-Yuna is added if she is missing: due 10 May 2027, `bornDate` null, and
+Anna is added if she is missing: due 10 May 2027, `bornDate` null, and
 `prep` empty. Her prep list is not the Docs "baby #2" list. Do not
 invent prep items for her.
+
+**Her name.** The second child was first stored under a placeholder name and
+the id `yuna`. Her name is Anna and her id is `anna`. A row saved before the
+rename still has the old id. On every load `normalizeKids` renames that kid's
+id and label to `anna`, and re-tags any key date with `child` or `person` set
+to the old name. The next save writes the new ids back. A key date's own `id`
+(for example `kd-yuna-og-…`) is just an id and is left alone. A kid can carry
+`docLinks: [{ "label", "url" }]`; the Kids page lists them under Links.
 
 While `bornDate` is null she shows a due-date countdown, antenatal
 appointments, and that prep checklist (add, tick, edit, delete). An
 appointment is hers when a key date has `child` or `person` set to
-`yuna` or `Yuna`, or when a Family calendar event title contains her
+`anna` or `Anna`, or when a Family calendar event title contains her
 name. Family calendar events with antenatal words in the title (antenatal,
 O&G, gynae, obstetric, anomaly scan, OGTT) also count while she is unborn.
 Her page also shows the week, trimester and a list of typical Singapore
 checkpoints (`ANTENATAL_CHECKPOINTS` in `logic.js`, computed from the due
 date; generic windows, not medical advice). Real appointment dates are
-key dates tagged `child: "yuna"` in the state row. Untagged dates stay
+key dates tagged `child: "anna"` in the state row. Untagged dates stay
 where they are. Set a birth date and she gets
 the same cards as Anya: age, birthday, childcare, milestones, vaccines,
 sleep, and notes. Childcare still reads `state.childcare` for Anya.
-Another child uses `kid.childcare` only, so Yuna does not inherit
+Another child uses `kid.childcare` only, so Anna does not inherit
 Anya's centre.
 
 The seed file stays on the older `anya` shape. The migration runs in
@@ -125,6 +133,57 @@ repo does not gain a second copy of her lists.
 The Sunday clinic item has `skipDates: ["2026-11-29"]` because that
 Sunday is the Japan departure. The words in `notes` say the same thing.
 Add another date to `skipDates` if a later Sunday should be skipped too.
+
+### Kids: renewals and trip checklist
+
+Both live on the existing Kids tab (no new tab). Nothing here is seeded with
+real data.
+
+- **Renewals** (next 13 months, per child): the child's active policies from
+  `state.insurance` that have a `nextDue`, plus key dates of kind renewal,
+  document, bill, subscription, task, professional or car that are tagged to
+  the child (`child` or `person`) or name them in the title. Antenatal and
+  other `family` dates are not renewals and stay in their own list.
+- **Trip checklist** (born children only): one card for each hub trip that
+  starts after today and within 240 days. It shows dates, nights, days to go,
+  and the stay name, or "Hotel to be confirmed" while the trip has no `stays`.
+  Items start from `defaultTripItems()` in `logic.js` (flights and seats,
+  passports, insurance, car seat, packing list, airline rules for the
+  pregnancy, what the hotel supplies). The default list says nothing about
+  sleeping arrangements. The first tick, edit or new item copies the list into
+  `state.tripPrep[tripId].items`; after that the stored list wins. Two free-text
+  notes sit beside it, `state.tripPrep[tripId].packing` and `.carSeat`. Links in
+  `state.docLinks` with group `Travel` show on each card (the packing sheet).
+- Bangkok (14–19 Jan 2027) is in the calendar but not in `state.trips`. Add it
+  to the live row with `jsonb_set` on `{trips}` (re-read first, bump
+  `updated_at`) and the card appears. Do not commit it to the seed.
+
+### Money: month-end checklist
+
+A card on the Money tab with a Last month / This month switch. It reads the same
+`expenses_automation.excludedExpenses` rows as the cards above and never writes
+them. Steps: pay the card bills from your own account, then reclaim combined
+plus trip for that month from the joint account in one transfer. The reclaim
+amount is combined + trip rows dated in that Singapore month. Below it,
+**Money owed by Zhen Ling** is the sum of `type === "wife_personal"` rows that
+have not been ticked as paid back. There is no typed-in balance and no change to
+the expense schema: the expense log has no "settled" field, so ticks live on the
+hub row as `state.moneyChecklist`:
+
+```json
+{ "months": { "2026-11": { "pay": true, "reclaim": false } }, "settledIds": ["<expense row id>"] }
+```
+
+If the expense log cannot be read the card says so and shows no figures.
+
+### Privacy
+
+The page is public on GitHub Pages, so the files are readable by anyone. The
+data is not: `app_state` rows are RLS-scoped to the signed-in user. A signed-out
+visitor sees only the sign-in form. If the sign-in library fails to load the hub
+stays hidden (it used to fall back to showing the seed); a device that has
+signed in before may show its cached copy read-only. Signing out clears the
+cached copy and reloads. Keep the seed free of Drive links and document dates.
 
 ### Trip card
 
@@ -470,14 +529,14 @@ select 'USER_ID_HERE', 'familyhub', $hub$
     {
       "id": "d-archive",
       "title": "Life Archive",
-      "subtitle": "Index in Drive",
-      "url": "https://drive.google.com/drive/folders/1uyYPUYcuo660kKGcsuFerNRQJ8hAakF1"
+      "subtitle": "Index in Drive — add the folder link",
+      "url": ""
     },
     {
       "id": "d-archive-sheet",
       "title": "Life Archive Index",
-      "subtitle": "Spreadsheet",
-      "url": "https://docs.google.com/spreadsheets/d/1nCBPVav25q-qCoDG38b6gfDgACcDBzz0WjX4I-skfhc/edit"
+      "subtitle": "Spreadsheet — add the link",
+      "url": ""
     },
     {
       "id": "d-car",
@@ -782,7 +841,7 @@ figures. Nothing in the app adds those two figures into a total.
 }
 ```
 
-`person` is Wei Liang, Zhen Ling, Anya, or Yuna. `category` is Life, Health,
+`person` is Wei Liang, Zhen Ling, Anya, or Anna. `category` is Life, Health,
 or Extras. `frequency` is monthly or yearly. `status` is active or
 cancelled. `nextDue` is `YYYY-MM-DD` or null. `cover` is the Cover cell,
 not a policy number. `premium` is the Monthly or Yearly cell that the

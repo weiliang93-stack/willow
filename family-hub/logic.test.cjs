@@ -307,7 +307,7 @@ test("the app script only pulls expense rows and only pushes familyhub", () => {
   assert.equal(/pushState(?:Now)?\(\s*["']expenses_automation/.test(src), false);
 });
 
-test("legacy Anya fields migrate into kids and Yuna starts with an empty prep list", () => {
+test("legacy Anya fields migrate into kids and Anna starts with an empty prep list", () => {
   const raw = {
     anya: {
       born: "2025-11-27",
@@ -320,55 +320,55 @@ test("legacy Anya fields migrate into kids and Yuna starts with an empty prep li
   };
   const state = logic.normalizeKids(raw);
   const anya = state.kids.find((kid) => kid.id === "anya");
-  const yuna = state.kids.find((kid) => kid.id === "yuna");
+  const anna = state.kids.find((kid) => kid.id === "anna");
   assert.equal(anya.bornDate, "2025-11-27");
   assert.equal(anya.notes, "Keep this note");
   assert.equal(anya.milestones[0].id, "m1");
   assert.equal(anya.milestones, state.anya.milestones);
   assert.equal(anya.vaccines[0].name, "MMR, 1st dose");
   assert.equal(state.anya.born, "2025-11-27");
-  assert.equal(yuna.name, "Yuna");
-  assert.equal(yuna.dueDate, "2027-05-10");
-  assert.equal(yuna.bornDate, null);
-  assert.deepEqual(yuna.prep, []);
+  assert.equal(anna.name, "Anna");
+  assert.equal(anna.dueDate, "2027-05-10");
+  assert.equal(anna.bornDate, null);
+  assert.deepEqual(anna.prep, []);
   assert.equal(state.baby2.prep.length, 1);
 
   anya.milestones.push({ id: "m2", text: "Added later", done: false });
   assert.equal(state.anya.milestones.length, 2);
 
   const again = logic.normalizeKids(state);
-  assert.equal(again.kids.filter((kid) => kid.id === "yuna").length, 1);
+  assert.equal(again.kids.filter((kid) => kid.id === "anna").length, 1);
   assert.equal(again.kids.find((kid) => kid.id === "anya").milestones.length, 2);
 });
 
-test("an existing child entry is kept, including a prep item already saved for Yuna", () => {
+test("an existing child entry is kept, including a prep item already saved for Anna", () => {
   const state = logic.normalizeKids({
     anya: { born: "2025-11-27", milestones: [{ id: "old", text: "Legacy", done: false }] },
     kids: [
       { id: "anya", name: "Anya", bornDate: "2025-11-27", milestones: [{ id: "kept", text: "Already on the child", done: false }], vaccines: [], notes: "Kid note", prep: [] },
-      { id: "yuna", name: "Yuna", dueDate: "2027-05-10", bornDate: null, prep: [{ id: "cloth", text: "Example muslin", done: false }] },
+      { id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null, prep: [{ id: "cloth", text: "Example muslin", done: false }] },
     ],
   });
   assert.equal(state.kids.find((kid) => kid.id === "anya").milestones[0].id, "kept");
   assert.equal(state.anya.notes, "Kid note");
-  assert.equal(state.kids.find((kid) => kid.id === "yuna").prep[0].text, "Example muslin");
+  assert.equal(state.kids.find((kid) => kid.id === "anna").prep[0].text, "Example muslin");
 });
 
-test("Yuna countdown and tagged antenatal rows, with untagged dates left out", () => {
+test("Anna countdown and tagged antenatal rows, with untagged dates left out", () => {
   assert.equal(logic.dueCountdown("2027-05-10", TODAY), "168 days to go");
   assert.equal(logic.dueCountdown("2026-11-23", TODAY), "Due today");
   const state = {
     keyDates: [
-      { id: "scan", title: "Example scan", date: "2026-12-15", child: "yuna" },
+      { id: "scan", title: "Example scan", date: "2026-12-15", child: "anna" },
       { id: "other", title: "MCST bill due", date: "2026-12-01", kind: "bill" },
-      { id: "person", title: "Example class", date: "2026-12-02", person: "Yuna" },
+      { id: "person", title: "Example class", date: "2026-12-02", person: "Anna" },
     ],
   };
-  const rows = logic.antenatalFor(state, { id: "yuna", name: "Yuna" }, [
-    { title: "Yuna midwife", date: "2026-12-20", where: "Clinic" },
+  const rows = logic.antenatalFor(state, { id: "anna", name: "Anna" }, [
+    { title: "Anna midwife", date: "2026-12-20", where: "Clinic" },
     { title: "School meeting", date: "2026-12-03" },
   ]);
-  assert.deepEqual(rows.map((row) => row.title), ["Example class", "Example scan", "Yuna midwife"]);
+  assert.deepEqual(rows.map((row) => row.title), ["Example class", "Example scan", "Anna midwife"]);
 });
 
 test("fixed cost card keeps the stored total when it differs from the item sum", () => {
@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261201/);
+  assert.match(html, /script\.js\?v=20261206a/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -514,8 +514,8 @@ test("pregnancy timeline is empty without a due date and past the due date", () 
 });
 
 test("antenatalFor also picks up antenatal-looking Family events for an unborn child, without duplicates", () => {
-  const state = { keyDates: [{ id: "k", title: "O&G visit", date: "2026-12-17", child: "yuna" }] };
-  const kid = { id: "yuna", name: "Yuna", dueDate: "2027-05-10", bornDate: null };
+  const state = { keyDates: [{ id: "k", title: "O&G visit", date: "2026-12-17", child: "anna" }] };
+  const kid = { id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null };
   const rows = logic.antenatalFor(state, kid, [
     { title: "O&G visit", date: "2026-12-17" },
     { title: "Antenatal class", date: "2027-02-01" },
@@ -524,4 +524,172 @@ test("antenatalFor also picks up antenatal-looking Family events for an unborn c
   assert.deepEqual(rows.map((row) => row.title), ["O&G visit", "Antenatal class"]);
   const born = logic.antenatalFor({}, { ...kid, bornDate: "2027-05-09" }, [{ title: "Antenatal class", date: "2027-02-01" }]);
   assert.equal(born.length, 0);
+});
+
+// ---- Round 5: Anna rename, money checklist, kids renewals and trip prep ----
+
+test("a row saved under the old placeholder id is renamed to Anna, key dates included", () => {
+  const state = {
+    kids: [
+      { id: "anya", name: "Anya", bornDate: "2025-11-27" },
+      { id: "yuna", name: "Yuna", dueDate: "2027-05-10", bornDate: null, prep: [{ id: "p", text: "Example", done: false }], docLinks: [{ label: "Example doc", url: "https://example.com/x" }] },
+    ],
+    keyDates: [
+      { id: "kd-yuna-og", title: "O&G appointment", date: "2026-12-17", child: "yuna" },
+      { id: "kd-person", title: "Example class", date: "2026-12-18", person: "Yuna" },
+    ],
+  };
+  logic.normalizeKids(state);
+  assert.deepEqual(state.kids.map((kid) => kid.id), ["anya", "anna"]);
+  const anna = state.kids.find((kid) => kid.id === "anna");
+  assert.equal(anna.name, "Anna");
+  assert.equal(anna.prep[0].text, "Example");
+  assert.equal(anna.docLinks.length, 1);
+  assert.equal(state.keyDates[0].child, "anna");
+  assert.equal(state.keyDates[1].person, "Anna");
+  assert.equal(JSON.stringify(state).toLowerCase().includes("yuna"), true, "key date ids may keep the old text");
+  assert.equal(JSON.stringify(state.kids).toLowerCase().includes("yuna"), false);
+  assert.equal(logic.antenatalFor(state, anna, []).length, 2);
+  logic.normalizeKids(state);
+  assert.equal(state.kids.filter((kid) => kid.id === "anna").length, 1);
+});
+
+test("the old placeholder name survives only in the legacy-rename code", () => {
+  for (const name of ["seed.js", "index.html", "style.css"]) {
+    assert.equal(/yuna/i.test(fs.readFileSync(path.join(__dirname, name), "utf8")), false, name);
+  }
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const hits = script.split("\n").filter((line) => /yuna/i.test(line));
+  assert.equal(hits.length, 1);
+  assert.match(hits[0], /savedChild/);
+});
+
+const AUTO = {
+  excludedExpenses: [
+    { id: "c1", type: "combined", date: "2026-11-03", amount: 100.1, category: "Food" },
+    { id: "c2", type: "combined", date: "2026-11-20", amount: 50.25, category: "Home" },
+    { id: "c3", type: "combined", date: "2026-12-02", amount: 7, category: "Food" },
+    { id: "t1", type: "trip", date: "2026-11-30", amount: 200, category: "Travel", trip: "Example trip" },
+    { id: "t2", type: "trip", date: "2026-12-02", amount: 9, category: "Travel" },
+    { id: "w1", type: "wife_personal", date: "2026-11-22", amount: 30.5, category: "Food" },
+    { id: "w2", type: "wife_personal", date: "2026-12-02", amount: 400, category: "Travel" },
+    { id: "f1", type: "fixed", date: "2026-11-05", amount: 999, category: "Rent" },
+  ],
+};
+
+test("month-end checklist: reclaim is combined plus trip for the month, owed is open wife_personal rows", () => {
+  const last = logic.moneyChecklistView(AUTO, {}, "2026-12-06", "last");
+  assert.equal(last.month, "2026-11");
+  assert.equal(last.combined, 150.35);
+  assert.equal(last.trip, 200);
+  assert.equal(last.reclaim, 350.35);
+  assert.equal(last.owed.total, 430.5);
+  assert.equal(last.owed.count, 2);
+  assert.deepEqual(last.steps.map((step) => step.id), ["pay", "reclaim"]);
+  assert.equal(last.steps[1].amount, 350.35);
+  const current = logic.moneyChecklistView(AUTO, {}, "2026-12-06", "current");
+  assert.equal(current.month, "2026-12");
+  assert.equal(current.reclaim, 16);
+  assert.equal(current.owed.total, 430.5, "owed does not depend on the month shown");
+});
+
+test("ticks come from the hub row: settled receivables leave the owed total, steps carry their tick", () => {
+  const hub = { moneyChecklist: { months: { "2026-11": { pay: true } }, settledIds: ["w1"] } };
+  const view = logic.moneyChecklistView(AUTO, hub, "2026-12-06", "last");
+  assert.equal(view.owed.total, 400);
+  assert.equal(view.owed.count, 1);
+  assert.equal(view.receivables.find((row) => row.id === "w1").settled, true);
+  assert.equal(view.steps[0].done, true);
+  assert.equal(view.steps[1].done, false);
+});
+
+test("money checklist says nothing when the expense log could not be read, and January looks back to December", () => {
+  const view = logic.moneyChecklistView(null, {}, "2027-01-05", "last");
+  assert.equal(view.found, false);
+  assert.equal(view.month, "2026-12");
+  assert.equal(view.owed, null);
+  assert.deepEqual(logic.moneyChecklistView({ excludedExpenses: [] }, {}, "2027-01-05", "last").owed, { total: 0, count: 0 });
+});
+
+test("money checklist never writes to or reshapes the expense rows", () => {
+  const before = JSON.stringify(AUTO);
+  logic.moneyChecklistView(AUTO, {}, "2026-12-06", "last");
+  assert.equal(JSON.stringify(AUTO), before);
+});
+
+const KIDS_STATE = {
+  trips: [
+    { id: "past", title: "Past trip", start: "2026-11-01", end: "2026-11-10" },
+    { id: "soon", title: "Demo trip", start: "2027-02-26", end: "2027-03-04", notes: "Example note" },
+    { id: "booked", title: "Booked trip", start: "2027-01-14", end: "2027-01-19", stays: [{ id: "s", name: "Hotel Gamma" }] },
+    { id: "far", title: "Far trip", start: "2028-01-01", end: "2028-01-05" },
+  ],
+  tripPrep: { soon: { items: [{ id: "x", text: "Custom item", done: true }], packing: "Example packing", carSeat: "Example seat" } },
+  insurance: {
+    asOf: "2026-12-01",
+    policies: [
+      { person: "Anya", name: "Example shield", category: "Health", frequency: "yearly", nextDue: "2026-12-29", status: "active" },
+      { person: "Anya", name: "Example old", category: "Health", nextDue: "2026-12-30", status: "cancelled" },
+      { person: "Wei Liang", name: "Example term", nextDue: "2026-12-20", status: "active" },
+    ],
+  },
+  keyDates: [
+    { id: "k1", title: "Anya's example passport check", date: "2027-03-01", kind: "document" },
+    { id: "k2", title: "Example household bill", date: "2027-03-02", kind: "bill" },
+    { id: "k3", title: "Antenatal visit", date: "2026-12-17", kind: "family", child: "anna" },
+    { id: "k4", title: "Far away", date: "2030-01-01", kind: "document", child: "anya" },
+  ],
+};
+
+test("trip prep lists upcoming trips only, with hotel TBD until a stay is on the trip", () => {
+  const trips = logic.tripPrepView(KIDS_STATE, "2026-12-06");
+  assert.deepEqual(trips.map((trip) => trip.id), ["booked", "soon"]);
+  const soon = trips.find((trip) => trip.id === "soon");
+  assert.equal(soon.hotelBooked, false);
+  assert.equal(soon.hotel, "Hotel to be confirmed");
+  assert.equal(soon.nights, 6);
+  assert.equal(soon.daysToGo, 82);
+  assert.equal(soon.items.length, 1, "stored items win over the defaults");
+  assert.equal(soon.doneCount, 1);
+  assert.equal(soon.packing, "Example packing");
+  assert.equal(soon.carSeat, "Example seat");
+  const booked = trips.find((trip) => trip.id === "booked");
+  assert.equal(booked.hotelBooked, true);
+  assert.equal(booked.hotel, "Hotel Gamma");
+  assert.equal(booked.items.length, logic.defaultTripItems().length);
+  assert.equal(booked.items.every((item) => item.done === false), true);
+});
+
+test("trip checklist defaults make no suggestion about sleeping arrangements", () => {
+  const text = logic.defaultTripItems().map((item) => item.text).join(" ").toLowerCase();
+  for (const word of ["cot", "crib", "bed", "bassinet"]) assert.equal(new RegExp(`\\b${word}\\b`).test(text), false, word);
+  assert.equal(text.includes("car seat"), true);
+  assert.equal(text.includes("packing"), true);
+});
+
+test("kid renewals pick the child's own policies and tagged dates, within 13 months", () => {
+  const anya = logic.kidRenewals(KIDS_STATE, { id: "anya", name: "Anya" }, "2026-12-06");
+  assert.deepEqual(anya.map((row) => row.title), ["Example shield", "Anya's example passport check"]);
+  const anna = logic.kidRenewals(KIDS_STATE, { id: "anna", name: "Anna" }, "2026-12-06");
+  assert.deepEqual(anna, [], "an antenatal date is not a renewal");
+});
+
+test("insurance rows written under the old name show under Anna", () => {
+  const view = logic.insuranceView({ asOf: "x", policies: [{ person: "Yuna", name: "Example", nextDue: "2027-01-01" }] }, "2026-12-06", false);
+  assert.deepEqual(view.groups.map((group) => group.person), ["Anna"]);
+});
+
+test("privacy: a signed-out visitor is never shown the seed or an uncached hub", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.equal(src.includes("loadLocal() || clone(SEED)"), false);
+  assert.match(src, /showSignedOutGate\(\)/);
+  assert.match(src, /SIGNED_OUT/);
+  const boot = src.slice(src.indexOf("async function boot(user)"), src.indexOf("const remote = await SupaSync.pullState"));
+  assert.ok(boot.indexOf("showSignedOutGate()") < boot.indexOf("revealApp()"), "gate check runs before the hub is revealed");
+});
+
+test("privacy: the public seed carries no Drive links and no passport dates", () => {
+  const text = JSON.stringify(seed);
+  assert.equal(/drive\.google|docs\.google/.test(text), false);
+  assert.equal(/passport/i.test(text), false);
 });

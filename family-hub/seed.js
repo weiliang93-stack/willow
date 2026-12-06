@@ -53,8 +53,6 @@ const FAMILY_HUB_SEED = {
     { id: "baby2-due", title: "Baby #2 due", date: "2027-05-10", kind: "family" },
     { id: "bcls-expiry", title: "BCLS+AED certification expires", date: "2027-08-09", kind: "professional" },
     { id: "smc-pc-expiry", title: "SMC Practising Certificate expires", date: "2027-12-31", kind: "professional" },
-    { id: "anya-passport", title: "Anya's passport expires", date: "2031-01-26", kind: "document" },
-    { id: "wl-passport", title: "Wei Liang's passport expires", date: "2033-06-14", kind: "document" },
     { id: "coe-expiry", title: "Car COE expires", date: "2034-10-27", kind: "car" },
   ],
   recurring: [
@@ -118,14 +116,14 @@ const FAMILY_HUB_SEED = {
     {
       id: "d-archive",
       title: "Life Archive",
-      subtitle: "Index in Drive",
-      url: "https://drive.google.com/drive/folders/1uyYPUYcuo660kKGcsuFerNRQJ8hAakF1",
+      subtitle: "Index in Drive — add the folder link",
+      url: "",
     },
     {
       id: "d-archive-sheet",
       title: "Life Archive Index",
-      subtitle: "Spreadsheet",
-      url: "https://docs.google.com/spreadsheets/d/1nCBPVav25q-qCoDG38b6gfDgACcDBzz0WjX4I-skfhc/edit",
+      subtitle: "Spreadsheet — add the link",
+      url: "",
     },
     { id: "d-car", title: "Car", subtitle: "Insurance and road tax — add the Drive folder link", url: "" },
     { id: "d-insurance", title: "Insurance", subtitle: "Family cover — add the Drive folder link", url: "" },
