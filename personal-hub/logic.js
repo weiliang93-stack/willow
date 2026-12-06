@@ -69,7 +69,8 @@
     if (days === 1) return "tomorrow";
     if (days === -1) return "yesterday";
     if (days < 0) return `${Math.abs(days)} days ago`;
-    if (days < 60) return `in ${days} days`;
+    if (days < 14) return `in ${days} days`;
+    if (days < 120) return `in ${Math.round(days / 7)} weeks`;
     const months = Math.round(days / 30.4);
     if (months < 24) return `in ${months} months`;
     return `in ${Math.round(days / 365.25)} years`;
@@ -358,6 +359,83 @@
     return { recheck, markers };
   }
 
+  // ---- Ankle routine streak --------------------------------------------
+  // health.ankle = { days: ["YYYY-MM-DD", ...] } (Singapore dates the
+  // routine was done). The streak stays alive through today: yesterday
+  // done and today still pending keeps the count, it just has not grown.
+  function ankleDays(ankle) {
+    const raw = ankle && Array.isArray(ankle.days) ? ankle.days : [];
+    return [...new Set(raw.filter(isISODate))].sort();
+  }
+
+  function ankleView(ankle, today) {
+    const days = ankleDays(ankle).filter((d) => d <= today);
+    const set = new Set(days);
+    const doneToday = set.has(today);
+    let current = 0;
+    let cursor = doneToday ? today : addDays(today, -1);
+    while (set.has(cursor)) {
+      current += 1;
+      cursor = addDays(cursor, -1);
+    }
+    let longest = 0;
+    let run = 0;
+    let prev = null;
+    for (const d of days) {
+      run = prev && diffDays(prev, d) === 1 ? run + 1 : 1;
+      longest = Math.max(longest, run);
+      prev = d;
+    }
+    return { doneToday, current, longest, total: days.length, last: days.length ? days[days.length - 1] : null };
+  }
+
+  // Tap toggles a day (mis-tap undo). Returns a fresh { days } object.
+  function toggleAnkleDay(ankle, date) {
+    const set = new Set(ankleDays(ankle));
+    if (set.has(date)) set.delete(date);
+    else if (isISODate(date)) set.add(date);
+    return { days: [...set].sort() };
+  }
+
+  // ---- Blood pressure ----------------------------------------------------
+  // health.bp = [{ date, systolic, diastolic }] in mmHg, entered by hand
+  // on the Health tab. One reading per date; a later entry for the same
+  // date replaces the earlier one. Nothing is estimated.
+  const BP_LIMITS = { systolic: [60, 260], diastolic: [30, 180] };
+
+  function validateBp(date, systolic, diastolic) {
+    const sys = Number(systolic);
+    const dia = Number(diastolic);
+    if (!isISODate(date)) return { ok: false, error: "Pick the date of the reading." };
+    if (!Number.isFinite(sys) || sys < BP_LIMITS.systolic[0] || sys > BP_LIMITS.systolic[1]) {
+      return { ok: false, error: `Systolic (top number) should be ${BP_LIMITS.systolic[0]}–${BP_LIMITS.systolic[1]}.` };
+    }
+    if (!Number.isFinite(dia) || dia < BP_LIMITS.diastolic[0] || dia > BP_LIMITS.diastolic[1]) {
+      return { ok: false, error: `Diastolic (bottom number) should be ${BP_LIMITS.diastolic[0]}–${BP_LIMITS.diastolic[1]}.` };
+    }
+    if (sys <= dia) return { ok: false, error: "Systolic should be higher than diastolic." };
+    return { ok: true, entry: { date, systolic: Math.round(sys), diastolic: Math.round(dia) } };
+  }
+
+  function bpView(bp, today) {
+    const byDate = new Map();
+    for (const raw of Array.isArray(bp) ? bp : []) {
+      if (!raw) continue;
+      const checked = validateBp(raw.date, raw.systolic, raw.diastolic);
+      if (checked.ok) byDate.set(checked.entry.date, checked.entry);
+    }
+    const series = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+    if (!series.length) return { latest: null, average: null, count: 0, series: [] };
+    const latest = series[series.length - 1];
+    const avg = (key) => Math.round(series.reduce((a, r) => a + r[key], 0) / series.length);
+    return {
+      latest: { ...latest, daysAgo: diffDays(latest.date, today) },
+      average: { systolic: avg("systolic"), diastolic: avg("diastolic") },
+      count: series.length,
+      series: series.slice(-12),
+    };
+  }
+
   // Meal tally entry point on Health: only inside the diary's tally window.
   const MEAL_TALLY_WINDOW = { start: "2026-12-14", end: "2027-01-04" };
   function mealTallyOn(today) {
@@ -402,6 +480,10 @@
     trainingDays,
     todayAgenda,
     labsView,
+    ankleView,
+    toggleAnkleDay,
+    validateBp,
+    bpView,
     MEAL_TALLY_WINDOW,
     mealTallyOn,
     resolveTab,
