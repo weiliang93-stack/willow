@@ -18,7 +18,7 @@
 //
 // Secrets (all already set for the other Gmail functions): GMAIL_CLIENT_ID,
 // GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, WILLOW_USER_ID, DB_WEBHOOK_SECRET.
-// Optional: CLINIC_AIRDOCTOR_FROM (default info@air-dr.com), CLINIC_PARKWAY_MATCH
+// Optional: CLINIC_AIRDOCTOR_FROM (default air-dr.com: the notices come from numbered senders, info1, info2, info3 and so on, so the whole domain is searched and the subject decides), CLINIC_PARKWAY_MATCH
 // (comma-separated domains or addresses, default parkwayshenton.com.sg).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -28,7 +28,7 @@ import { mergeParkwayEmail, tickedDates, type Sent } from "./parkway.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET") || "";
-const AD_FROM = (Deno.env.get("CLINIC_AIRDOCTOR_FROM") || "info@air-dr.com").trim();
+const AD_FROM = (Deno.env.get("CLINIC_AIRDOCTOR_FROM") || "air-dr.com").trim();
 const PARKWAY_MATCH = (Deno.env.get("CLINIC_PARKWAY_MATCH") || "parkwayshenton.com.sg").split(",").map((s) => s.trim()).filter(Boolean);
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
