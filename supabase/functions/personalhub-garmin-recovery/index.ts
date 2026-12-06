@@ -13,8 +13,9 @@
 //
 // Trigger: pg_cron, Mondays 02:00 UTC = 10:00 SGT (Garmin sends ~04:30 SGT),
 // header x-webhook-secret = DB_WEBHOOK_SECRET, deploy with verify_jwt off.
-// Idempotent: re-running rewrites the same weekly points; nothing else in
-// the row changes. Writes only through set_personalhub_recovery
+// Idempotent: re-running rewrites the same garmin-email points. A week that
+// already has Muse (or any non-garmin-email) daily points is skipped, so a
+// weekly average never sits next to daily readings or overwrites them. Writes only through set_personalhub_recovery
 // (shared/personalhub-recovery-sync.sql). Logs carry counts and dates only.
 //
 // Secrets (already set for expense-email-sync): GMAIL_CLIENT_ID,
@@ -51,11 +52,14 @@ Deno.serve(async (req) => {
     if (error) throw new Error(`read personalhub failed: ${error.message}`);
     if (!data) throw new Error("personalhub row not found");
     const existing = data.state?.health?.recovery;
-    const recovery = mergeRecovery(existing, weeks, new Date().toISOString());
+    const { recovery, applied, skipped } = mergeRecovery(existing, weeks, new Date().toISOString());
+    if (!applied.length) {
+      return new Response(`no weeks written (${skipped.length} already have daily points); nothing written`, { status: 200 });
+    }
     const { error: rpcError } = await supabase.rpc("set_personalhub_recovery", { p_user_id: USER_ID, p_recovery: recovery });
     if (rpcError) throw new Error(`write failed: ${rpcError.message}`);
-    const dates = [...weeks.keys()].sort();
-    return new Response(`merged ${weeks.size} week(s), ${dates[0]} to ${dates[dates.length - 1]}`, { status: 200 });
+    const skip = skipped.length ? `, skipped ${skipped.length} with daily points` : "";
+    return new Response(`merged ${applied.length} week(s), ${applied[0]} to ${applied[applied.length - 1]}${skip}`, { status: 200 });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(message);
