@@ -481,7 +481,7 @@ without the user needing to re-explain anything — read this first.
       labels, trashes or sends, never fetches an attachment (parts with a
       filename or attachmentId are skipped) and logs counts only.
       - *Bookings* (`task=bookings`, 07/10/13/16/19/22 SGT): searches
-        `from:info@air-dr.com` (override: secret `CLINIC_AIRDOCTOR_FROM`)
+        `from:air-dr.com` (the notices come from numbered senders, info1/info2/info3@; override: secret `CLINIC_AIRDOCTOR_FROM`)
         for the last 21 days, classifies by **subject only** ("… (ref
         #N)": scheduled / request / cancelled / changed; invoices,
         payments, guarantees of payment and "please confirm the visit"
