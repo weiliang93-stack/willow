@@ -394,7 +394,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261206a/);
+  assert.match(html, /script\.js\?v=20261207/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -692,4 +692,60 @@ test("privacy: the public seed carries no Drive links and no passport dates", ()
   const text = JSON.stringify(seed);
   assert.equal(/drive\.google|docs\.google/.test(text), false);
   assert.equal(/passport/i.test(text), false);
+});
+
+test("needs you: overdue action dates only, oldest first, today and future excluded", () => {
+  const state = {
+    keyDates: [
+      { id: "future", title: "Future bill", date: "2026-12-10", kind: "bill" },
+      { id: "today", title: "Today task", date: "2026-12-07", kind: "task" },
+      { id: "recent", title: "Recent renewal", date: "2026-12-05", kind: "renewal" },
+      { id: "oldest", title: "Oldest task", date: "2026-11-20", kind: "task" },
+      { id: "middle", title: "Middle document", date: "2026-12-01", kind: "document" },
+    ],
+  };
+  const rows = logic.needsAttention(state, "2026-12-07");
+  assert.deepEqual(rows.map((row) => row.id), ["oldest", "middle", "recent"]);
+  assert.deepEqual(rows.map((row) => row.daysOverdue), [17, 6, 2]);
+  assert.equal(rows.every((row) => row.source === "keyDate"), true);
+});
+
+test("needs you: birthday, family, trip and unknown kinds do not nag", () => {
+  const state = {
+    keyDates: [
+      { id: "b", title: "Past birthday", date: "2026-11-27", kind: "birthday" },
+      { id: "f", title: "Past family date", date: "2026-11-28", kind: "family" },
+      { id: "t", title: "Past trip", date: "2026-11-29", kind: "trip" },
+      { id: "u", title: "Past mystery", date: "2026-11-30", kind: "celebration" },
+      { id: "h", title: "Past home switch", date: "2026-11-27", kind: "home" },
+      { id: "c", title: "Past car date", date: "2026-11-26", kind: "car" },
+    ],
+  };
+  assert.deepEqual(logic.needsAttention(state, "2026-12-07").map((row) => row.id), ["c", "h"]);
+});
+
+test("needs you: capped, oldest kept", () => {
+  const keyDates = Array.from({ length: 9 }, (_, i) => ({
+    id: `k${i}`,
+    title: `Task ${i}`,
+    date: `2026-11-${String(10 + i).padStart(2, "0")}`,
+    kind: "task",
+  }));
+  const rows = logic.needsAttention({ keyDates }, "2026-12-07");
+  assert.equal(rows.length, 6);
+  assert.deepEqual(rows.map((row) => row.id), ["k0", "k1", "k2", "k3", "k4", "k5"]);
+  assert.equal(logic.needsAttention({ keyDates }, "2026-12-07", 2).length, 2);
+  assert.deepEqual(logic.needsAttention({}, "2026-12-07"), []);
+});
+
+test("restock dedupe: unchecked same text blocks, ticked or different text does not", () => {
+  const items = [
+    { id: "a", text: "  tissue carton ", done: false },
+    { id: "b", text: "Baby wipes", done: true },
+  ];
+  assert.equal(logic.hasOpenListItem(items, "Tissue carton"), true);
+  assert.equal(logic.hasOpenListItem(items, "Baby wipes"), false, "a ticked item can be added again");
+  assert.equal(logic.hasOpenListItem(items, "Diapers — Anya M"), false);
+  assert.equal(logic.hasOpenListItem(items, "  "), false);
+  assert.equal(logic.hasOpenListItem(null, "Tissue carton"), false);
 });

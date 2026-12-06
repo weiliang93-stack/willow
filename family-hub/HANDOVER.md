@@ -176,6 +176,29 @@ hub row as `state.moneyChecklist`:
 
 If the expense log cannot be read the card says so and shows no figures.
 
+### Home: Needs you and restock chips
+
+Overdue key dates used to vanish: the agenda starts today and upcoming
+key dates filter to today onwards. Home now shows a **Needs you** card
+above the agenda, only when something is overdue. It lists key dates
+before today (Asia/Singapore) whose kind is task, bill, renewal,
+subscription, professional, car, document or home — oldest first, at
+most six, each with its days overdue (`needsAttention` in `logic.js`).
+Birthday, family, trip and unknown kinds are left out: they are events
+that have passed, not actions still owed. Tapping a row opens the usual
+key-date editor, so it can be rescheduled or deleted from there.
+
+Under the Shopping list card are restock quick-add chips: Tissue
+carton, Baby wipes, Diapers — Anya M. A tap adds that exact text to
+the shopping list through the usual save path, unless an unchecked
+item with the same text (trimmed, case-insensitive) is already there,
+in which case a toast says so (`hasOpenListItem` in `logic.js`). A
+ticked-off item does not block re-adding. No state shape changed.
+
+The Docs tab heading is "Anna & home" and the seed key date is "Anna
+due". The `baby2` object key and the `baby2-due` id stay as they are
+for compatibility with rows already saved.
+
 ### Privacy
 
 The page is public on GitHub Pages, so the files are readable by anyone. The
@@ -347,7 +370,7 @@ select 'USER_ID_HERE', 'familyhub', $hub$
     },
     {
       "id": "baby2-due",
-      "title": "Baby #2 due",
+      "title": "Anna due",
       "date": "2027-05-10",
       "kind": "family"
     },

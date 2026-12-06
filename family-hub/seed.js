@@ -50,7 +50,7 @@ const FAMILY_HUB_SEED = {
       notes: "Paid by cash, so it will not auto-deduct.",
     },
     { id: "anya-shield-renew", title: "Anya's Singlife Shield + Health Plus renewal", date: "2026-12-29", kind: "renewal" },
-    { id: "baby2-due", title: "Baby #2 due", date: "2027-05-10", kind: "family" },
+    { id: "baby2-due", title: "Anna due", date: "2027-05-10", kind: "family" },
     { id: "bcls-expiry", title: "BCLS+AED certification expires", date: "2027-08-09", kind: "professional" },
     { id: "smc-pc-expiry", title: "SMC Practising Certificate expires", date: "2027-12-31", kind: "professional" },
     { id: "coe-expiry", title: "Car COE expires", date: "2034-10-27", kind: "car" },

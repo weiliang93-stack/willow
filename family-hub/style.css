@@ -468,6 +468,19 @@ main {
 }
 .icon-hit svg, .tabbar svg, .doc-icon svg, .vax-toggle svg { width: 18px; height: 18px; }
 
+.needs-card .date-when { color: #a34a2e; font-weight: 650; }
+.restock-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 2px 0; }
+.restock-chip {
+  border: 0;
+  border-radius: 999px;
+  background: #efe8dc;
+  color: var(--ink);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .inline-add { padding: 8px; }
 .inline-add input { flex: 1; padding: 10px 12px; }
 .inline-add button { background: #efe8dc; color: var(--ink); }
