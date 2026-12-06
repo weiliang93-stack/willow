@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Budget Tracker</title>
-  <link rel="stylesheet" href="style.css?v=20261206a">
+  <link rel="stylesheet" href="style.css?v=20261206b">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -33,6 +33,7 @@
 
           <input id="expense-date" type="date" required>
           <input id="expense-note" type="text" placeholder="Note (optional)">
+          <label class="one-off-check"><input id="expense-one-off" type="checkbox"> One-off (left out of the monthly budget)</label>
           <p id="expense-form-hint" class="form-error hidden">Pick a category and payment method above.</p>
           <button type="submit">Add expense</button>
         </form>
@@ -162,7 +163,7 @@
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="../shared/supabase-sync.js?v=20260928"></script>
-  <script src="budget-logic.js?v=20261206a"></script>
-  <script src="script.js?v=20261206a"></script>
+  <script src="budget-logic.js?v=20261206b"></script>
+  <script src="script.js?v=20261206b"></script>
 </body>
 </html>

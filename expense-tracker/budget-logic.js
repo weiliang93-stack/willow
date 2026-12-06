@@ -42,5 +42,15 @@
     return typeof value === "string" ? value.trim() : "";
   }
 
-  return { isOneOff, monthLogged, monthBudgetSpent, monthOneOffs, fundedFrom };
+  // The add/edit form's One-off tick. Ticked sets scope "one-off"; unticked
+  // removes a one-off scope (no scope = monthly). Any other scope value an
+  // entry already has is left as it is.
+  function withOneOff(expense, on) {
+    const next = { ...expense };
+    if (on) next.scope = "one-off";
+    else if (isOneOff(next)) delete next.scope;
+    return next;
+  }
+
+  return { isOneOff, monthLogged, monthBudgetSpent, monthOneOffs, fundedFrom, withOneOff };
 });

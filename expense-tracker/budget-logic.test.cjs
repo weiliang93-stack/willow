@@ -43,3 +43,29 @@ test("the tracker uses the helpers for the budget bar and labels one-off rows", 
   // Card bars keep counting every charge on the card, one-offs included.
   assert.match(script, /expenses\.filter\(inCycle\)\.reduce/);
 });
+
+test("the One-off tick sets or clears scope and leaves other scopes alone", () => {
+  const base = { id: "x", date: "2026-12-05", amount: 20, category: "Food", cardId: "cash" };
+  const ticked = B.withOneOff(base, true);
+  assert.equal(ticked.scope, "one-off");
+  assert.equal(B.isOneOff(ticked), true);
+  assert.equal("scope" in base, false, "the input is not changed");
+  const unticked = B.withOneOff(ticked, false);
+  assert.equal("scope" in unticked, false, "unticked means no scope (monthly)");
+  assert.deepEqual(B.withOneOff(base, false), base);
+  assert.equal(B.withOneOff({ ...base, scope: "monthly" }, false).scope, "monthly");
+  assert.equal(B.withOneOff({ ...base, scope: "ONE-OFF" }, false).scope, undefined);
+  assert.equal(B.monthBudgetSpent([base, ticked], "2026-12"), 20);
+});
+
+test("add and edit forms carry the One-off tick", () => {
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<input id="expense-one-off" type="checkbox">/);
+  assert.match(html, /budget-logic\.js\?v=20261206b/);
+  assert.match(html, /script\.js\?v=20261206b/);
+  assert.match(script, /BudgetLogic\.withOneOff\([\s\S]*?expenseOneOffInput\.checked\s*\)/, "add form");
+  assert.match(script, /oneOffInput\.checked = BudgetLogic\.isOneOff\(expense\);/, "edit form shows the current value");
+  assert.match(script, /if \(oneOff\) expense\.scope = "one-off";\s*else if \(BudgetLogic\.isOneOff\(expense\)\) delete expense\.scope;/, "edit save");
+  assert.match(script, /form\.append\(amountInput, categorySelect, paymentSelect, dateInput, noteInput, oneOffLabel, actions\)/);
+});

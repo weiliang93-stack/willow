@@ -529,3 +529,15 @@ button.secondary:hover {
 .one-off-tag {
   font-weight: 600;
 }
+
+.one-off-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+}
+
+.one-off-check input {
+  width: auto;
+  margin: 0;
+}

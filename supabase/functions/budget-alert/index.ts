@@ -1,5 +1,5 @@
 // Supabase Edge Function: sends a Telegram message when your monthly
-// spend crosses 70% or 100% of your budget, or when any individual
+// spend (one-offs left out, see budget.ts) crosses 70% or 100% of your budget, or when any individual
 // credit card crosses 90% or 100% of its own cap for the current billing
 // cycle. Meant to be triggered on a schedule by a Database > Cron Job
 // (using pg_net directly), rather than a Database Webhook on app_state —
@@ -20,6 +20,7 @@
 // messages you on a genuine threshold crossing, not on every run).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { cardCycleSpent, monthBudgetSpent } from "./budget.ts";
 
 const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
 const CHAT_ID = Deno.env.get("TELEGRAM_CHAT_ID")!;
@@ -147,9 +148,8 @@ Deno.serve(async (req) => {
 
   if (typeof budget === "number" && budget > 0) {
     const thisMonth = todaySGT.slice(0, 7);
-    const spent = (state.expenses || [])
-      .filter((e: any) => typeof e.date === "string" && e.date.slice(0, 7) === thisMonth)
-      .reduce((s: number, e: any) => s + e.amount, 0);
+    // Entries marked one-off (scope "one-off") are left out, as in the tracker.
+    const spent = monthBudgetSpent(state.expenses || [], thisMonth);
 
     currentTier = tierFor(spent, budget, 0.7);
     if (currentTier !== lastTier) {
@@ -168,9 +168,7 @@ Deno.serve(async (req) => {
     if (typeof card.cap !== "number" || card.cap <= 0) continue;
 
     const { start, end } = getCardCycleRange(card, todaySGT);
-    const spent = (state.expenses || [])
-      .filter((e: any) => e.cardId === card.id && typeof e.date === "string" && e.date >= start && e.date <= end)
-      .reduce((s: number, e: any) => s + e.amount, 0);
+    const spent = cardCycleSpent(state.expenses || [], card.id, start, end);
 
     const tier = tierFor(spent, card.cap, 0.9);
     newCardTiers[card.id] = tier;
