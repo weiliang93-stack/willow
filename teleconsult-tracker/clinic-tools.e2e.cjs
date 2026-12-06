@@ -39,6 +39,11 @@ const STUB = `<script>
     ev("t5", "2027-01-18", "clinic", { label: "Inspire Medical Clinic" })
   ];
   var flags = new URLSearchParams(location.search);
+  var roster = [
+    { date: "2026-12-06", kind: "doctor", name: "AB" },
+    { date: "2027-01-16", kind: "locum", name: "Pat" },
+    { date: "2027-01-18", kind: "locum", name: "Zed Locum" }
+  ];
   window.__rows = {}; window.__pushes = []; window.__calls = [];
   window.SupaSync = {
     configured: true,
@@ -58,7 +63,12 @@ const STUB = `<script>
         if (flags.has("nocal")) return Promise.resolve({ ok: false, error: "down" });
         var from = body.from, d = new RealDate(from + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 27);
         var last = d.toISOString().slice(0, 10);
-        return Promise.resolve({ ok: true, data: { connected: true, from: from, days: 28, events: events.filter(function (e) { return e.date >= from && e.date <= last; }) } });
+        var data = { connected: true, from: from, days: 28, events: events.filter(function (e) { return e.date >= from && e.date <= last; }) };
+        if (body.roster && !flags.has("noroster")) {
+          data.roster = roster.filter(function (r) { return r.date >= from && r.date <= last; });
+          data.rosterStatus = "ok";
+        } else if (body.roster) data.rosterStatus = "not_configured";
+        return Promise.resolve({ ok: true, data: data });
       }
       return Promise.resolve({ ok: true, data: { ok: true, wcRostered: false, wcTarget: null, fhgRostered: false, isInspireDay: false, matchedEvents: [] } });
     },
@@ -87,7 +97,7 @@ const DRIVER = `<script>
   (async function () {
     try {
       await wait(1500);
-      if (/[?&](failread|nocal)/.test(location.search)) {
+      if (/[?&](failread|nocal|noroster)/.test(location.search)) {
         out.steps.shiftText = text("#ctShift");
         submit('[data-ct-form="booking"]', { ref: "123456", date: "2026-12-06", time: "09:30" });
         await wait(400);
@@ -113,6 +123,7 @@ const DRIVER = `<script>
       await wait(300);
       out.steps.summary = text("#ctAd .ct-summary");
       out.steps.duty = text("#ctAd .ct-duty");
+      out.steps.todayDuty = text("#ctAd .ct-booking");
       out.steps.bookingCount = document.querySelectorAll("#ctAd .ct-booking").length;
       out.steps.stepLabels = [].map.call(q("#ctAd .ct-booking").querySelectorAll(".ct-step"), function (e) { return e.textContent.replace(/\\s+/g, " ").trim(); });
 
@@ -251,7 +262,7 @@ for (const page of ["/teleconsult-tracker/index.html", "/clinic/index.html"]) {
     assert.match(s.shiftText, /confirmed/);
     assert.match(s.shiftText, /Example trip/);
     assert.match(s.shiftText, /Warn from Fri 18 Dec/); // trip starts 15 Jan: 28 days earlier
-    assert.match(s.shiftText, /Inspire clinic on Mon 18 Jan: arrange cover/);
+    assert.match(s.shiftText, /Inspire clinic cover: Mon 18 Jan Zed Locum\./);
     assert.match(s.shiftText, /Tell Parkway/);
     assert.ok(s.tellButtons >= 2, "Mark told buttons for 15 and 18 Jan");
     assert.equal(s.toldCount, 1);
@@ -265,8 +276,10 @@ for (const page of ["/teleconsult-tracker/index.html", "/clinic/index.html"]) {
     assert.equal(s.coverChecked, true);
     assert.equal(s.otherCoverChecked, false);
     assert.match(s.coverDutyText, /Coming up/);
+    assert.match(s.coverDutyText, /Duty: Pat/);
     assert.match(s.summary, /2 bookings today at 09:30, 14:00/);
-    assert.match(s.duty, /On duty: you/);
+    assert.match(s.duty, /^On duty: AB\.$/);
+    assert.match(s.todayDuty, /Duty: AB/);
     assert.deepEqual(s.stepLabels, ["Visit done", "Draft invoice", "Send invoice", "Confirm visit in Air Doctor system", "Payment received"]);
     assert.equal(s.nextAfterVisit, "Next: Draft invoice");
     assert.match(s.batchBtn, /Draft one email for 1 visit/);
@@ -300,6 +313,16 @@ test("if the cloud row cannot be read, nothing is pushed over it and the booking
   assert.match(r.steps.adText, /Cloud not reachable/);
   assert.deepEqual(r.pushes, []);
   assert.match(r.local["airdoctor-v1"], /123456/);
+});
+
+test("without the roster secret the card keeps the old wording", async () => {
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?noroster=1`, 1000, 1400));
+  assert.equal(r.driverError, undefined, r.driverError);
+  assert.deepEqual(r.errors, []);
+  assert.match(r.steps.adText, /On duty: you/);
+  assert.doesNotMatch(r.steps.adText, /Duty:/);
+  assert.match(r.steps.shiftText, /Inspire clinic on Mon 18 Jan: arrange cover/);
+  assert.doesNotMatch(r.steps.shiftText, /Inspire clinic cover:/);
 });
 
 test("if the calendar cannot be read, the shift check says so and Air Doctor still works", async () => {

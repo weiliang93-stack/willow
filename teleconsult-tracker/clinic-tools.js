@@ -26,7 +26,7 @@
   var root = null;
   var shiftState = SC.normalizeState(loadLocal(SHIFT_KEY));
   var adState = AD.normalizeState(loadLocal(AD_KEY));
-  var cal = { status: "idle", events: [] };
+  var cal = { status: "idle", events: [], roster: [], rosterStatus: "" };
   var draft = null; // { to, subject, body } while the draft panel is open. Never stored.
   var msg = { shift: "", ad: "" };
   var sync = { shift: "", ad: "" };
@@ -95,40 +95,46 @@
   /* ---------------- calendar ---------------- */
 
   function loadCalendar() {
-    cal = { status: "loading", events: [] };
+    cal = { status: "loading", events: [], roster: [], rosterStatus: "" };
     render();
     if (!window.SupaSync || !SupaSync.configured) {
-      cal = { status: "local", events: [] };
+      cal = { status: "local", events: [], roster: [], rosterStatus: "" };
       render();
       return Promise.resolve();
     }
     var months = SC.monthsFrom(today(), MONTHS_SHOWN);
     var froms = SC.calendarWindows(months[0].first, months[months.length - 1].last);
     var events = [];
+    var roster = [];
+    var rosterStatus = "";
     var chain = Promise.resolve(true);
     froms.forEach(function (from) {
       chain = chain.then(function (ok) {
         if (!ok) return false;
-        return SupaSync.invokeFunction("personal-calendar", { from: from }).then(function (res) {
+        return SupaSync.invokeFunction("personal-calendar", { from: from, roster: true }).then(function (res) {
           var data = res && res.ok ? res.data : null;
           if (data && data.connected && Array.isArray(data.events)) {
             events = events.concat(data.events);
+            // Duty roster: only present once the function has the roster
+            // secret. Anything else leaves the old "On duty" text in place.
+            if (Array.isArray(data.roster)) roster = roster.concat(data.roster);
+            if (data.rosterStatus && rosterStatus !== "ok") rosterStatus = data.rosterStatus;
             return true;
           }
-          cal = { status: data && data.connected === false && data.reason === "not_configured" ? "not-configured" : "unreachable", events: [] };
+          cal = { status: data && data.connected === false && data.reason === "not_configured" ? "not-configured" : "unreachable", events: [], roster: [], rosterStatus: "" };
           return false;
         });
       });
     });
     return chain.then(function (ok) {
-      if (ok) cal = { status: "live", events: events };
+      if (ok) cal = { status: "live", events: events, roster: roster, rosterStatus: rosterStatus };
       render();
     });
   }
 
   function currentCheck() {
     if (cal.status !== "live") return null;
-    return SC.shiftCheck({ today: today(), events: cal.events, state: shiftState, months: MONTHS_SHOWN });
+    return SC.shiftCheck({ today: today(), events: cal.events, roster: cal.roster, state: shiftState, months: MONTHS_SHOWN });
   }
 
   /* ---------------- shift check rendering ---------------- */
@@ -164,6 +170,16 @@
     now: ["bad", function () { return "Under way"; }],
   };
 
+  // Inspire days inside an away block, with who the roster says covers each.
+  function coverLine(b) {
+    if (!b.inspireCover.some(function (c) { return c.duty; })) return "Inspire clinic on " + b.inspireDates.map(SC.fmtDate).join(", ") + ": arrange cover.";
+    return "Inspire clinic cover: " + b.inspireCover.map(function (c) {
+      var d = c.duty;
+      var who = !d ? "not on the roster" : (d.kind === "doctor" || d.kind === "locum") && d.name ? d.name : d.kind === "needed" ? "not arranged" : d.kind === "closed" ? "clinic closed" : "unclear";
+      return SC.fmtDate(c.date) + " " + who;
+    }).join("; ") + ".";
+  }
+
   function awayHtml(check) {
     var parkwayIn = function (b) {
       return check.parkway.filter(function (p) { return p.action === "tell" && p.date >= b.start && p.date <= b.end; });
@@ -173,7 +189,7 @@
       var pk = parkwayIn(b);
       var lines = ["Leave these dates out of the next WhiteCoat and Fullerton availability."];
       if (pk.length) lines.push("Parkway: " + pk.length + " shift" + (pk.length > 1 ? "s" : "") + " to tell (below).");
-      if (b.inspireDates.length) lines.push("Inspire clinic on " + b.inspireDates.map(SC.fmtDate).join(", ") + ": arrange cover.");
+      if (b.inspireDates.length) lines.push(coverLine(b));
       if (b.status === "later") lines.push("Warn between " + SC.fmtDate(b.warnFrom) + " and " + SC.fmtDate(b.deadline) + ".");
       return '<li class="ct-block ' + b.status + '"><div class="ct-block-head"><b>' + esc(SC.fmtRange(b.start, b.end)) + "</b> " + esc(b.label) +
         ' <span class="ct-pill ' + pill[0] + '">' + esc(pill[1](b)) + "</span></div><ul>" +
@@ -236,6 +252,7 @@
     var next = AD.nextStep(b);
     return '<li class="ct-booking"><div class="ct-booking-head"><b class="num">#' + b.ref + "</b>" +
       '<span class="ct-when">' + (showDate ? esc(SC.fmtDate(b.date)) + " " : "") + (b.time ? esc(b.time) : "no time") + "</span>" +
+      (duty.name ? '<span class="ct-when">Duty: ' + esc(duty.name) + "</span>" : "") +
       '<label class="ct-cover"><input type="checkbox" data-ct="covered" data-ref="' + b.ref + '"' + (b.covered ? " checked" : "") + "> Clinic covered</label></div>" +
       (duty.who === "cover" && !b.covered ? '<p class="ct-flag">You are away that day. Tick &ldquo;Clinic covered&rdquo; if the clinic took it.</p>' : "") +
       '<div class="ct-steps">' + steps + "</div>" +

@@ -181,14 +181,26 @@
     };
   }
 
-  // Who does the visit: the owner, or the clinic's cover when he is away
-  // (he then invoices afterwards). `day` is a ShiftCheck day record, or null
-  // when the calendar has not been read.
+  // Who does the visit. `who` is you, the clinic cover (he is away, so he
+  // invoices afterwards) or unknown. `name` is the duty doctor the clinic
+  // roster calendar names for that date, when the roster is connected.
+  // `day` is a ShiftCheck day record (or null when the calendar was not read).
   function onDuty(day) {
-    if (!day) return { who: "unknown", text: "On duty: unknown (calendar not read)" };
-    if (day.inspire) return { who: "you", text: "On duty: you (Inspire Medical day)" };
-    if (day.unavailable) return { who: "cover", text: `On duty: clinic cover. You are away (${day.labels.join(", ") || "away"}); invoice after.` };
-    return { who: "you", text: "On duty: you" };
+    if (!day) return { who: "unknown", name: "", text: "On duty: unknown (calendar not read)" };
+    // Away (trip, no work, hand-added) means the clinic covers, even when the
+    // calendar still carries his Inspire Medical event for that day.
+    const who = day.unavailable ? "cover" : "you";
+    const duty = day.duty || null;
+    const name = duty && (duty.kind === "doctor" || duty.kind === "locum") && duty.name ? duty.name : "";
+    const away = day.unavailable ? ` You are away (${day.labels.join(", ") || "away"}); invoice after.` : "";
+    if (duty && duty.kind === "closed") return { who, name: "", text: "Clinic closed" + away };
+    if (duty && duty.kind === "needed") return { who, name: "", text: "On duty: cover not arranged yet." + away };
+    if (name) {
+      const tag = who === "cover" ? " (clinic cover)" : duty.kind === "locum" ? " (locum)" : "";
+      return { who, name, text: `On duty: ${name}${tag}.${away}`.replace(/\.\./, ".") };
+    }
+    if (who === "cover") return { who, name: "", text: `On duty: clinic cover.${away}` };
+    return { who, name: "", text: day.inspire ? "On duty: you (Inspire Medical day)" : "On duty: you" };
   }
 
   // Builds the text on demand. Returns a fresh object each call; callers must

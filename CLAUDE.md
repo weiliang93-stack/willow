@@ -391,6 +391,26 @@ without the user needing to re-explain anything — read this first.
       no-work or hand-added away day is a "Tell Parkway" action with a
       "Mark told" button; one on a public holiday is "Confirm with
       Parkway". Confirmed/projected and away blocks are never stored.
+    - *Duty roster.* `personal-calendar` takes an optional `{roster:
+      true}` and then also reads a **second** calendar, the "Inspire
+      Medical Doctor" roster, through the function secret
+      `INSPIRE_ROSTER_ICS_URL` (that calendar's secret iCal address; never
+      in the repo, response or logs). Parsing happens on the server
+      (`roster.ts`, `dutyByDate`): per date it returns only `{date, kind,
+      name}` with kind doctor | locum | needed | closed | unclear, so
+      titles, descriptions and attendees never reach the browser and the
+      app stores none of it. Roster conventions it reads (all-day events):
+      partner initials ("AB"), "<initials> COVER" plus a locum event,
+      locums as "Name 9--3" / "Name 9--7 $110ph" or a single word, "Need
+      locum" / "LOCUM NEEDED", "CLINIC CLOSED"; overseas/holiday/meeting
+      type titles are ignored. The response keys `roster` and
+      `rosterStatus` (ok | not_configured | bad_url | unreachable) are
+      additive. Until the function is redeployed and the secret is set,
+      the client gets no `roster` and falls back to the generic text.
+      Initials stay initials (they are the roster's own labels). The
+      roster is **only** a duty-name source: never count TM income from
+      it. Away blocks list, for each Inspire day inside them, who the
+      roster says covers it.
     - *Storage.* `app_state` app `clinicshift` (this card's own row):
       `{version, away: [{id, kind, from, to, updatedAt, deleted?}],
       parkwayTold: {date: toldOn}}`. Per-record merge by `updatedAt`.
@@ -406,7 +426,9 @@ without the user needing to re-explain anything — read this first.
       payment emails and the owner's sent invoices, never a booking
       notice. Shows today's count and times, who is on duty (you, or
       the clinic cover when he is away or has a trip/no-work day — he
-      then invoices after, "Clinic covered" defaults on for such days),
+      then invoices after, "Clinic covered" defaults on for such days;
+      the **named duty doctor** comes from the clinic roster calendar, see
+      *Duty roster* below, and without it the text is the generic wording),
       the five-step checklist per ref, "still open from earlier" and
       "coming up". **Draft email** builds subject/body from the refs on
       click (`draftEmail`), shows it with Copy and Open-in-mail, and
