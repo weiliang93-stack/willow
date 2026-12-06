@@ -18,8 +18,8 @@
 //
 // Optional away days (the Clinic's shift check): the caller sends {away:true}
 // and gets `autoAway: [{date, kind}]` (S4K closed, leave, Singapore hotel
-// stays, and the owner's own "OVERSEAS" on the roster when INSPIRE_SELF_INITIALS
-// is set). See away.ts.
+// stays, and the owner's own "OVERSEAS" on the roster: initials WL by default,
+// secret INSPIRE_SELF_INITIALS overrides). See away.ts.
 //
 // Deploy only after the PR is merged and Wei Liang says go:
 //   supabase functions deploy personal-calendar --project-ref fozipnpmmjmmlthkdplf
@@ -30,7 +30,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { parseIcs } from "../family-calendar/parse.ts";
 import { toWorkEvents } from "./classify.ts";
 import { dutyByDate } from "./roster.ts";
-import { autoAwayDates, mergeAutoAway, overseasDates } from "./away.ts";
+import { autoAwayDates, mergeAutoAway, overseasDates, selfInitialsFrom } from "./away.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const ICS_URL = (Deno.env.get("PERSONAL_CAL_ICS_URL") || "").trim();
@@ -39,9 +39,10 @@ const DAYS = 28;
 // day). Only read when the caller sends { roster: true }; see roster.ts.
 const ROSTER_ICS_URL = (Deno.env.get("INSPIRE_ROSTER_ICS_URL") || "").trim();
 
-// Optional: the owner's own initials on the roster calendar (comma separated,
-// e.g. "AB"). Lets "AB OVERSEAS" on the roster count as an away day.
-const SELF_INITIALS = (Deno.env.get("INSPIRE_SELF_INITIALS") || "").split(",").map((s) => s.trim()).filter(Boolean);
+// The owner's own initials on the roster calendar: WL unless the secret
+// INSPIRE_SELF_INITIALS (comma separated; empty = none) says otherwise. They let
+// "WL OVERSEAS" and "YZ + WL OVERSEAS" count as away days; see away.ts.
+const SELF_INITIALS = selfInitialsFrom(Deno.env.get("INSPIRE_SELF_INITIALS"));
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 

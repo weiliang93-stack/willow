@@ -342,7 +342,7 @@ test("away days, bookings and Parkway ticks that arrive by themselves are shown 
   assert.match(s.shiftText, /Fri 8 Jan\s*Leave/);
   assert.match(s.pkBefore.join("|"), /Fri 8 Jan.*Tell Parkway/);
   // A Sent email to Parkway named 15 Jan: ticked, and says so.
-  assert.match(s.pkBefore.join("|"), /Fri 15 Jan.*Told \(email Fri 4 Dec\)/);
+  assert.match(s.pkBefore.join("|"), /Fri 15 Jan.*Told \(auto, Fri 4 Dec\)/);
   // Bookings from Air Doctor's notices: counted, tagged, cancelled ones listed apart.
   assert.match(s.summary, /^1 booking today at 14:00$/);
   assert.match(s.adText, /from email/);

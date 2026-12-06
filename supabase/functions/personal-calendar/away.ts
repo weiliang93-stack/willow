@@ -8,9 +8,10 @@
 //   "Stay at <hotel> ... Singapore"    -> staycation (a hotel booking mail
 //        Google adds to the calendar). Overseas stays are covered by the trip
 //        event, so a stay on a trip date is dropped.
-//   Roster calendar "XX OVERSEAS"      -> overseas, only when XX is one of the
-//        owner's own initials (secret INSPIRE_SELF_INITIALS). Other partners'
-//        trips never make him away.
+//   Roster calendar "XX OVERSEAS", "YY + XX OVERSEAS" -> overseas, only when XX
+//        is one of the owner's own initials (default WL, secret
+//        INSPIRE_SELF_INITIALS overrides). Other partners' trips never make
+//        him away.
 // One kind per date; overseas beats leave beats s4k beats staycation.
 
 export type AutoAwayKind = "overseas" | "leave" | "s4k" | "staycation";
@@ -40,7 +41,20 @@ export function autoAwayDates(events: Raw[], skipDates: Set<string> = new Set())
   return out;
 }
 
-const OVERSEAS = /^([A-Za-z]{2,3}(?:\s*[+&,/]\s*[A-Za-z]{2,3})*)\s+overseas\b/i;
+// The owner's initials on the roster calendar. Initials are the roster's own
+// public labels, not sensitive, so they live in code; the secret
+// INSPIRE_SELF_INITIALS (comma separated) overrides, and an empty secret turns
+// the roster overseas days off.
+export const DEFAULT_SELF_INITIALS = ["WL"];
+
+export function selfInitialsFrom(env: string | undefined): string[] {
+  if (env === undefined) return DEFAULT_SELF_INITIALS;
+  return env.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+// "WL OVERSEAS", "YZ + WL OVERSEAS", "wl overseas", "YZ & WL Overseas"...
+// Every name before the word OVERSEAS is a separate set of initials.
+const OVERSEAS = /^([A-Za-z]{2,3}(?:\s*(?:[+&,/]|\band\b)\s*[A-Za-z]{2,3})*)\s+overseas\b/i;
 
 export function overseasDates(roster: Raw[], selfInitials: string[]): AutoAway[] {
   const mine = new Set(selfInitials.map((s) => s.trim().toUpperCase()).filter(Boolean));
@@ -50,7 +64,7 @@ export function overseasDates(roster: Raw[], selfInitials: string[]): AutoAway[]
     if (!e.allDay || !/^\d{4}-\d{2}-\d{2}$/.test(e.date)) continue;
     const m = OVERSEAS.exec(String(e.title || "").trim());
     if (!m) continue;
-    if (m[1].split(/[+&,/]/).some((w) => mine.has(w.trim().toUpperCase()))) out.push({ date: e.date, kind: "overseas" });
+    if (m[1].split(/\s*(?:[+&,/]|\band\b)\s*/i).some((w) => mine.has(w.trim().toUpperCase()))) out.push({ date: e.date, kind: "overseas" });
   }
   return out;
 }
