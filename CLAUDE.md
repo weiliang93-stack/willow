@@ -658,7 +658,11 @@ without the user needing to re-explain anything — read this first.
   stores the JWT in `localStorage`, which same-origin iframes on GitHub
   Pages already share, so signing in on the hub signs the embedded apps
   in too. `personal-calendar` is the on-demand Week-tab function; its
-  iCal secret `PERSONAL_CAL_ICS_URL` is never committed. Notes:
+  iCal secret `PERSONAL_CAL_ICS_URL` is never committed. Scale scans
+  (`state.health.scans`) are written from the Health tab or by
+  `set_personalhub_scan` (service_role only, same grants as
+  `set_personalhub_recovery`): one `{date, weightKg, bodyFatPct, leanKg, source}`
+  upserted by date; `fatKg` is never stored. Notes:
   `personal-hub/README.md`.
 
 ## Sync architecture (shared/)
