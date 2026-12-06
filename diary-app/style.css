@@ -511,3 +511,19 @@ button.secondary:hover {
   font-size: 12px;
   min-height: 1em;
 }
+
+.meal-tally-count {
+  margin: 0 0 0.6rem;
+}
+
+.meal-tally-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.meal-tally-buttons button {
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
+}

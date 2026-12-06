@@ -474,7 +474,62 @@ function renderOnThisDay() {
   hydrateThumbnails(onThisDayContentEl);
 }
 
+// ---- Meal tally (time-boxed, see meal-tally.js) --------------------------
+const mealTallyPanelEl = document.getElementById("meal-tally-panel");
+let mealTallyStatus = "";
+
+function formatTallyDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function renderMealTally() {
+  const day = todayStr();
+  const on = MealTally.isActive(todayStr());
+  mealTallyPanelEl.classList.toggle("hidden", !on);
+  if (!on) return;
+  const s = MealTally.summary(entries, day);
+  document.getElementById("meal-tally-until").textContent = `On until ${formatTallyDate(MealTally.WINDOW.end)}`;
+  const parts = MealTally.MEALS.filter((meal) => s.today.byMeal[meal]).map((meal) => `${meal} ${s.today.byMeal[meal]}`);
+  document.getElementById("meal-tally-count").textContent =
+    `Today: ${s.today.count} ${s.today.count === 1 ? "meal" : "meals"}${parts.length ? ` (${parts.join(", ")})` : ""}. ` +
+    `Since ${formatTallyDate(MealTally.WINDOW.start)}: ${s.total} over ${s.days} ${s.days === 1 ? "day" : "days"}.`;
+  const buttons = document.getElementById("meal-tally-buttons");
+  if (!buttons.childElementCount) {
+    for (const meal of MealTally.MEALS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "secondary";
+      btn.dataset.meal = meal;
+      btn.textContent = `+ ${meal}`;
+      buttons.appendChild(btn);
+    }
+  }
+  document.getElementById("meal-tally-status").textContent = mealTallyStatus;
+}
+
+document.getElementById("meal-tally-buttons").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-meal]");
+  if (!btn || !MealTally.isActive(todayStr())) return;
+  const noteEl = document.getElementById("meal-tally-note");
+  const now = new Date();
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  entries = MealTally.addMeal(entries, todayStr(), btn.dataset.meal, noteEl.value, time, now.toISOString());
+  noteEl.value = "";
+  mealTallyStatus = `Added ${btn.dataset.meal.toLowerCase()} at ${time}.`;
+  save();
+  render();
+});
+
+function focusMealTallyFromHash() {
+  if (window.location.hash === "#meal-tally" && !mealTallyPanelEl.classList.contains("hidden")) {
+    mealTallyPanelEl.scrollIntoView({ block: "start" });
+  }
+}
+window.addEventListener("hashchange", focusMealTallyFromHash);
+
 function render() {
+  renderMealTally();
   revokeActiveListObjectUrls();
   renderOnThisDay();
 
@@ -901,6 +956,7 @@ async function bootDiaryApp() {
   }
 
   render();
+  focusMealTallyFromHash();
 
   if (!remote) save();
 }

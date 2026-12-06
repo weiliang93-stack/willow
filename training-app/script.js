@@ -745,6 +745,14 @@ function buildEditHeader(header, templateIdx, exIdx, baseEx, ex) {
   header.appendChild(actions);
 }
 
+// The plan (exercises, sets, reps, weight, equipment) comes from the Plan tab
+// of the Workouts Google Sheet. sheet-training-sync copies it into this row
+// about every 10 minutes and is the only writer of exerciseOverrides,
+// customExercises and deletedExercises. This app shows that plan and logs
+// the sets; it does not keep a second, editable copy of the plan.
+const PLAN_FROM_SHEET = true;
+const PLAN_SOURCE_NOTE = "Plan comes from the Plan tab of your Workouts sheet and syncs here about every 10 minutes. Change exercises, sets, reps or weight there.";
+
 function renderExercises() {
   const templateIdx = state.order[state.dayIdx];
   const exercises = visibleExercises(templateIdx);
@@ -803,8 +811,12 @@ function renderExercises() {
           <div>
             <div class="exercise-name-row">
               <div class="exercise-name">${escapeHtml(ex.name)}</div>
-              <button class="exercise-edit-btn" data-role="exercise-edit-btn" aria-label="Edit exercise">${svgPencil()}</button>
-              <button class="exercise-delete-btn" data-role="exercise-delete-btn" aria-label="Delete exercise">${svgTrash()}</button>
+              ${
+                PLAN_FROM_SHEET
+                  ? ""
+                  : `<button class="exercise-edit-btn" data-role="exercise-edit-btn" aria-label="Edit exercise">${svgPencil()}</button>
+              <button class="exercise-delete-btn" data-role="exercise-delete-btn" aria-label="Delete exercise">${svgTrash()}</button>`
+              }
             </div>
             <div class="exercise-sub">${escapeHtml(ex.sub)}</div>
             ${lastHtml}
@@ -815,14 +827,16 @@ function renderExercises() {
           </div>
         </div>
       `;
-      header.querySelector('[data-role="exercise-edit-btn"]').addEventListener("click", () => {
-        state.editingEx = exIdx;
-        renderExercises();
-      });
-      header.querySelector('[data-role="exercise-delete-btn"]').addEventListener("click", () => {
-        deleteExercise(templateIdx, exIdx);
-        render();
-      });
+      if (!PLAN_FROM_SHEET) {
+        header.querySelector('[data-role="exercise-edit-btn"]').addEventListener("click", () => {
+          state.editingEx = exIdx;
+          renderExercises();
+        });
+        header.querySelector('[data-role="exercise-delete-btn"]').addEventListener("click", () => {
+          deleteExercise(templateIdx, exIdx);
+          render();
+        });
+      }
     }
 
     if (isEditing) {
@@ -930,6 +944,14 @@ function renderExerciseControls() {
   const templateIdx = state.order[state.dayIdx];
   const container = document.getElementById("exerciseControls");
   container.innerHTML = "";
+
+  if (PLAN_FROM_SHEET) {
+    const note = document.createElement("p");
+    note.className = "plan-source-note";
+    note.textContent = PLAN_SOURCE_NOTE;
+    container.appendChild(note);
+    return;
+  }
 
   const addWrap = document.createElement("div");
   if (state.addingExercise) {
