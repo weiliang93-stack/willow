@@ -49,7 +49,7 @@ where app = 'personalhub'
 
 -- 4. Refresh the Money snapshots (money.savings, money.bucketList,
 --    money.investments, money.miles). NOTE: the Edge Function personalhub-money-sync now does
---    this monthly and on the Sync now button (see
+--    this daily and on the Sync now button (see
 --    shared/personalhub-money-sync.sql); use this snippet only as the
 --    manual fallback. money.bucketList is amounts only (fund and monthly
 --    amount, no items); an old items list in the row is left in place and

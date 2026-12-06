@@ -4,7 +4,7 @@
 // writes is the `money` key of his own personalhub row.
 //
 // Two ways in, same function:
-//  - the monthly pg_cron job (2nd of the month, 09:00 SGT) authenticates
+//  - the daily pg_cron job personalhub-money-sync-daily (09:00 SGT) authenticates
 //    with the x-webhook-secret header, exactly like the other sheet-sync
 //    functions (sheet-investment-sync, household-sheet-sync);
 //  - the Personal Hub's "Sync now" button calls it as the signed-in user
