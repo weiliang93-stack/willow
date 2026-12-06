@@ -136,7 +136,6 @@
 .task-add input[type="text"] { flex: 1; min-width: 0; }
 .task-add input[type="date"] { flex: 0 0 auto; max-width: 9.5rem; }
 
-/* Week: Needs you rows lead with the next action; renewals show it under the title. */
-.need-row .date-title b { font-weight: 700; }
+/* Week date rows (Health labs also uses these). */
 .date-title .next-action { color: inherit; }
 .date-title .next-action b { font-weight: 700; }

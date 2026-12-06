@@ -5,9 +5,9 @@
 // this file never reads or writes their app_state rows (Health still reads
 // "training" only). The Work tab hosts clinic-tools.js, which owns the
 // "clinicshift" and "airdoctor" rows; this file never touches those either. The Money tab is the read-only summary cards plus Sync
-// now and reads only this app's own row. The Renewals tab was removed; the
-// renewals in this row now show on the Week tab (Needs you, and Renewals and
-// key dates with each item's next action). invokeFunction returns
+// now and reads only this app's own row. The Renewals tab and the Week tab's
+// Needs-you card are gone; `state.renewals` is still kept in the row so a
+// whole-state save never drops the key. invokeFunction returns
 // { ok, data }; unwrap data the same way the family hub does.
 const L = window.PersonalHubLogic;
 const M = window.PersonalHubMoney;
@@ -370,33 +370,8 @@ function shiftLine(next) {
   return `${esc(L.formatWeekday(next.date))} ${esc(L.formatDayMonth(next.date))} · ${esc(timeText(next))}`;
 }
 
-function renewalWhen(r) {
-  const rel = r.days < 0 ? `${Math.abs(r.days)} ${Math.abs(r.days) === 1 ? "day" : "days"} overdue` : L.relativeDays(r.days);
-  return `${L.formatDayMonthYear(r.date)} · ${rel}`;
-}
-
-// Needs you, then Today in time order: the same order as the 07:00 brief.
-function briefingHtml(view, day) {
-  const needRows = view.needs
-    .map((n) => {
-      if (n.kind === "renewal") {
-        const lead = n.action || n.title;
-        const sub = n.action ? `${n.title} · ${renewalWhen(n)}` : renewalWhen(n);
-        return `<div class="date-row need-row${n.days < 0 ? " is-overdue" : ""}">
-          <span class="date-title"><b>${esc(lead)}</b><small>${esc(sub)}</small></span>
-          <button type="button" class="text-btn" data-edit="renewal" data-id="${esc(n.id)}">Edit</button>
-        </div>`;
-      }
-      if (n.kind === "clash") {
-        const when = n.date === day ? "Today" : "Tomorrow";
-        return `<div class="date-row need-row is-overdue"><span class="date-title"><b>${esc(when)}: shifts overlap</b><small>${esc(n.labels.join(" · "))}</small></span></div>`;
-      }
-      const overdue = n.overdue ? `, ${n.overdue} overdue` : "";
-      return `<div class="date-row need-row${n.overdue ? " is-overdue" : ""}"><span class="date-title"><b>${n.open} open ${n.open === 1 ? "task" : "tasks"}${esc(overdue)}</b><small>Tick them in Today's tasks below</small></span></div>`;
-    })
-    .join("");
-  const needs = needRows ? `<div class="card list-card">${needRows}</div>` : '<div class="card empty-card">Nothing needs you this morning.</div>';
-  const todayRows = view.today
+function todayHtml(items, day) {
+  const todayRows = items
     .map((e) => {
       const [cls, label] = KIND_PILL[e.kind] || ["note", "Note"];
       return `<div class="agenda-row">
@@ -406,31 +381,13 @@ function briefingHtml(view, day) {
       </div>`;
     })
     .join("");
-  const todayHtml = todayRows ? `<div class="card list-card">${todayRows}</div>` : '<div class="card empty-card">Nothing on the work calendar today.</div>';
-  return `${sectionHead("Needs you", `<span class="aside">${esc(L.formatWeekday(day))} ${esc(L.formatDayMonth(day))}</span>`)}${needs}
-    ${sectionHead("Today", '<span class="aside">In time order</span>')}${todayHtml}`;
-}
-
-function renewalsSection(view) {
-  const rows = view.renewals.past
-    .concat(view.renewals.soon, view.renewals.later)
-    .map((r) => {
-      const action = r.action ? `<small class="next-action"><b>Next:</b> ${esc(r.action)}</small>` : "";
-      return `<div class="date-row${r.days < 0 ? " is-overdue" : ""}">
-        <span class="date-title">${esc(r.title)}${action}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
-        <span class="date-when"><b>${esc(L.formatDayMonth(r.date))}</b><small>${esc(r.days < 0 ? "overdue" : L.relativeDays(r.days))}</small></span>
-        <button type="button" class="text-btn" data-edit="renewal" data-id="${esc(r.id)}">Edit</button>
-      </div>`;
-    })
-    .concat(view.renewals.undated.map((r) => `<div class="date-row"><span class="date-title">${esc(r.title)}<small>No date yet</small></span><button type="button" class="text-btn" data-edit="renewal" data-id="${esc(r.id)}">Edit</button></div>`))
-    .join("");
-  const body = rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No renewals or key dates saved.</div>';
-  return `${sectionHead("Renewals and key dates", "", plusButton("renewal"))}${body}`;
+  const body = todayRows ? `<div class="card list-card">${todayRows}</div>` : '<div class="card empty-card">Nothing on the work calendar today.</div>';
+  return `${sectionHead("Today", `<span class="aside">${esc(L.formatWeekday(day))} ${esc(L.formatDayMonth(day))} · in time order</span>`)}${body}`;
 }
 
 function renderWeek(day) {
   const events = workEvents();
-  const brief = L.briefingView({ events, tasks, renewals: state.renewals, today: day });
+  const todayItems = L.todayAgenda(events, day);
   const weeks = L.workWeeks(events, day);
   const next = L.nextShift(events, day);
   const away = L.currentAway(events, day);
@@ -471,9 +428,8 @@ function renderWeek(day) {
       return `${sectionHead(w.label, aside)}${rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No work on the calendar.</div>'}`;
     })
     .join("");
-  return `${header("Work week")}${briefingHtml(brief, day)}${hero}${TK.cardHtml(tasks)}${calNote()}${weekHtml}
-    ${renewalsSection(brief)}
-    <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash. Needs you lists renewals due within 30 days (automatic ones only once they are overdue), overlapping shifts today or tomorrow, and open tasks.</p>`;
+  return `${header("Work week")}${todayHtml(todayItems, day)}${hero}${TK.cardHtml(tasks)}${calNote()}${weekHtml}
+    <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash.</p>`;
 }
 
 function spark(points, key) {
@@ -759,12 +715,7 @@ function openEditor(mode, id) {
   const del = document.getElementById("editor-delete");
   del.hidden = true;
   const title = document.getElementById("editor-title");
-  if (mode === "renewal") {
-    const item = state.renewals.find((r) => r.id === id) || { title: "", date: "", action: "", notes: "" };
-    title.textContent = id ? "Edit date" : "Add a renewal or key date";
-    fields.append(field("title", "text", "What", item.title), field("date", "date", "Date", item.date), field("action", "text", "Next action", item.action), field("notes", "text", "Note (no numbers from documents)", item.notes));
-    del.hidden = !id;
-  } else if (mode === "doc") {
+  if (mode === "doc") {
     const item = state.docs.find((d) => d.id === id) || { title: "", subtitle: "", url: "" };
     title.textContent = id ? "Edit link" : "Add a Drive link";
     fields.append(field("title", "text", "Name", item.title), field("subtitle", "text", "Short note", item.subtitle), field("url", "url", "Link", item.url));
@@ -801,12 +752,7 @@ function onEditorSubmit(event) {
   }
   document.getElementById("editor").close();
   commit((draft) => {
-    if (mode === "renewal") {
-      const item = { id: id || uid(), title: data.title || "Untitled", date: L.isISODate(data.date) ? data.date : "", action: data.action, notes: data.notes };
-      const i = draft.renewals.findIndex((r) => r.id === id);
-      if (i >= 0) draft.renewals[i] = { ...draft.renewals[i], ...item };
-      else draft.renewals.push(item);
-    } else if (mode === "doc") {
+    if (mode === "doc") {
       const item = { id: id || uid(), title: data.title || "Link", subtitle: data.subtitle, url: data.url };
       const i = draft.docs.findIndex((d) => d.id === id);
       if (i >= 0) draft.docs[i] = item;
@@ -822,7 +768,6 @@ function onEditorDelete() {
   const { mode, id } = editor;
   document.getElementById("editor").close();
   commit((draft) => {
-    if (mode === "renewal") draft.renewals = draft.renewals.filter((r) => r.id !== id);
     if (mode === "doc") draft.docs = draft.docs.filter((d) => d.id !== id);
   });
 }
