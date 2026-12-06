@@ -316,7 +316,7 @@ for (const page of ["/personal-hub/index.html"]) {
     assert.match(s.chip, /S4K closed Thu 10 Dec/);
     assert.match(s.awayAfter, /Thu 10 Dec/);
 
-    // Air Doctor: refs only, today's count and times, on duty, five steps.
+    // Air Doctor: refs only, today's count and times, on duty, six steps.
     assert.match(s.badRefMsg, /digits only/);
     assert.equal(s.bookingsAfterBad, 0);
     assert.equal(s.bookingCount, 2);
@@ -327,7 +327,7 @@ for (const page of ["/personal-hub/index.html"]) {
     assert.match(s.summary, /2 bookings today at 09:30, 14:00/);
     assert.match(s.duty, /^On duty: AB\.$/);
     assert.match(s.todayDuty, /Duty: AB/);
-    assert.deepEqual(s.stepLabels, ["Visit done", "Draft invoice", "Send invoice", "Confirm visit in Air Doctor system", "Payment received"]);
+    assert.deepEqual(s.stepLabels, ["Visit done", "Draft invoice", "Send invoice", "Confirm visit in Air Doctor system", "Payment received", "Record payment in Plato"]);
     assert.equal(s.nextAfterVisit, "Next: Draft invoice");
     assert.match(s.batchBtn, /Draft one email for 1 visit/);
     assert.equal(s.draftSubject, "#123456 Invoice");

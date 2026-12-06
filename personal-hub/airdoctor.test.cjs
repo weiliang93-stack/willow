@@ -25,7 +25,7 @@ test("reference numbers are digits only; names and other text are refused", () =
   assert.deepEqual(r.state.bookings, {});
 });
 
-test("a booking is a ref, a date, an optional time, a cover flag and five step dates", () => {
+test("a booking is a ref, a date, an optional time, a cover flag and six step dates", () => {
   const s = add(AD.emptyState(), "123456", "2027-02-01", "09:30");
   assert.deepEqual(Object.keys(s.bookings["123456"]).sort(), ["covered", "date", "ref", "steps", "time", "updatedAt"]);
   assert.deepEqual(s.bookings["123456"].steps, {});
@@ -68,8 +68,9 @@ test("every stored value is a ref, a date, a time, a flag, a step date or the tw
   }
 });
 
-test("steps run visit, draft invoice, send, confirm in their system, payment; next step is the first missing", () => {
-  assert.deepEqual(AD.STEPS.map((x) => x.key), ["visit", "draft", "send", "confirm", "paid"]);
+test("steps run visit, draft invoice, send, confirm in their system, payment, then Plato; next step is the first missing", () => {
+  assert.deepEqual(AD.STEPS.map((x) => x.key), ["visit", "draft", "send", "confirm", "paid", "plato"]);
+  assert.equal(AD.STEPS[5].label, "Record payment in Plato");
   let s = add(AD.emptyState(), "123456", "2027-02-01", "09:30");
   assert.equal(AD.nextStep(s.bookings["123456"]), "Visit done");
   s = AD.setStep(s, "123456", "visit", true, "2027-02-01", NOW);
@@ -80,8 +81,20 @@ test("steps run visit, draft invoice, send, confirm in their system, payment; ne
   s = AD.setStep(s, "123456", "nonsense", true, "2027-02-02", NOW);
   assert.deepEqual(s.bookings["123456"].steps, { visit: "2027-02-01" });
   for (const k of ["draft", "send", "confirm", "paid"]) s = AD.setStep(s, "123456", k, true, "2027-02-05", NOW);
+  assert.equal(AD.isComplete(s.bookings["123456"]), false);
+  assert.equal(AD.nextStep(s.bookings["123456"]), "Record payment in Plato");
+  s = AD.setStep(s, "123456", "plato", true, "2027-02-06", NOW);
   assert.equal(AD.isComplete(s.bookings["123456"]), true);
   assert.equal(AD.nextStep(s.bookings["123456"]), null);
+});
+
+test("a booking that already has payment received still needs the Plato step", () => {
+  let s = add(AD.emptyState(), "123456", "2027-01-20", "10:00");
+  for (const k of ["visit", "draft", "send", "confirm", "paid"]) s = AD.setStep(s, "123456", k, true, "2027-01-25", NOW);
+  assert.equal(AD.isComplete(s.bookings["123456"]), false);
+  assert.equal(AD.nextStep(s.bookings["123456"]), "Record payment in Plato");
+  const v = AD.views(s, "2027-02-01");
+  assert.deepEqual(v.outstanding.map((b) => b.ref), ["123456"]);
 });
 
 test("re-entering a ref updates its date and time and keeps its ticks", () => {
