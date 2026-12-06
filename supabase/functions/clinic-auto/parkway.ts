@@ -1,6 +1,6 @@
 // "Told Parkway" from Sent mail. Pure functions.
 //
-// The Parkway shift rule mirrors PARKWAY in teleconsult-tracker/shift-check.js
+// The Parkway shift rule mirrors PARKWAY in personal-hub/shift-check.js
 // (a test keeps them equal): Monday and Friday, from 4 Jan to 30 Jun 2027.
 // An email counts when it went to a Parkway address, is not just quoted
 // history, reads like an absence/cover notice, and names the date.

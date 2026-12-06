@@ -164,7 +164,7 @@ async function measurePhonePage(chrome, url, shotPath) {
   }
 }
 
-test("phone-width: six tabs stay on screen and the embed leaves the tab bar reachable", async (t) => {
+test("phone-width: seven tabs stay on screen and the embed leaves the tab bar reachable", async (t) => {
   const chrome = findChrome();
   if (!chrome) {
     t.skip("no Chrome/Chromium on PATH");
@@ -256,9 +256,9 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
     const url = `http://127.0.0.1:${port}/personal-hub/_layout-fixture.html`;
     const m = await measurePhonePage(chrome, url, shotPath);
     assert.ok(m.vw >= 360 && m.vw <= 430, `viewport width should be phone-like, got ${m.vw}`);
-    assert.equal(m.tabCount, 6);
+    assert.equal(m.tabCount, 7);
     const names = m.tabs.map((tab) => tab.tab);
-    assert.deepEqual(names, ["week", "health", "diary", "workout", "money", "budget"]);
+    assert.deepEqual(names, ["week", "work", "health", "diary", "workout", "money", "budget"]);
     for (const tab of m.tabs) {
       assert.ok(tab.w >= 20, `${tab.tab} should be wide enough to tap, got ${tab.w}`);
       assert.ok(tab.x >= -1, `${tab.tab} overflows left (${tab.x})`);

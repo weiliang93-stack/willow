@@ -3,7 +3,8 @@
 // pause edits if the row could not be read. Training and calendar data are
 // read-only here. Diary, Workout and Budget tabs iframe the existing apps;
 // this file never reads or writes their app_state rows (Health still reads
-// "training" only). The Money tab is the read-only summary cards plus Sync
+// "training" only). The Work tab hosts clinic-tools.js, which owns the
+// "clinicshift" and "airdoctor" rows; this file never touches those either. The Money tab is the read-only summary cards plus Sync
 // now and reads only this app's own row. The Renewals tab was removed; the
 // renewals in this row now show on the Week tab (Needs you, and Renewals and
 // key dates with each item's next action). invokeFunction returns
@@ -15,7 +16,7 @@ const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "health", "diary", "workout", "money", "budget"];
+const TABS = ["week", "work", "health", "diary", "workout", "money", "budget"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
@@ -614,6 +615,17 @@ function openMealTally() {
   window.scrollTo(0, 0);
 }
 
+// Work tab: the Shift check and Air Doctor cards (clinic-tools.js). They keep
+// their own state, rows ("clinicshift", "airdoctor") and saves, so this file
+// only shows the panel and mounts the cards the first time the tab is opened.
+let workMounted = false;
+
+function ensureWork() {
+  if (workMounted || !window.ClinicTools) return;
+  workMounted = true;
+  ClinicTools.mount(document.getElementById("clinicTools"));
+}
+
 function isEmbedTab(tab) {
   return Object.prototype.hasOwnProperty.call(EMBED_TABS, tab);
 }
@@ -686,13 +698,16 @@ function renderMoneySummary() {
 
 function render() {
   const embed = isEmbedTab(ui.tab);
-  if (!state && !embed) return;
+  const work = ui.tab === "work";
+  if (!state && !embed && !work) return;
   const stage = document.querySelector(".stage");
   const app = document.getElementById("app-content");
   if (stage) stage.classList.toggle("is-embed", embed);
   if (app) app.classList.toggle("is-embed", embed);
   const main = document.getElementById("main");
-  if (main) main.hidden = embed;
+  if (main) main.hidden = embed || work;
+  const workPanel = document.getElementById("work-panel");
+  if (workPanel) workPanel.hidden = !work;
   document.querySelectorAll(".embed-panel").forEach((panel) => {
     const on = embed && panel.dataset.embed === ui.tab;
     panel.hidden = !on;
@@ -700,6 +715,8 @@ function render() {
   });
   if (embed) {
     ensureEmbed(ui.tab);
+  } else if (work) {
+    ensureWork();
   } else if (state) {
     const day = today();
     const pages = { week: renderWeek, health: renderHealth, money: renderMoney };

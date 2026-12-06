@@ -1,4 +1,4 @@
-// node --test teleconsult-tracker/airdoctor.test.cjs
+// node --test personal-hub/airdoctor.test.cjs
 // Fictional reference numbers only (they are not real bookings).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

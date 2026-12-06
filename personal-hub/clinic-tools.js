@@ -1,7 +1,8 @@
-// Shift check and Air Doctor tracker: the two cards under "This month" in
-// the Triple Shift view (teleconsult-tracker/ and the Clinic shell's
-// Teleconsult tab, which both load this file). Logic lives in shift-check.js
-// and airdoctor.js; this file only reads, renders and saves.
+// Shift check and Air Doctor tracker: the two cards on the Personal Hub's
+// Work tab (personal-hub/index.html mounts this file into #clinicTools the
+// first time the tab is opened). They used to sit under "This month" in the
+// Clinic app and moved here with the same rows and keys. Logic lives in
+// shift-check.js and airdoctor.js; this file only reads, renders and saves.
 //
 // Reads:  personal-calendar Edge Function (work events, trips, no-work days,
 //         plus away days it derives: S4K closed, leave, Singapore stays).
