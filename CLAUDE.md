@@ -392,7 +392,7 @@ without the user needing to re-explain anything — read this first.
       `pshRosteredFor`) is assumed available; a Parkway date on a trip,
       no-work or hand-added away day is a "Tell Parkway" action with a
       "Mark told" button; one on a public holiday is "Confirm with
-      Parkway". A date also shows "Told (email <day>)" when the
+      Parkway". A date also shows "Told (auto, <day>)" when the
       clinic-auto function found a Sent email to Parkway naming it, see
       *Parkway ticks from Sent mail* below. Confirmed/projected and away
       blocks are never stored.
@@ -404,10 +404,12 @@ without the user needing to re-explain anything — read this first.
       vacation (so "<Name> Leave", a colleague's, is ignored); "Stay at
       … Singapore" (the hotel-booking events Google adds; overseas
       stays are covered by the trip event and a stay on a trip date is
-      dropped); and, only when the secret `INSPIRE_SELF_INITIALS`
-      (comma-separated, e.g. his initials as written on the roster) is
-      set, the roster calendar's "<initials> OVERSEAS" (other partners'
-      overseas days never make him away). Trips ("… trip") and "no work"
+      dropped); and the roster calendar's "WL OVERSEAS" or a combined
+      "YZ + WL OVERSEAS" (case-insensitive; separators + & , / and),
+      for his initials only: **WL is the code default**, the secret
+      `INSPIRE_SELF_INITIALS` (comma-separated; empty = off) overrides.
+      Other doctors' entries ("CH Overseas", "YZ overseas") never make
+      him away. Trips ("… trip") and "no work"
       were already derived. Nothing is stored: the page recomputes
       them on every load, so there is no cron and nothing to go stale.
       `shift-check.js` maps them with `AUTO_AWAY` (overseas counts as a

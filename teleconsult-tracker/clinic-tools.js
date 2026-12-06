@@ -209,7 +209,7 @@
         ? (p.told ? '<button class="text-btn" type="button" data-ct="untold" data-date="' + p.date + '">Undo told</button>'
           : '<button class="ghost-btn" type="button" data-ct="told" data-date="' + p.date + '">Mark told</button>')
         : "";
-      var toldText = p.toldBy === "email" ? "Told (email " + (p.toldOn ? SC.fmtDate(p.toldOn) : "sent") + ")" : "Told";
+      var toldText = p.toldBy === "email" ? "Told (auto, " + (p.toldOn ? SC.fmtDate(p.toldOn) : "sent") + ")" : "Told";
       return '<li class="ct-pk ' + (p.told ? "done" : p.action) + '"><span><b>' + esc(SC.fmtDate(p.date)) + "</b> 12-2pm &middot; " + esc(p.reason) + "</span>" +
         '<span class="ct-pk-act">' + (p.told ? '<span class="ct-pill good">' + esc(toldText) + "</span>" : '<span class="ct-pill ' + (p.status === "late" || p.status === "now" ? "bad" : p.status === "due" ? "warn" : "idle") + '">' + label + " &middot; " + esc(when) + "</span>") + btn + "</span></li>";
     });

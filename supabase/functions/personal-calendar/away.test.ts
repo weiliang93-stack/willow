@@ -2,7 +2,7 @@
 // Made-up titles shaped like the real conventions.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoAwayDates, classifyAwayTitle, mergeAutoAway, overseasDates } from "./away.ts";
+import { autoAwayDates, classifyAwayTitle, DEFAULT_SELF_INITIALS, mergeAutoAway, overseasDates, selfInitialsFrom } from "./away.ts";
 
 const ev = (date: string, title: string, allDay = true) => ({ date, title, allDay });
 
@@ -43,4 +43,38 @@ test("one kind per date, overseas first, sorted", () => {
     [{ date: "2027-03-02", kind: "overseas" }, { date: "2027-03-01", kind: "leave" }],
   );
   assert.deepEqual(out, [{ date: "2027-03-01", kind: "leave" }, { date: "2027-03-02", kind: "overseas" }]);
+});
+
+test("WL counts for 'WL OVERSEAS' and combined entries, any case, never for other doctors", () => {
+  const roster = [
+    ev("2027-03-01", "WL OVERSEAS"),
+    ev("2027-03-02", "YZ + WL OVERSEAS"),
+    ev("2027-03-03", "wl overseas"),
+    ev("2027-03-04", "yz+wl Overseas"),
+    ev("2027-03-05", "WL + YZ OVERSEAS"),
+    ev("2027-03-06", "YZ & CH and WL Overseas"),
+    ev("2027-03-08", "CH Overseas"),
+    ev("2027-03-09", "YZ overseas"),
+    ev("2027-03-10", "YZ + CH OVERSEAS"),
+    ev("2027-03-11", "WLS OVERSEAS"),
+    ev("2027-03-12", "AWL OVERSEAS"),
+    ev("2027-03-13", "WL"),
+    ev("2027-03-14", "YZ + WL COVER"),
+    ev("2027-03-15", "WL OVERSEAS", false),
+    ev("2027-03-16", "Dr WL overseas"),
+  ];
+  assert.deepEqual(overseasDates(roster, DEFAULT_SELF_INITIALS).map((a) => a.date), [
+    "2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05", "2027-03-06",
+  ]);
+  assert.deepEqual(overseasDates(roster, ["wl"]).length, 6);
+});
+
+test("initials default to WL; the secret overrides it, and an empty secret switches it off", () => {
+  assert.deepEqual(selfInitialsFrom(undefined), ["WL"]);
+  assert.deepEqual(selfInitialsFrom("AB, cd"), ["AB", "cd"]);
+  assert.deepEqual(selfInitialsFrom(""), []);
+  assert.deepEqual(selfInitialsFrom(" , "), []);
+  const roster = [ev("2027-03-01", "WL OVERSEAS"), ev("2027-03-02", "AB OVERSEAS")];
+  assert.deepEqual(overseasDates(roster, selfInitialsFrom("AB")).map((a) => a.date), ["2027-03-02"]);
+  assert.deepEqual(overseasDates(roster, selfInitialsFrom("")), []);
 });
