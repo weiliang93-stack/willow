@@ -16,6 +16,11 @@
 // It is read only when the caller sends { roster: true }, and only the duty
 // label per date is returned (roster.ts).
 //
+// Optional away days (the Clinic's shift check): the caller sends {away:true}
+// and gets `autoAway: [{date, kind}]` (S4K closed, leave, Singapore hotel
+// stays, and the owner's own "OVERSEAS" on the roster when INSPIRE_SELF_INITIALS
+// is set). See away.ts.
+//
 // Deploy only after the PR is merged and Wei Liang says go:
 //   supabase functions deploy personal-calendar --project-ref fozipnpmmjmmlthkdplf
 // Then add the secret in the dashboard (Edge Functions → Secrets):
@@ -25,6 +30,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { parseIcs } from "../family-calendar/parse.ts";
 import { toWorkEvents } from "./classify.ts";
 import { dutyByDate } from "./roster.ts";
+import { autoAwayDates, mergeAutoAway, overseasDates } from "./away.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const ICS_URL = (Deno.env.get("PERSONAL_CAL_ICS_URL") || "").trim();
@@ -32,6 +38,10 @@ const DAYS = 28;
 // Optional second calendar: the clinic duty roster (all-day, one event a
 // day). Only read when the caller sends { roster: true }; see roster.ts.
 const ROSTER_ICS_URL = (Deno.env.get("INSPIRE_ROSTER_ICS_URL") || "").trim();
+
+// Optional: the owner's own initials on the roster calendar (comma separated,
+// e.g. "AB"). Lets "AB OVERSEAS" on the roster count as an away day.
+const SELF_INITIALS = (Deno.env.get("INSPIRE_SELF_INITIALS") || "").split(",").map((s) => s.trim()).filter(Boolean);
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -77,10 +87,12 @@ Deno.serve(async (req) => {
   // trip, and the next shift after it. parseIcs caps at 31 days.
   let from = singaporeMonday();
   let wantRoster = false;
+  let wantAway = false;
   try {
     const body = await req.json();
     if (body && typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from)) from = body.from;
     wantRoster = !!(body && body.roster === true);
+    wantAway = !!(body && body.away === true);
   } catch (_err) {
     /* empty body means "from this Monday" */
   }
@@ -90,26 +102,40 @@ Deno.serve(async (req) => {
     if (!response.ok) return jsonResponse(502, { connected: false, error: "calendar fetch failed", events: [] });
     const text = await response.text();
     if (text.length > 8_000_000) return jsonResponse(502, { connected: false, error: "calendar feed is too large", events: [] });
-    const result: Record<string, unknown> = { connected: true, from, days: DAYS, events: toWorkEvents(parseIcs(text, from, DAYS)) };
-    if (wantRoster) {
+    const parsed = parseIcs(text, from, DAYS);
+    const events = toWorkEvents(parsed);
+    const result: Record<string, unknown> = { connected: true, from, days: DAYS, events };
+    // The roster calendar is read only when asked for (duty names) or when
+    // owner initials are set and away days were asked for (own "OVERSEAS").
+    const needRoster = wantRoster || (wantAway && SELF_INITIALS.length > 0);
+    let rosterEvents: ReturnType<typeof parseIcs> | null = null;
+    if (needRoster) {
       // Additive: callers that do not ask never see these keys. A roster
       // problem never fails the calendar read.
-      if (!ROSTER_ICS_URL) result.rosterStatus = "not_configured";
-      else if (!allowedIcsUrl(ROSTER_ICS_URL)) result.rosterStatus = "bad_url";
+      if (!ROSTER_ICS_URL) { if (wantRoster) result.rosterStatus = "not_configured"; }
+      else if (!allowedIcsUrl(ROSTER_ICS_URL)) { if (wantRoster) result.rosterStatus = "bad_url"; }
       else {
         try {
           const rosterResponse = await fetch(ROSTER_ICS_URL, { redirect: "follow", signal: AbortSignal.timeout(8000) });
           const rosterText = rosterResponse.ok ? await rosterResponse.text() : "";
-          if (!rosterResponse.ok || rosterText.length > 8_000_000) result.rosterStatus = "unreachable";
+          if (!rosterResponse.ok || rosterText.length > 8_000_000) { if (wantRoster) result.rosterStatus = "unreachable"; }
           else {
-            result.roster = dutyByDate(parseIcs(rosterText, from, DAYS));
-            result.rosterStatus = "ok";
+            rosterEvents = parseIcs(rosterText, from, DAYS);
+            if (wantRoster) {
+              result.roster = dutyByDate(rosterEvents);
+              result.rosterStatus = "ok";
+            }
           }
         } catch (_err) {
           console.error("personal-calendar roster fetch failed");
-          result.rosterStatus = "unreachable";
+          if (wantRoster) result.rosterStatus = "unreachable";
         }
       }
+    }
+    if (wantAway) {
+      // Only {date, kind} per away day; titles never leave (away.ts).
+      const tripDates = new Set(events.filter((e) => e.kind === "away").map((e) => e.date));
+      result.autoAway = mergeAutoAway(autoAwayDates(parsed, tripDates), rosterEvents ? overseasDates(rosterEvents, SELF_INITIALS) : []);
     }
     return jsonResponse(200, result);
   } catch (_err) {

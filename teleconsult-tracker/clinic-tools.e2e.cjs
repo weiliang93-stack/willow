@@ -45,6 +45,16 @@ const STUB = `<script>
     { date: "2027-01-18", kind: "locum", name: "Zed Locum" }
   ];
   window.__rows = {}; window.__pushes = []; window.__calls = [];
+  // ?auto=1: what the clinic-auto function and the calendar function add by themselves.
+  var autoAway = [{ date: "2026-12-11", kind: "s4k" }, { date: "2027-01-08", kind: "leave" }];
+  if (flags.has("auto")) {
+    window.__rows.airdoctor = { version: 1, settings: { financeTo: "", signOff: "" }, bookings: {
+      "111111": { ref: "111111", date: "2026-12-06", time: "14:00", covered: false, steps: {}, src: "email", updatedAt: "2026-12-05T00:00:00.000Z" },
+      "222222": { ref: "222222", date: "2026-12-07", time: "10:00", covered: false, steps: {}, src: "email", status: "cancelled", updatedAt: "2026-12-05T00:00:00.000Z" },
+      "333333": { ref: "333333", date: "2026-12-08", time: "", covered: false, steps: {}, updatedAt: "2026-12-05T00:00:00.000Z" }
+    } };
+    window.__rows.clinicshift = { version: 1, away: [], parkwayTold: {}, parkwayEmail: { "2027-01-15": "2026-12-04" } };
+  }
   window.SupaSync = {
     configured: true,
     mountAuthGate: function (el, cb) { if (el) el.style.display = "none"; cb({ id: "u" }); },
@@ -64,6 +74,7 @@ const STUB = `<script>
         var from = body.from, d = new RealDate(from + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 27);
         var last = d.toISOString().slice(0, 10);
         var data = { connected: true, from: from, days: 28, events: events.filter(function (e) { return e.date >= from && e.date <= last; }) };
+        if (body.away && flags.has("auto")) data.autoAway = autoAway.filter(function (a) { return a.date >= from && a.date <= last; });
         if (body.roster && !flags.has("noroster")) {
           data.roster = roster.filter(function (r) { return r.date >= from && r.date <= last; });
           data.rosterStatus = "ok";
@@ -103,6 +114,22 @@ const DRIVER = `<script>
         await wait(400);
         out.steps.adText = text("#ctAd");
         out.steps.bookingCount = document.querySelectorAll("#ctAd .ct-booking").length;
+        done();
+        return;
+      }
+      if (/[?&]auto/.test(location.search)) {
+        out.steps.shiftText = text("#ctShift");
+        out.steps.adText = text("#ctAd");
+        out.steps.summary = text("#ctAd .ct-summary");
+        out.steps.upcomingRefs = [].map.call(document.querySelectorAll("#ctAd .ct-booking .num"), function (e) { return e.textContent; });
+        out.steps.cancelledText = text("#ctAd .ct-chips");
+        out.steps.pkBefore = [].map.call(document.querySelectorAll("#ctShift .ct-pk"), function (e) { return e.textContent.replace(/\s+/g, " ").trim(); });
+        click('#ctShift [data-ct="untold"]');
+        await wait(300);
+        out.steps.pkAfterUndo = [].map.call(document.querySelectorAll("#ctShift .ct-pk"), function (e) { return e.textContent.replace(/\s+/g, " ").trim(); });
+        submit('[data-ct-form="away"]', { kind: "here", from: "2027-01-08", to: "" });
+        await wait(300);
+        out.steps.shiftAfterHere = text("#ctShift");
         done();
         return;
       }
@@ -304,6 +331,44 @@ for (const page of ["/teleconsult-tracker/index.html", "/clinic/index.html"]) {
     assert.equal(s.panelAfterMonth, true);
   });
 }
+
+test("away days, bookings and Parkway ticks that arrive by themselves are shown and can be overridden", async () => {
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?auto=1`, 1000, 1400));
+  const s = r.steps;
+  assert.equal(r.driverError, undefined, r.driverError);
+  assert.deepEqual(r.errors, []);
+  // Away days from the calendar function: S4K closed and leave, with Parkway's Friday 8 Jan to tell.
+  assert.match(s.shiftText, /Fri 11 Dec\s*S4K closed/);
+  assert.match(s.shiftText, /Fri 8 Jan\s*Leave/);
+  assert.match(s.pkBefore.join("|"), /Fri 8 Jan.*Tell Parkway/);
+  // A Sent email to Parkway named 15 Jan: ticked, and says so.
+  assert.match(s.pkBefore.join("|"), /Fri 15 Jan.*Told \(email Fri 4 Dec\)/);
+  // Bookings from Air Doctor's notices: counted, tagged, cancelled ones listed apart.
+  assert.match(s.summary, /^1 booking today at 14:00$/);
+  assert.match(s.adText, /from email/);
+  assert.match(s.adText, /Cancelled by Air Doctor/);
+  assert.match(s.cancelledText, /#222222/);
+  assert.deepEqual(s.upcomingRefs.sort(), ["#111111", "#333333"]);
+  assert.match(s.adText, /arrive on their own from Air Doctor/);
+  // Undo beats the email tick, and the override is saved without touching the server-owned map.
+  assert.doesNotMatch(s.pkAfterUndo.join("|"), /Told/);
+  assert.deepEqual(r.rows.clinicshift.parkwayEmail, { "2027-01-15": "2026-12-04" });
+  assert.deepEqual(r.rows.clinicshift.parkwayTold, {});
+  assert.ok(r.rows.clinicshift.parkwayAt["2027-01-15"]);
+  // "Not away" cancels the calendar's leave day.
+  assert.doesNotMatch(s.shiftAfterHere, /Fri 8 Jan\s*Leave/);
+  assert.equal(r.rows.clinicshift.away.length, 1);
+  assert.equal(r.rows.clinicshift.away[0].kind, "here");
+  // Bookings written by the function are untouched by the page.
+  assert.deepEqual(Object.keys(r.rows.airdoctor.bookings).sort(), ["111111", "222222", "333333"]);
+  assert.equal(r.rows.airdoctor.bookings["222222"].status, "cancelled");
+});
+
+test("an older calendar function (no autoAway) still works", async () => {
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?noroster=1`, 1000, 1400));
+  assert.equal(r.driverError, undefined, r.driverError);
+  assert.doesNotMatch(r.steps.shiftText, /Fri 11 Dec\s*S4K closed|Fri 8 Jan\s*Leave/);
+});
 
 test("if the cloud row cannot be read, nothing is pushed over it and the booking is kept on the device", async () => {
   const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?failread=1`, 1000, 1400));

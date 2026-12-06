@@ -190,3 +190,27 @@ test("settings: the finance address must look like an email and the sign-off can
   assert.deepEqual(AD.setSettings(ok, {}).state.settings, { financeTo: "", signOff: "" });
   assert.equal(AD.normalizeState({ settings: { signOff: "123 <script>" } }).settings.signOff, "");
 });
+
+test("bookings from email: src and cancelled status are kept, nothing else is, and cancelled ones leave every list", () => {
+  const raw = {
+    bookings: {
+      "111111": { date: "2027-01-04", time: "10:00", src: "email", status: "cancelled", patient: "Pat Example", updatedAt: "2027-01-01T00:00:00.000Z" },
+      "222222": { date: "2027-01-05", time: "09:00", src: "email", updatedAt: "2027-01-01T00:00:00.000Z" },
+      "333333": { date: "2027-01-06", src: "other", status: "weird", updatedAt: "" },
+    },
+  };
+  const s = AD.normalizeState(raw);
+  assert.deepEqual(s.bookings["111111"], { ref: "111111", date: "2027-01-04", time: "10:00", covered: false, steps: {}, updatedAt: "2027-01-01T00:00:00.000Z", status: "cancelled", src: "email" });
+  assert.equal(s.bookings["222222"].src, "email");
+  assert.equal(s.bookings["222222"].status, undefined);
+  assert.equal(s.bookings["333333"].src, undefined);
+  assert.equal(s.bookings["333333"].status, undefined);
+  assert.equal(JSON.stringify(s).includes("Pat"), false);
+  const v = AD.views(s, "2027-01-03");
+  assert.deepEqual(v.upcoming.map((b) => b.ref), ["222222", "333333"]);
+  assert.deepEqual(v.cancelled.map((b) => b.ref), ["111111"]);
+  assert.equal(AD.isCancelled(s.bookings["111111"]), true);
+  assert.deepEqual(AD.views(s, "2027-02-01").cancelled, []); // two weeks after, it drops off
+  const readded = AD.addBooking(s, { ref: "111111", date: "2027-01-04", time: "10:00" }, new Date("2027-01-02T00:00:00Z")).state;
+  assert.equal(readded.bookings["111111"].status, undefined); // adding the ref by hand brings it back
+});

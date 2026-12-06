@@ -3,10 +3,14 @@
 // Teleconsult tab, which both load this file). Logic lives in shift-check.js
 // and airdoctor.js; this file only reads, renders and saves.
 //
-// Reads:  personal-calendar Edge Function (work events, trips, no-work days).
-// Writes: app_state "clinicshift" (hand-added away days, "told Parkway" dates)
-//         and app_state "airdoctor" (reference-number checklists). Both are
-//         rows this file owns; it never touches any other row.
+// Reads:  personal-calendar Edge Function (work events, trips, no-work days,
+//         plus away days it derives: S4K closed, leave, Singapore stays).
+// Writes: app_state "clinicshift" (hand-added away days and overrides, "told
+//         Parkway" ticks) and app_state "airdoctor" (reference-number
+//         checklists). Both are rows this file owns; it never touches any
+//         other row. The clinic-auto Edge Function adds bookings from Air
+//         Doctor's booking notices and Parkway ticks from Sent mail; this file
+//         only shows those.
 // Privacy: no patient name or identifier is read, typed or stored. See
 //         airdoctor.js. The draft email is built on click and kept only in a
 //         variable until the panel is closed.
@@ -26,7 +30,7 @@
   var root = null;
   var shiftState = SC.normalizeState(loadLocal(SHIFT_KEY));
   var adState = AD.normalizeState(loadLocal(AD_KEY));
-  var cal = { status: "idle", events: [], roster: [], rosterStatus: "" };
+  var cal = { status: "idle", events: [], autoAway: [], roster: [], rosterStatus: "" };
   var draft = null; // { to, subject, body } while the draft panel is open. Never stored.
   var msg = { shift: "", ad: "" };
   var sync = { shift: "", ad: "" };
@@ -95,10 +99,10 @@
   /* ---------------- calendar ---------------- */
 
   function loadCalendar() {
-    cal = { status: "loading", events: [], roster: [], rosterStatus: "" };
+    cal = { status: "loading", events: [], autoAway: [], roster: [], rosterStatus: "" };
     render();
     if (!window.SupaSync || !SupaSync.configured) {
-      cal = { status: "local", events: [], roster: [], rosterStatus: "" };
+      cal = { status: "local", events: [], autoAway: [], roster: [], rosterStatus: "" };
       render();
       return Promise.resolve();
     }
@@ -106,35 +110,38 @@
     var froms = SC.calendarWindows(months[0].first, months[months.length - 1].last);
     var events = [];
     var roster = [];
+    var autoAway = [];
     var rosterStatus = "";
     var chain = Promise.resolve(true);
     froms.forEach(function (from) {
       chain = chain.then(function (ok) {
         if (!ok) return false;
-        return SupaSync.invokeFunction("personal-calendar", { from: from, roster: true }).then(function (res) {
+        return SupaSync.invokeFunction("personal-calendar", { from: from, roster: true, away: true }).then(function (res) {
           var data = res && res.ok ? res.data : null;
           if (data && data.connected && Array.isArray(data.events)) {
             events = events.concat(data.events);
             // Duty roster: only present once the function has the roster
             // secret. Anything else leaves the old "On duty" text in place.
             if (Array.isArray(data.roster)) roster = roster.concat(data.roster);
+            // Away days the function derives itself; absent on an older deploy.
+            if (Array.isArray(data.autoAway)) autoAway = autoAway.concat(data.autoAway);
             if (data.rosterStatus && rosterStatus !== "ok") rosterStatus = data.rosterStatus;
             return true;
           }
-          cal = { status: data && data.connected === false && data.reason === "not_configured" ? "not-configured" : "unreachable", events: [], roster: [], rosterStatus: "" };
+          cal = { status: data && data.connected === false && data.reason === "not_configured" ? "not-configured" : "unreachable", events: [], autoAway: [], roster: [], rosterStatus: "" };
           return false;
         });
       });
     });
     return chain.then(function (ok) {
-      if (ok) cal = { status: "live", events: events, roster: roster, rosterStatus: rosterStatus };
+      if (ok) cal = { status: "live", events: events, autoAway: autoAway, roster: roster, rosterStatus: rosterStatus };
       render();
     });
   }
 
   function currentCheck() {
     if (cal.status !== "live") return null;
-    return SC.shiftCheck({ today: today(), events: cal.events, roster: cal.roster, state: shiftState, months: MONTHS_SHOWN });
+    return SC.shiftCheck({ today: today(), events: cal.events, autoAway: cal.autoAway, roster: cal.roster, state: shiftState, months: MONTHS_SHOWN });
   }
 
   /* ---------------- shift check rendering ---------------- */
@@ -202,8 +209,9 @@
         ? (p.told ? '<button class="text-btn" type="button" data-ct="untold" data-date="' + p.date + '">Undo told</button>'
           : '<button class="ghost-btn" type="button" data-ct="told" data-date="' + p.date + '">Mark told</button>')
         : "";
+      var toldText = p.toldBy === "email" ? "Told (email " + (p.toldOn ? SC.fmtDate(p.toldOn) : "sent") + ")" : "Told";
       return '<li class="ct-pk ' + (p.told ? "done" : p.action) + '"><span><b>' + esc(SC.fmtDate(p.date)) + "</b> 12-2pm &middot; " + esc(p.reason) + "</span>" +
-        '<span class="ct-pk-act">' + (p.told ? '<span class="ct-pill good">Told</span>' : '<span class="ct-pill ' + (p.status === "late" || p.status === "now" ? "bad" : p.status === "due" ? "warn" : "idle") + '">' + label + " &middot; " + esc(when) + "</span>") + btn + "</span></li>";
+        '<span class="ct-pk-act">' + (p.told ? '<span class="ct-pill good">' + esc(toldText) + "</span>" : '<span class="ct-pill ' + (p.status === "late" || p.status === "now" ? "bad" : p.status === "due" ? "warn" : "idle") + '">' + label + " &middot; " + esc(when) + "</span>") + btn + "</span></li>";
     });
     var chips = shiftState.away.filter(function (a) { return !a.deleted; }).map(function (a) {
       var kind = SC.MANUAL_AWAY_KINDS.filter(function (k) { return k.id === a.kind; })[0];
@@ -212,12 +220,13 @@
     });
     var kinds = SC.MANUAL_AWAY_KINDS.map(function (k) { return '<option value="' + k.id + '">' + esc(k.label) + "</option>"; }).join("");
     return '<h3 class="ct-sub">Away dates ahead</h3>' +
+      '<p class="ct-note">Read from the calendar: trips, no-work days, S4K closed, leave and Singapore hotel stays.</p>' +
       (blocks.length ? '<ul class="ct-blocks">' + blocks.join("") + "</ul>" : '<p class="ct-empty">No trips, no-work days or hand-added away days in the next three months.</p>') +
       '<h3 class="ct-sub">Parkway Shenton (Mon and Fri 12-2pm)</h3>' +
       '<p class="ct-note">Assumed available unless told. Parkway wants 3 to 4 weeks&rsquo; notice.</p>' +
       (parkway.length ? '<ul class="ct-pks">' + parkway.join("") + "</ul>" : '<p class="ct-empty">No Parkway shift falls on an away date.</p>') +
-      '<h3 class="ct-sub">Add an away date the calendar does not show</h3>' +
-      '<p class="ct-note">S4K closed, a staycation or anything else not on the calendar. Public holidays are built in.</p>' +
+      '<h3 class="ct-sub">Correct the calendar</h3>' +
+      '<p class="ct-note">Add a date the calendar does not show, or pick &ldquo;Not away&rdquo; to cancel a calendar date you are actually working. Public holidays are built in.</p>' +
       '<form class="ct-form" data-ct-form="away"><select name="kind" aria-label="Type">' + kinds + '</select>' +
       '<label class="ct-lab">From <input type="date" name="from" required></label><label class="ct-lab">To (optional) <input type="date" name="to"></label>' +
       '<button class="ghost-btn" type="submit">Add</button></form>' +
@@ -253,6 +262,7 @@
     return '<li class="ct-booking"><div class="ct-booking-head"><b class="num">#' + b.ref + "</b>" +
       '<span class="ct-when">' + (showDate ? esc(SC.fmtDate(b.date)) + " " : "") + (b.time ? esc(b.time) : "no time") + "</span>" +
       (duty.name ? '<span class="ct-when">Duty: ' + esc(duty.name) + "</span>" : "") +
+      (b.src === "email" ? '<span class="ct-when">from email</span>' : "") +
       '<label class="ct-cover"><input type="checkbox" data-ct="covered" data-ref="' + b.ref + '"' + (b.covered ? " checked" : "") + "> Clinic covered</label></div>" +
       (duty.who === "cover" && !b.covered ? '<p class="ct-flag">You are away that day. Tick &ldquo;Clinic covered&rdquo; if the clinic took it.</p>' : "") +
       '<div class="ct-steps">' + steps + "</div>" +
@@ -273,6 +283,17 @@
       '<a class="ghost-btn" id="ctDraftMail" href="' + esc(mail) + '">Open in mail app</a></div></div>';
   }
 
+  // Cancelled by Air Doctor (from its own notice): kept visible for two weeks,
+  // never counted or invoiced. "Remove" clears one; adding the ref again by
+  // hand brings it back.
+  function cancelledHtml(items) {
+    if (!items.length) return "";
+    return '<h3 class="ct-sub">Cancelled by Air Doctor</h3><ul class="ct-chips">' + items.map(function (b) {
+      return '<li class="ct-chip"><span class="num">#' + b.ref + "</span> " + esc(SC.fmtDate(b.date)) + (b.time ? " " + esc(b.time) : "") +
+        ' <button type="button" class="ct-x" data-ct="remove" data-ref="' + b.ref + '" aria-label="Remove">&times;</button></li>';
+    }).join("") + "</ul>";
+  }
+
   function adBody() {
     var t = today();
     var v = AD.views(adState, t);
@@ -281,7 +302,7 @@
       ? "<b>" + v.today.length + "</b> booking" + (v.today.length > 1 ? "s" : "") + " today" +
         (v.times.length ? " at " + v.times.map(esc).join(", ") : "") + (v.untimed ? " (" + v.untimed + " with no time)" : "")
       : "No bookings entered for today";
-    var allLive = Object.keys(adState.bookings).map(function (r) { return adState.bookings[r]; }).filter(function (b) { return !b.deleted; });
+    var allLive = Object.keys(adState.bookings).map(function (r) { return adState.bookings[r]; }).filter(function (b) { return !b.deleted && !AD.isCancelled(b); });
     var toInvoice = allLive.filter(function (b) { return b.steps.visit && !b.steps.send; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     var list = function (title, items, showDate) {
       return items.length ? '<h3 class="ct-sub">' + title + '</h3><ul class="ct-bookings">' + items.map(function (b) { return bookingHtml(b, showDate); }).join("") + "</ul>" : "";
@@ -293,12 +314,13 @@
       list("Today", v.today, false) +
       list("Still open from earlier", v.outstanding, true) +
       list("Coming up", v.upcoming, true) +
+      cancelledHtml(v.cancelled) +
       (toInvoice.length ? '<p class="ct-batch"><button class="ghost-btn" type="button" data-ct="draft-batch">Draft one email for ' + toInvoice.length + " visit" + (toInvoice.length > 1 ? "s" : "") + " done but not sent</button></p>" : "") +
       draftHtml() +
       '<details class="ct-settings"><summary>Settings</summary><form class="ct-form" data-ct-form="settings">' +
       '<input type="text" name="to" value="' + esc(adState.settings.financeTo) + '" placeholder="Air Doctor finance email" aria-label="Send invoices to" style="min-width:220px">' +
       '<input type="text" name="sign" value="' + esc(adState.settings.signOff) + '" placeholder="Sign-off name" aria-label="Sign-off name"><button class="ghost-btn" type="submit">Save</button></form></details>' +
-      '<p class="ct-note">Bookings are typed in by reference number: there is no safe automatic source (Air Doctor does not email booking notices). No patient names or details are read or stored here, and invoices are never opened or attached.</p>';
+      '<p class="ct-note">New, changed and cancelled bookings arrive on their own from Air Doctor&rsquo;s booking notices (reference number, date and time only), a few times a day. You can still type one in. No patient names or details are read or stored, and invoices and attachments are never opened.</p>';
   }
 
   /* ---------------- render ---------------- */
@@ -348,7 +370,7 @@
       if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: "nearest" });
     } else if (act === "draft-batch") {
       var refs = Object.keys(adState.bookings).map(function (r) { return adState.bookings[r]; })
-        .filter(function (b) { return !b.deleted && b.steps.visit && !b.steps.send; })
+        .filter(function (b) { return !b.deleted && !AD.isCancelled(b) && b.steps.visit && !b.steps.send; })
         .sort(function (a, b) { return a.date < b.date ? -1 : 1; }).map(function (b) { return b.ref; });
       draft = AD.draftEmail(refs, { to: adState.settings.financeTo, signOff: adState.settings.signOff });
       render();

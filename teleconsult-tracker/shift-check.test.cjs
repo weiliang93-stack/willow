@@ -269,3 +269,68 @@ test("away blocks carry what the roster says about each Inspire day inside them"
     { date: "2027-03-13", duty: null },
   ]);
 });
+
+test("calendar-derived away days (S4K closed, leave, stays, own overseas) count as away with their own labels", () => {
+  const autoAway = [
+    { date: "2027-03-08", kind: "s4k" },
+    { date: "2027-03-09", kind: "leave" },
+    { date: "2027-03-10", kind: "staycation" },
+    { date: "2027-03-11", kind: "overseas" },
+    { date: "2027-03-12", kind: "bogus" },
+    { date: "not a date", kind: "s4k" },
+  ];
+  const d = SC.buildDays("2027-03-08", "2027-03-12", { events: [], autoAway });
+  assert.deepEqual(d["2027-03-08"].labels, ["S4K closed"]);
+  assert.deepEqual(d["2027-03-09"].labels, ["Leave"]);
+  assert.deepEqual(d["2027-03-10"].labels, ["Staycation"]);
+  assert.deepEqual(d["2027-03-11"].labels, ["Overseas (roster)"]);
+  for (const date of ["2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11"]) assert.equal(d[date].unavailable, true, date);
+  assert.equal(d["2027-03-12"].unavailable, false);
+  assert.deepEqual(d["2027-03-12"].reasons, []);
+});
+
+test("a hand-added 'Not away' override cancels calendar-derived away for those dates only", () => {
+  const events = [trip("2027-03-08"), trip("2027-03-09"), { id: "n1", date: "2027-03-09", kind: "off", allDay: true, label: "No work" }];
+  const autoAway = [{ date: "2027-03-09", kind: "s4k" }, { date: "2027-03-10", kind: "leave" }];
+  const manualAway = [
+    { id: "aaaa1", kind: "here", from: "2027-03-09", to: "2027-03-09", updatedAt: "" },
+    { id: "aaaa2", kind: "other", from: "2027-03-09", to: "2027-03-09", updatedAt: "" },
+    { id: "aaaa3", kind: "here", from: "2027-03-12", to: "2027-03-12", updatedAt: "", deleted: true },
+  ];
+  const d = SC.buildDays("2027-03-08", "2027-03-12", { events, autoAway, manualAway });
+  assert.equal(d["2027-03-08"].unavailable, true);
+  assert.deepEqual(d["2027-03-09"].reasons, ["manual"]); // trip, no-work and S4K cancelled; the hand-added Other stays
+  assert.deepEqual(d["2027-03-09"].labels, ["Other"]);
+  assert.equal(d["2027-03-10"].unavailable, true);
+  const noOther = SC.buildDays("2027-03-08", "2027-03-12", { events, autoAway, manualAway: [manualAway[0]] });
+  assert.equal(noOther["2027-03-09"].unavailable, false);
+  assert.ok(SC.MANUAL_AWAY_KINDS.some((k) => k.id === "here") && SC.MANUAL_AWAY_KINDS.some((k) => k.id === "leave"));
+  assert.deepEqual(SC.addAway(SC.emptyState(), { kind: "here", from: "2027-03-09" }, new Date()).state.away.map((a) => a.kind), ["here"]);
+});
+
+test("Parkway told: an email tick counts, a hand untick beats it, a hand tick beats everything", () => {
+  const events = [trip("2027-03-01"), trip("2027-03-05")]; // Mon 1 Mar and Fri 5 Mar are Parkway days
+  const mk = (state) => SC.shiftCheck({ today: "2027-02-01", months: 2, events, state }).parkway.filter((p) => p.action === "tell");
+  const email = SC.normalizeState({ parkwayEmail: { "2027-03-01": "2027-01-15" } });
+  let p = mk(email);
+  assert.deepEqual(p.map((x) => [x.date, x.told, x.toldBy, x.toldOn]), [["2027-03-01", true, "email", "2027-01-15"], ["2027-03-05", false, "", ""]]);
+  const undone = SC.markTold(email, ["2027-03-01"], "2027-02-01", false, new Date("2027-02-01T05:00:00Z"));
+  assert.deepEqual(mk(undone).map((x) => x.told), [false, false]);
+  const again = SC.markTold(undone, ["2027-03-01", "2027-03-05"], "2027-02-02", true, new Date("2027-02-02T05:00:00Z"));
+  assert.deepEqual(mk(again).map((x) => [x.told, x.toldBy]), [[true, "you"], [true, "you"]]);
+});
+
+test("merging keeps an untick (the newer hand action wins) and unions email ticks", () => {
+  const remote = SC.markTold(SC.emptyState(), ["2027-03-01"], "2027-01-10", true, new Date("2027-01-10T01:00:00Z"));
+  const local = SC.markTold(remote, ["2027-03-01"], "2027-01-11", false, new Date("2027-01-11T01:00:00Z"));
+  const merged = SC.mergeStates(local, remote);
+  assert.deepEqual(merged.parkwayTold, {});
+  assert.equal(merged.parkwayAt["2027-03-01"], "2027-01-11T01:00:00.000Z");
+  const other = SC.mergeStates(remote, local); // order does not matter
+  assert.deepEqual(other.parkwayTold, {});
+  const email = SC.mergeStates({ parkwayEmail: { "2027-03-05": "2027-01-20" } }, { parkwayEmail: { "2027-03-05": "2027-01-15", "2027-03-08": "2027-01-15", "bad": "x" } });
+  assert.deepEqual(email.parkwayEmail, { "2027-03-05": "2027-01-20", "2027-03-08": "2027-01-15" });
+  // old rows with no stamps still union
+  const legacy = SC.mergeStates({ parkwayTold: { "2027-03-01": "2027-01-10" } }, { parkwayTold: { "2027-03-05": "2027-01-11" } });
+  assert.deepEqual(legacy.parkwayTold, { "2027-03-01": "2027-01-10", "2027-03-05": "2027-01-11" });
+});

@@ -64,8 +64,23 @@
     { id: "staycation", label: "Staycation" },
     { id: "trip", label: "Trip" },
     { id: "nowork", label: "No work" },
+    { id: "leave", label: "Leave" },
     { id: "other", label: "Other" },
+    // An override, not an away reason: dates the calendar says are away but he
+    // is not (a trip cancelled, a leave day he works). Cancels calendar-derived
+    // away for those dates only; hand-added away days still count.
+    { id: "here", label: "Not away (override)" },
   ];
+
+  // Away days the personal-calendar function derives by itself (S4K closed,
+  // leave, Singapore hotel stays, own "OVERSEAS" on the roster): the reason
+  // each one counts as and the label it shows.
+  const AUTO_AWAY = {
+    overseas: { reason: "trip", label: "Overseas (roster)" },
+    leave: { reason: "manual", label: "Leave" },
+    s4k: { reason: "manual", label: "S4K closed" },
+    staycation: { reason: "manual", label: "Staycation" },
+  };
 
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
   function isISO(s) {
@@ -137,7 +152,11 @@
   // ---- hand-added away days (the only stored part of the shift check) ----
 
   function emptyState() {
-    return { version: 1, away: [], parkwayTold: {} };
+    // parkwayTold: told on this date by hand. parkwayAt: when that date was
+    // last ticked or unticked by hand (so an undo survives a merge).
+    // parkwayEmail: written by the clinic-auto function when a Sent email to
+    // Parkway names the date; this file only reads it.
+    return { version: 1, away: [], parkwayTold: {}, parkwayAt: {}, parkwayEmail: {} };
   }
 
   function cleanAway(raw) {
@@ -163,6 +182,14 @@
     for (const date of Object.keys(told)) {
       if (isISO(date) && isISO(told[date])) out.parkwayTold[date] = told[date];
     }
+    const at = raw.parkwayAt && typeof raw.parkwayAt === "object" ? raw.parkwayAt : {};
+    for (const date of Object.keys(at)) {
+      if (isISO(date) && typeof at[date] === "string" && at[date]) out.parkwayAt[date] = at[date].slice(0, 40);
+    }
+    const em = raw.parkwayEmail && typeof raw.parkwayEmail === "object" ? raw.parkwayEmail : {};
+    for (const date of Object.keys(em)) {
+      if (isISO(date) && isISO(em[date])) out.parkwayEmail[date] = em[date];
+    }
     return out;
   }
 
@@ -182,10 +209,27 @@
     }
     const out = emptyState();
     out.away = [...byId.values()].sort((x, y) => (x.from + x.id < y.from + y.id ? -1 : 1));
-    for (const date of new Set([...Object.keys(a.parkwayTold), ...Object.keys(b.parkwayTold)])) {
+    // Per date, the side whose hand action is newer wins (an untick is a
+    // newer action with no parkwayTold entry). Without stamps, union.
+    for (const date of new Set([...Object.keys(a.parkwayTold), ...Object.keys(b.parkwayTold), ...Object.keys(a.parkwayAt), ...Object.keys(b.parkwayAt)])) {
       const x = a.parkwayTold[date];
       const y = b.parkwayTold[date];
-      out.parkwayTold[date] = x && y ? (x > y ? x : y) : x || y;
+      const ax = a.parkwayAt[date] || "";
+      const ay = b.parkwayAt[date] || "";
+      if (ax === ay) {
+        const v = x && y ? (x > y ? x : y) : x || y;
+        if (v) out.parkwayTold[date] = v;
+        if (ax) out.parkwayAt[date] = ax;
+      } else {
+        const win = ay > ax ? { t: y, at: ay } : { t: x, at: ax };
+        if (win.t) out.parkwayTold[date] = win.t;
+        out.parkwayAt[date] = win.at;
+      }
+    }
+    for (const date of new Set([...Object.keys(a.parkwayEmail), ...Object.keys(b.parkwayEmail)])) {
+      const x = a.parkwayEmail[date];
+      const y = b.parkwayEmail[date];
+      out.parkwayEmail[date] = x && y ? (x > y ? x : y) : x || y;
     }
     return out;
   }
@@ -212,6 +256,7 @@
     const s = normalizeState(state);
     for (const d of dates) {
       if (!isISO(d)) continue;
+      s.parkwayAt[d] = now.toISOString();
       if (told) s.parkwayTold[d] = today;
       else delete s.parkwayTold[d];
     }
@@ -229,7 +274,13 @@
   // Returns { "YYYY-MM-DD": info } for every date from first to last.
   function buildDays(first, last, input) {
     const events = (input && input.events) || [];
-    const manual = ((input && input.manualAway) || []).filter((a) => !a.deleted);
+    const manualAll = ((input && input.manualAway) || []).filter((a) => !a.deleted);
+    const manual = manualAll.filter((a) => a.kind !== "here");
+    const here = manualAll.filter((a) => a.kind === "here");
+    const auto = new Map();
+    for (const a of (input && input.autoAway) || []) {
+      if (a && isISO(a.date) && AUTO_AWAY[a.kind]) auto.set(a.date, a.kind);
+    }
     const duty = new Map();
     for (const r of (input && input.roster) || []) {
       if (r && isISO(r.date) && ["doctor", "locum", "needed", "closed", "unclear"].includes(r.kind)) {
@@ -251,9 +302,14 @@
       const evs = byDate.get(date) || [];
       const reasons = [];
       const labels = [];
-      for (const e of evs) {
-        if (e.kind === "away") { reasons.push("trip"); labels.push(e.label || "Trip"); }
-        if (e.kind === "off") { reasons.push("nowork"); labels.push("No work"); }
+      const overridden = here.some((a) => date >= a.from && date <= a.to);
+      if (!overridden) {
+        for (const e of evs) {
+          if (e.kind === "away") { reasons.push("trip"); labels.push(e.label || "Trip"); }
+          if (e.kind === "off") { reasons.push("nowork"); labels.push("No work"); }
+        }
+        const ak = auto.get(date);
+        if (ak) { reasons.push(AUTO_AWAY[ak].reason); labels.push(AUTO_AWAY[ak].label); }
       }
       for (const a of manual) {
         if (date >= a.from && date <= a.to) {
@@ -462,8 +518,10 @@
   // Parkway assumes the owner is available. A Parkway shift on a day he is
   // away becomes a "tell Parkway" action; one on a public holiday becomes a
   // "confirm" item (he may be free, the clinic may be shut).
-  function parkwayActions(days, today, told) {
+  function parkwayActions(days, today, told, email, stamps) {
     const toldMap = told || {};
+    const emailMap = email || {};
+    const atMap = stamps || {};
     const out = [];
     for (const date of Object.keys(days).sort()) {
       if (date < today || !isParkwayDate(date)) continue;
@@ -476,7 +534,11 @@
         date,
         action,
         reason: (info.labels.length ? info.labels : [info.holiday]).filter(Boolean).join(", "),
-        told: action === "tell" && !!toldMap[date],
+        // A hand tick or untick wins; otherwise an email to Parkway that named
+        // the date counts as told.
+        told: action === "tell" && (atMap[date] ? !!toldMap[date] : !!(toldMap[date] || emailMap[date])),
+        toldBy: action !== "tell" ? "" : atMap[date] || toldMap[date] ? (toldMap[date] ? "you" : "") : emailMap[date] ? "email" : "",
+        toldOn: toldMap[date] || emailMap[date] || "",
         status: leadStatus(date, date, today),
         openFrom: addDays(date, -WARN.openDays),
         deadline: addDays(date, -WARN.deadlineDays),
@@ -491,14 +553,14 @@
     const months = monthsFrom(today, input.months || 3);
     const first = months[0].first;
     const last = months[months.length - 1].last;
-    const days = buildDays(first, last, { events: input.events, roster: input.roster, manualAway: input.state ? normalizeState(input.state).away : [] });
+    const days = buildDays(first, last, { events: input.events, roster: input.roster, autoAway: input.autoAway, manualAway: input.state ? normalizeState(input.state).away : [] });
     const state = normalizeState(input.state);
     return {
       today,
       days,
       months: months.map((m) => monthCheck(m, days)),
       away: awayBlocks(days, today),
-      parkway: parkwayActions(days, today, state.parkwayTold),
+      parkway: parkwayActions(days, today, state.parkwayTold, state.parkwayEmail, state.parkwayAt),
     };
   }
 
@@ -508,6 +570,7 @@
     PARKWAY,
     WARN,
     MANUAL_AWAY_KINDS,
+    AUTO_AWAY,
     isISO,
     addDays,
     diffDays,

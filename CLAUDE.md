@@ -379,10 +379,12 @@ without the user needing to re-explain anything — read this first.
       "… trip"), "no work", Singapore public holiday (built-in table in
       `shift-check.js`, MOM's list incl. observed Mondays; add the next
       year when MOM publishes it), or an away date added in the card
-      (fixed type list: S4K closed, Staycation, Trip, No work, Other —
-      the function does not return S4K-closed or staycation events, so
-      those two only count when added by hand). A genuine Inspire event
-      on the same date wins, as in the skill.
+      (fixed type list: S4K closed, Staycation, Trip, No work, Leave,
+      Other, and the override "Not away"). Most of those now arrive by
+      themselves, see *Away days from the calendar* below; hand-added
+      ones stay and always count, and "Not away" cancels calendar-derived
+      away for its dates. A genuine Inspire event on the same date wins,
+      as in the skill.
       *Away warnings*: each upcoming away block shows "Warn from" 28
       days ahead, "tell people now" from 28 to 21 days, "under 3 weeks"
       after that, plus Inspire days inside the block that need cover.
@@ -390,7 +392,27 @@ without the user needing to re-explain anything — read this first.
       `pshRosteredFor`) is assumed available; a Parkway date on a trip,
       no-work or hand-added away day is a "Tell Parkway" action with a
       "Mark told" button; one on a public holiday is "Confirm with
-      Parkway". Confirmed/projected and away blocks are never stored.
+      Parkway". A date also shows "Told (email <day>)" when the
+      clinic-auto function found a Sent email to Parkway naming it, see
+      *Parkway ticks from Sent mail* below. Confirmed/projected and away
+      blocks are never stored.
+    - *Away days from the calendar.* `personal-calendar` takes an optional
+      `{away: true}` and returns `autoAway: [{date, kind}]` (kind s4k |
+      leave | staycation | overseas; `away.ts`). Only date and kind leave
+      the function. Rules (all-day events): "S4K Closed"; a title that
+      *starts* with out of office / annual leave / leave / OOO /
+      vacation (so "<Name> Leave", a colleague's, is ignored); "Stay at
+      … Singapore" (the hotel-booking events Google adds; overseas
+      stays are covered by the trip event and a stay on a trip date is
+      dropped); and, only when the secret `INSPIRE_SELF_INITIALS`
+      (comma-separated, e.g. his initials as written on the roster) is
+      set, the roster calendar's "<initials> OVERSEAS" (other partners'
+      overseas days never make him away). Trips ("… trip") and "no work"
+      were already derived. Nothing is stored: the page recomputes
+      them on every load, so there is no cron and nothing to go stale.
+      `shift-check.js` maps them with `AUTO_AWAY` (overseas counts as a
+      trip, the others as hand-added away). The old function ignores
+      `away` and the page then shows only trips and no-work days.
     - *Duty roster.* `personal-calendar` takes an optional `{roster:
       true}` and then also reads a **second** calendar, the "Inspire
       Medical Doctor" roster, through the function secret
@@ -413,7 +435,15 @@ without the user needing to re-explain anything — read this first.
       roster says covers it.
     - *Storage.* `app_state` app `clinicshift` (this card's own row):
       `{version, away: [{id, kind, from, to, updatedAt, deleted?}],
-      parkwayTold: {date: toldOn}}`. Per-record merge by `updatedAt`.
+      parkwayTold: {date: toldOn}, parkwayAt: {date: stamp}, parkwayEmail:
+      {date: sentOn}}`. Away records merge per record by `updatedAt`.
+      `parkwayTold` and `parkwayAt` are the hand ticks: `parkwayAt` is
+      when a date was last ticked *or unticked* by hand, and the newer
+      side wins in a merge, so "Undo told" survives a sync (before this,
+      an undo could be merged back from the cloud copy). `parkwayEmail`
+      is written only by the clinic-auto function; the page reads it and
+      never changes it. Effective told = the hand decision if there is
+      one, else `parkwayEmail`.
     - *Air Doctor.* `app_state` app `airdoctor` (own row):
       `{version, bookings: {"<ref>": {ref, date, time, covered, steps:
       {visit, draft, send, confirm, paid → ISO date}, updatedAt} |
@@ -421,10 +451,13 @@ without the user needing to re-explain anything — read this first.
       names or identifiers anywhere**: the ref is 5–8 digits only, there
       is no free-text field, and `normalizeState` rebuilds every record
       from those fields (a test pushes names/NRIC/notes through it).
-      Bookings are entered by hand (ref, date, optional time); there is
-      no automatic source — Gmail has only visit-confirm reminders,
-      payment emails and the owner's sent invoices, never a booking
-      notice. Shows today's count and times, who is on duty (you, or
+      Bookings can be entered by hand (ref, date, optional time) or arrive
+      by themselves from Air Doctor's booking notices, see *Bookings from
+      email* below; such a booking carries `src: "email"`, and one Air
+      Doctor cancelled carries `status: "cancelled"` (shown under
+      "Cancelled by Air Doctor" for two weeks, left out of counts, lists
+      and invoicing; adding the ref again by hand brings it back).
+      Shows today's count and times, who is on duty (you, or
       the clinic cover when he is away or has a trip/no-work day — he
       then invoices after, "Clinic covered" defaults on for such days;
       the **named duty doctor** comes from the clinic roster calendar, see
@@ -439,6 +472,48 @@ without the user needing to re-explain anything — read this first.
       Reads of the cloud row go
       straight to `getClient()` so a failed read can't be mistaken for
       "no row" and overwrite it.
+    - *Bookings from email* and *Parkway ticks from Sent mail*: the
+      `clinic-auto` Edge Function (`supabase/functions/clinic-auto/`),
+      pg_cron through `net.http_post` with `x-webhook-secret`, deployed with
+      verify_jwt off; `shared/clinic-auto.sql` has the RPC and the schedules.
+      Gmail is read-only through the same `GMAIL_*` secrets as
+      expense-email-sync and personalhub-garmin-recovery. It never
+      labels, trashes or sends, never fetches an attachment (parts with a
+      filename or attachmentId are skipped) and logs counts only.
+      - *Bookings* (`task=bookings`, 07/10/13/16/19/22 SGT): searches
+        `from:info@air-dr.com` (override: secret `CLINIC_AIRDOCTOR_FROM`)
+        for the last 21 days, classifies by **subject only** ("… (ref
+        #N)": scheduled / request / cancelled / changed; invoices,
+        payments, guarantees of payment and "please confirm the visit"
+        are rejected before any body is read), then reads the text of the
+        newest deciding notice per reference and takes **one line**:
+        "Appointment details (ref #N)" followed by "<visit type>,
+        <weekday>, M/D/YY, h:mm AM/PM" (weekday checked, reference must
+        match the subject). Everything else in the body, which holds the
+        patient's details, is discarded in memory; a test runs a fake
+        notice full of names/NRIC/phone through it. A *request* is not a
+        booking (Air Doctor sends "scheduled" once it is approved); a
+        scheduled notice creates, a later one with another date or time
+        updates only date and time, a cancel marks `status: cancelled`
+        (never deletes) and writes nothing for an unknown ref. A deleted
+        booking stays deleted, and a booking edited after the notice is
+        never touched (`updatedAt` vs the notice time, which also makes
+        every run idempotent). Existing steps and "Clinic covered" are
+        kept; a new booking starts uncovered (the page already warns when
+        the day is an away day). The "changed" subject is a guess: no real
+        example exists yet.
+      - *Parkway* (`task=parkway`, daily 21:30 SGT): Sent mail to the
+        domain in `CLINIC_PARKWAY_MATCH` (default the Parkway Shenton
+        domain; domains or full addresses, comma-separated) in the last
+        60 days; own words only (quoted history is cut); it must read as
+        an absence/cover notice and name dates (`dates.ts`: "26 Feb",
+        "26 Feb - 4 Mar 2027", "26-28 February", "Feb 26", "26/2",
+        year inferred forwards). Parkway Mondays/Fridays (rule kept equal
+        to `shift-check.js` by a test) from the send day onwards get
+        `parkwayEmail[date] = send day`. Ticks are only ever added.
+      - Both write through `set_clinic_auto` (one allowed key per row,
+        `updated_at` compare-and-set, retry on a race). `task=check`
+        reports whether the Gmail token works.
 - **clinic/** — a merged shell over templates-app and teleconsult-tracker,
   for the owner to open one app instead of two, same motivation as
   `money/`. Unlike `money/`, only **one** of the two apps is embedded as
