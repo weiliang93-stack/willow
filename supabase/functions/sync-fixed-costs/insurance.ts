@@ -34,7 +34,8 @@ const PEOPLE: Record<string, string> = {
   "wei liang": "Wei Liang",
   "zhen ling": "Zhen Ling",
   anya: "Anya",
-  yuna: "Yuna",
+  anna: "Anna",
+  yuna: "Anna",
 };
 
 const MONTHS: Record<string, number> = {

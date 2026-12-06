@@ -855,7 +855,7 @@
       .filter((policy) => policy && typeof policy === "object")
       .map((policy, index) => ({
         id: policyIdentity(policy, index),
-        person: policy.person || "Family",
+        person: /^yuna$/i.test(String(policy.person || "")) ? "Anna" : policy.person || "Family",
         category: policy.category || "",
         name: policy.name || "Cover",
         cover: policy.cover || "",
@@ -885,7 +885,7 @@
     const policies = insurancePolicies(raw);
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.policies)) return null;
     const visible = policies.filter((policy) => showCancelled || policy.status !== "cancelled");
-    const preferred = ["Wei Liang", "Zhen Ling", "Anya", "Yuna"];
+    const preferred = ["Wei Liang", "Zhen Ling", "Anya", "Anna", "Yuna"];
     const people = preferred.concat(visible.map((policy) => policy.person).filter((person) => !preferred.includes(person)));
     const groups = [];
     for (const person of people) {
@@ -1005,8 +1005,36 @@
     return "";
   }
 
+  // The second child was first stored under a placeholder name. Her real
+  // name is Anna. A row saved before the rename still carries the old id,
+  // so rename the id, the label, and any key date tagged to her. Done in
+  // memory on every load; the next save writes it back.
+  function renameLegacySecondChild(state) {
+    const OLD = "yuna";
+    const NEW = "anna";
+    const legacy = state.kids.filter((kid) => String(kid.id).toLowerCase() === OLD);
+    if (legacy.length) {
+      const existing = state.kids.find((kid) => kid.id === NEW);
+      if (existing) {
+        state.kids = state.kids.filter((kid) => String(kid.id).toLowerCase() !== OLD);
+      } else {
+        const kid = legacy[0];
+        kid.id = NEW;
+        state.kids = state.kids.filter((row) => row === kid || String(row.id).toLowerCase() !== OLD);
+      }
+    }
+    for (const kid of state.kids) {
+      if (kid.id === NEW && String(kid.name || "").toLowerCase() === OLD) kid.name = "Anna";
+    }
+    for (const item of Array.isArray(state.keyDates) ? state.keyDates : []) {
+      if (!item || typeof item !== "object") continue;
+      if (String(item.child || "").toLowerCase() === OLD) item.child = NEW;
+      if (String(item.person || "").toLowerCase() === OLD) item.person = "Anna";
+    }
+  }
+
   // Copies the legacy anya object into state.kids without dropping fields
-  // that are already stored on a child. Yuna is added with an empty prep
+  // that are already stored on a child. Anna is added with an empty prep
   // list. baby2.prep is a different list and is not copied across.
   function normalizeKids(state) {
     if (!state || typeof state !== "object") return state;
@@ -1049,15 +1077,16 @@
     legacy.notes = typeof anya.notes === "string" ? anya.notes : "";
     anya.notes = legacy.notes;
 
-    let yuna = state.kids.find((kid) => kid.id === "yuna");
-    if (!yuna) {
-      yuna = { id: "yuna", name: "Yuna", dueDate: "2027-05-10", bornDate: null, prep: [] };
-      state.kids.push(yuna);
+    renameLegacySecondChild(state);
+    let anna = state.kids.find((kid) => kid.id === "anna");
+    if (!anna) {
+      anna = { id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null, prep: [] };
+      state.kids.push(anna);
     } else {
-      if (!yuna.name) yuna.name = "Yuna";
-      if (!yuna.dueDate) yuna.dueDate = "2027-05-10";
-      if (!Object.prototype.hasOwnProperty.call(yuna, "bornDate")) yuna.bornDate = null;
-      if (!Array.isArray(yuna.prep)) yuna.prep = [];
+      if (!anna.name) anna.name = "Anna";
+      if (!anna.dueDate) anna.dueDate = "2027-05-10";
+      if (!Object.prototype.hasOwnProperty.call(anna, "bornDate")) anna.bornDate = null;
+      if (!Array.isArray(anna.prep)) anna.prep = [];
     }
 
     for (const kid of state.kids) {
@@ -1121,6 +1150,150 @@
     return rows;
   }
 
+
+  // ---- Money: month-end reconciliation checklist -------------------------
+  // Reads the same expenses_automation rows as the Money cards. It never
+  // writes to them. Ticks live on the hub row (state.moneyChecklist), so
+  // there is no typed-in balance and no change to the expenses schema.
+  function previousMonthKey(iso) {
+    const [y, m] = String(iso).split("-").map(Number);
+    return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+  }
+
+  function receivableId(row) {
+    return String(row.id || `${row.date || ""}|${round2(row.amount)}|${row.category || ""}`);
+  }
+
+  function moneyChecklistView(autoState, hub, today, which) {
+    const current = which === "current";
+    const month = current ? monthKey(today) : previousMonthKey(today);
+    const store = hub && hub.moneyChecklist && typeof hub.moneyChecklist === "object" ? hub.moneyChecklist : {};
+    const ticks = (store.months && store.months[month]) || {};
+    const settled = new Set(Array.isArray(store.settledIds) ? store.settledIds.map(String) : []);
+    const base = { month, title: monthTitle(month), which: current ? "current" : "last" };
+    if (!autoState || !Array.isArray(autoState.excludedExpenses)) {
+      return { ...base, found: false, steps: [], owed: null, receivables: [] };
+    }
+    const rows = excludedRows(autoState);
+    const inMonth = (type) => rows.filter((row) => row.type === type && monthKey(row.date) === month);
+    const combinedRows = inMonth("combined");
+    const tripRows = inMonth("trip");
+    const combined = round2(combinedRows.reduce((sum, row) => sum + row.amount, 0));
+    const trip = round2(tripRows.reduce((sum, row) => sum + row.amount, 0));
+    const reclaim = round2(combined + trip);
+    const receivables = rows
+      .filter((row) => row.type === "wife_personal")
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")))
+      .map((row) => {
+        const id = receivableId(row);
+        return { id, date: row.date || "", category: row.category || "Personal", amount: round2(row.amount), settled: settled.has(id) };
+      });
+    const open = receivables.filter((row) => !row.settled);
+    const owed = { total: round2(open.reduce((sum, row) => sum + row.amount, 0)), count: open.length };
+    const steps = [
+      {
+        id: "pay",
+        label: "Pay the card bills from your own account",
+        detail: `${combinedRows.length + tripRows.length} combined and trip charges in ${base.title}`,
+        amount: null,
+        done: Boolean(ticks.pay),
+      },
+      {
+        id: "reclaim",
+        label: "Reclaim combined and trip from the joint account, in one transfer",
+        detail: `Combined ${formatMoney(combined)} + trip ${formatMoney(trip)}`,
+        amount: reclaim,
+        done: Boolean(ticks.reclaim),
+      },
+    ];
+    return { ...base, found: true, steps, combined, trip, reclaim, owed, receivables };
+  }
+
+  // ---- Kids: renewals and trip checklist ----------------------------------
+  const TRIP_PREP_DEFAULTS = [
+    "Flights and seats confirmed",
+    "Passports valid for at least 6 months after the return date",
+    "Travel insurance covers everyone",
+    "Car seat sorted for the airport and hotel transfers",
+    "Packing list done",
+    "Check the airline's rules for Zhen Ling's stage of pregnancy",
+    "Check what the hotel supplies (high chair, sterilizer, step stool)",
+  ];
+
+  function defaultTripItems() {
+    return TRIP_PREP_DEFAULTS.map((text, index) => ({ id: `d${index + 1}`, text, done: false }));
+  }
+
+  function tripPrepView(state, today, withinDays) {
+    const limit = withinDays || 240;
+    const store = state && state.tripPrep && typeof state.tripPrep === "object" ? state.tripPrep : {};
+    return ((state && state.trips) || [])
+      .filter((trip) => trip && trip.id && trip.start && trip.end && trip.start > today && diffDays(today, trip.start) <= limit)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)))
+      .map((trip) => {
+        const prep = store[trip.id] && typeof store[trip.id] === "object" ? store[trip.id] : {};
+        const items = Array.isArray(prep.items)
+          ? prep.items.filter((item) => item && item.id && item.text).map((item) => ({ id: String(item.id), text: String(item.text), done: Boolean(item.done) }))
+          : defaultTripItems();
+        const stays = Array.isArray(trip.stays) ? trip.stays.filter((stay) => stay && typeof stay === "object") : [];
+        const names = stays.map((stay) => stay.name).filter(Boolean);
+        return {
+          id: trip.id,
+          title: trip.title || "Trip",
+          place: tripPlace(trip),
+          start: trip.start,
+          end: trip.end,
+          daysToGo: diffDays(today, trip.start),
+          nights: diffDays(trip.start, trip.end),
+          hotelBooked: stays.length > 0,
+          hotel: stays.length ? names.join(" · ") || "Booked" : "Hotel to be confirmed",
+          items,
+          doneCount: items.filter((item) => item.done).length,
+          packing: typeof prep.packing === "string" ? prep.packing : "",
+          carSeat: typeof prep.carSeat === "string" ? prep.carSeat : "",
+          notes: trip.notes || "",
+        };
+      });
+  }
+
+  const RENEWAL_KINDS = new Set(["renewal", "document", "bill", "subscription", "task", "professional", "car"]);
+
+  function kidRenewals(state, kid, today, withinDays) {
+    if (!kid) return [];
+    const limit = withinDays || 400;
+    const id = String(kid.id || "").toLowerCase();
+    const name = String(kid.name || "").toLowerCase();
+    const rows = [];
+    for (const policy of insurancePolicies(state && state.insurance)) {
+      if (policy.status === "cancelled" || !policy.nextDue || policy.nextDue < today || diffDays(today, policy.nextDue) > limit) continue;
+      if (String(policy.person).toLowerCase() !== name) continue;
+      rows.push({
+        title: policy.name,
+        date: policy.nextDue,
+        subtitle: [policy.category, policy.frequency === "both" ? "" : policy.frequency].filter(Boolean).join(" · "),
+        source: "insurance",
+      });
+    }
+    for (const item of (state && state.keyDates) || []) {
+      if (!item || !item.date || item.date < today || diffDays(today, item.date) > limit) continue;
+      if (!RENEWAL_KINDS.has(item.kind)) continue;
+      const tag = String(item.child || "").toLowerCase();
+      const person = String(item.person || "").toLowerCase();
+      const titled = name && new RegExp(`\\b${name.replace(/[^a-z]/g, "")}\\b`, "i").test(String(item.title || ""));
+      if (!(tag === id || person === id || person === name || titled)) continue;
+      rows.push({ title: item.title || "Reminder", date: item.date, subtitle: item.notes || "", source: "keyDate" });
+    }
+    const seen = new Set();
+    return rows
+      .filter((row) => {
+        const key = `${row.date}|${String(row.title).toLowerCase()}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  }
+
   function shoppingList(state) {
     const lists = state.lists || [];
     return lists.find((list) => list.id === "shopping") || lists.find((list) => list.shared) || lists[0] || null;
@@ -1176,6 +1349,11 @@
     safeUrl,
     shoppingList,
     normalizeKids,
+    previousMonthKey,
+    moneyChecklistView,
+    defaultTripItems,
+    tripPrepView,
+    kidRenewals,
     dueCountdown,
     antenatalFor,
     WEEKDAYS,

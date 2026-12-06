@@ -7,7 +7,7 @@ rules for changing them.
 ## Family hub
 
 `family-hub/` is the Loh Family Hub (Home, Calendar, Money, Kids, Docs).
-The Kids tab switches between Anya and Yuna. After merge it is served at
+The Kids tab switches between Anya and Anna. After merge it is served at
 https://weiliang93-stack.github.io/willow/family-hub/
 
 Its Supabase row is `app_state.app = "familyhub"`. Variable household

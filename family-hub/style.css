@@ -641,7 +641,7 @@ main {
 .trip-actions a.text-btn { text-decoration: none; }
 .ref-btn b { font-weight: 600; }
 
-/* Yuna pregnancy card */
+/* Anna pregnancy card */
 .preg-card { padding: 16px; margin-bottom: 12px; }
 .preg-card h2 { margin: 2px 0 10px; }
 .preg-bar { height: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.08); overflow: hidden; }
@@ -652,3 +652,8 @@ main {
 .fine-print { color: var(--soft); font-size: 0.78rem; margin: 6px 4px 14px; }
 
 .hub-switch { color: var(--sage); text-decoration: none; letter-spacing: 0.08em; }
+
+/* Kids: trip checklist */
+.trip-prep h3 { margin: 2px 0 6px; font-size: 1.05rem; }
+.trip-prep .note-card { display: block; width: 100%; margin-top: 8px; text-align: left; }
+.trip-prep .trip-actions { margin-top: 8px; }

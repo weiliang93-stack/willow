@@ -483,7 +483,7 @@ without the user needing to re-explain anything — read this first.
 - **family-hub/** — Loh Family Hub, a phone-first home screen for the
   week ahead, a family calendar, the kids, and baby #2 / household documents.
   Tabs are Home, Calendar, Money, Kids, and Docs. Kids switches between
-  Anya and Yuna (`state.kids`, migrated from the older `anya` keys; Yuna
+  Anya and Anna (`state.kids`, migrated from the older `anya` keys; Anna
   is due 10 May 2027 and stays on the unborn cards until `bornDate` is
   set). Its own Supabase row is
   `app_state.app = "familyhub"` (seeded once on first signed-in boot if
@@ -515,6 +515,12 @@ without the user needing to re-explain anything — read this first.
   no cron). The secret iCal URL is `FAMILY_CAL_ICS_URL` and is never
   committed; until it is set the page says the Family calendar is not
   connected. No OAuth client. Zhen Ling does not have her own login yet.
+  The Kids tab also lists each child's renewals and a trip checklist for
+  upcoming hub trips (`state.tripPrep`), and the Money tab has a
+  month-end checklist and a "money owed" line from `type === "wife_personal"`
+  rows (ticks in `state.moneyChecklist`; the expense log is never written).
+  A signed-out visitor never sees the hub, even if the sign-in library
+  fails to load.
   Handover for later edits: `family-hub/HANDOVER.md`.
 - **personal-hub/** — Wei Liang's own phone page, a sibling of the family
   hub, at `personal-hub/` (live after merge:
