@@ -73,3 +73,13 @@ select cron.schedule(
   );
   $cron$
 );
+
+-- 3. Schedule (run by hand in the SQL editor; not applied by any migration).
+--    Daily at 01:00 UTC = 09:00 Singapore. Copies the command (URL and
+--    x-webhook-secret header) from the old monthly job inside the database,
+--    so the secret is never typed or printed, then removes the monthly job.
+--    Rollback: the reverse, with schedule '0 1 2 * *' and the old name.
+--
+--   select cron.schedule('personalhub-money-sync-daily', '0 1 * * *',
+--     (select command from cron.job where jobname = 'personalhub-money-sync-monthly'));
+--   select cron.unschedule('personalhub-money-sync-monthly');
