@@ -965,6 +965,7 @@ footer.note {
   color: var(--ink);
 }
 .ct-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+ul.ct-chips { list-style: none; padding: 0; }
 .ct-chip { background: var(--surface-2); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12.5px; }
 .ct-x { border: 0; background: none; font-size: 16px; cursor: pointer; color: var(--ink-muted); }
 .ct-summary { margin: 10px 0 2px; font-size: 15px; }

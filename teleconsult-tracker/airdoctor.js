@@ -6,6 +6,11 @@
 // function that accepts stored data rebuilds the record from those fields
 // only, so stray fields (a name pasted into a note, say) are dropped.
 //
+// Bookings can also arrive by themselves: the clinic-auto Edge Function reads
+// Air Doctor's own booking notices and writes only {ref, date, time, status}.
+// Such a booking carries src "email"; a cancelled one carries status
+// "cancelled" (kept visible, left out of counts, lists and invoicing).
+//
 // The draft email is built on demand by draftEmail() and is never part of the
 // stored state.
 (function (root, factory) {
@@ -51,7 +56,7 @@
     const updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt.slice(0, 40) : "";
     if (raw.deleted === true) return { ref: r, deleted: true, updatedAt };
     if (typeof raw.date !== "string" || !ISO.test(raw.date)) return null;
-    return {
+    const out = {
       ref: r,
       date: raw.date,
       time: typeof raw.time === "string" && TIME.test(raw.time) ? raw.time : "",
@@ -59,6 +64,9 @@
       steps: cleanSteps(raw.steps),
       updatedAt,
     };
+    if (raw.status === "cancelled") out.status = "cancelled";
+    if (raw.src === "email") out.src = "email";
+    return out;
   }
 
   function normalizeState(raw) {
@@ -155,6 +163,16 @@
     return Object.values(normalizeState(state).bookings).filter((b) => !b.deleted);
   }
 
+  function isCancelled(b) {
+    return !!b && b.status === "cancelled";
+  }
+
+  function addDaysISO(s, n) {
+    const d = new Date(s + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
   function byTime(a, b) {
     return (a.date + (a.time || "99:99") + a.ref < b.date + (b.time || "99:99") + b.ref) ? -1 : 1;
   }
@@ -170,7 +188,8 @@
 
   // Today's bookings, older ones still waiting on a step, and later ones.
   function views(state, today) {
-    const all = live(state).sort(byTime);
+    const every = live(state).sort(byTime);
+    const all = every.filter((b) => !isCancelled(b));
     const todays = all.filter((b) => b.date === today);
     return {
       today: todays,
@@ -178,6 +197,8 @@
       untimed: todays.filter((b) => !b.time).length,
       outstanding: all.filter((b) => b.date < today && !isComplete(b)),
       upcoming: all.filter((b) => b.date > today),
+      // Cancelled by Air Doctor, from two weeks back onwards.
+      cancelled: every.filter((b) => isCancelled(b) && b.date >= addDaysISO(today, -14)),
     };
   }
 
@@ -239,6 +260,7 @@
     views,
     nextStep,
     isComplete,
+    isCancelled,
     onDuty,
     draftEmail,
     mailtoUrl,
