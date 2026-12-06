@@ -193,7 +193,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(script, /state\.money = remote\.state\.money/, "Sync now adopts only the money key");
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(html, /\?v=20261201a/);
+  assert.match(html, /\?v=20261206a/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
@@ -273,4 +273,86 @@ test("renewals data is kept in the row even though the tab is gone", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   assert.match(script, /if \(!Array\.isArray\(s\.renewals\)\) s\.renewals = clone\(SEED\.renewals\)/, "normalize keeps the renewals key so whole-state saves don't drop it");
   assert.doesNotMatch(script, /delete s\.renewals|s\.renewals = \[\]/);
+});
+
+test("week briefing: needs you first (renewals with their next action, clashes, open tasks), then today in time order", () => {
+  const renewals = [
+    { id: "r1", title: "Store card", date: "2026-11-20", action: "Use it once" },
+    { id: "r2", title: "Policy A", date: "2026-12-20", action: "Check the portal and pay" },
+    { id: "r3", title: "Policy B", date: "2026-12-10", action: "GIRO; act only if it fails", auto: true },
+    { id: "r4", title: "Licence", date: "2027-03-31", action: "Do the course" },
+    { id: "r5", title: "No date" },
+  ];
+  const events = [
+    { date: TODAY, start: "14:00", end: "18:00", kind: "tm-wc", label: "WC TM" },
+    { date: TODAY, start: "09:00", end: "13:00", kind: "clinic", label: "Clinic" },
+    { date: TODAY, allDay: true, kind: "off", label: "Off" },
+    { date: L.addDays(TODAY, 1), start: "09:00", end: "12:00", kind: "clinic", label: "Clinic" },
+    { date: L.addDays(TODAY, 1), start: "10:00", end: "11:00", kind: "locum", label: "Locum" },
+  ];
+  const tasks = { status: "ready", items: [{ overdueDays: 3, done: false }, { overdueDays: 0, done: false }, { overdueDays: 0, done: true }] };
+  const view = L.briefingView({ events, tasks, renewals, today: TODAY });
+  assert.deepEqual(view.needs.map((n) => n.kind), ["renewal", "renewal", "clash", "tasks"]);
+  assert.equal(view.needs[0].id, "r1", "overdue first");
+  assert.equal(view.needs[0].action, "Use it once");
+  assert.equal(view.needs[0].days, -5);
+  assert.equal(view.needs[1].id, "r2");
+  assert.ok(!view.needs.some((n) => n.id === "r3"), "automatic renewals stay out until overdue");
+  assert.ok(!view.needs.some((n) => n.id === "r4"), "more than 30 days out stays in the list below");
+  assert.equal(view.needs[2].date, L.addDays(TODAY, 1));
+  assert.deepEqual(view.needs[3], { kind: "tasks", open: 2, overdue: 1 });
+  assert.deepEqual(view.today.map((e) => e.label), ["Off", "Clinic", "WC TM"]);
+  assert.deepEqual(view.upcoming.map((r) => r.id), ["r3", "r4"]);
+  assert.equal(view.renewals.undated.length, 1);
+  const quiet = L.briefingView({ events: [], tasks: { status: "loading", items: [] }, renewals: [], today: TODAY });
+  assert.deepEqual(quiet.needs, []);
+  assert.deepEqual(quiet.today, []);
+});
+
+test("week briefing: an automatic renewal that is overdue does need him", () => {
+  const view = L.briefingView({ events: [], tasks: null, renewals: [{ id: "a", title: "GIRO policy", date: "2026-11-20", action: "Check it went through", auto: true }], today: TODAY });
+  assert.equal(view.needs.length, 1);
+  assert.equal(view.needs[0].id, "a");
+});
+
+test("labs view: trends over time, newest last, with the recheck date", () => {
+  const view = L.labsView(
+    {
+      recheck: { date: "2027-02-19", note: "Repeat panel" },
+      markers: [
+        { name: "Marker A", unit: "mmol/L", results: [{ date: "2026-11-01", value: 3.4 }, { date: "2026-05-01", value: "3.9" }, { date: "bad", value: 1 }, { date: "2026-08-01", value: "" }] },
+        { name: "Marker B", unit: "%", results: [] },
+        { name: "", results: [{ date: "2026-01-01", value: 1 }] },
+      ],
+    },
+    TODAY
+  );
+  assert.deepEqual(view.recheck, { date: "2027-02-19", note: "Repeat panel", days: 86 });
+  assert.equal(view.markers.length, 1, "markers with no usable results are left out");
+  assert.deepEqual(view.markers[0].series.map((p) => p.value), [3.9, 3.4]);
+  assert.equal(view.markers[0].change, -0.5);
+  assert.deepEqual(L.labsView(undefined, TODAY), { recheck: null, markers: [] });
+});
+
+test("meal tally entry point is on only from 14 Dec 2026 to 4 Jan 2027", () => {
+  assert.equal(L.mealTallyOn("2026-12-13"), false);
+  assert.equal(L.mealTallyOn("2026-12-14"), true);
+  assert.equal(L.mealTallyOn("2027-01-04"), true);
+  assert.equal(L.mealTallyOn("2027-01-05"), false);
+  const diary = require("../diary-app/meal-tally.js");
+  assert.deepEqual(L.MEAL_TALLY_WINDOW, diary.WINDOW, "hub and diary use the same window");
+});
+
+test("Week and Health wiring: briefing above the hero, renewals section, labs and the tally button", () => {
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(script, /\$\{header\("Work week"\)\}\$\{briefingHtml\(brief, day\)\}\$\{hero\}/);
+  assert.match(script, /L\.briefingView\(\{ events, tasks, renewals: state\.renewals, today: day \}\)/);
+  assert.match(script, /renewalsSection\(brief\)/);
+  assert.match(script, /Nothing needs you this morning\./);
+  assert.match(script, /field\("action", "text", "Next action", item\.action\)/);
+  assert.match(script, /sectionHead\("Labs"/);
+  assert.match(script, /No lab results saved yet\./);
+  assert.match(script, /data-meal-tally/);
+  assert.match(script, /#meal-tally/);
+  assert.doesNotMatch(script, /pullState\(\s*["']diary["']/, "the hub still never reads the diary row");
 });

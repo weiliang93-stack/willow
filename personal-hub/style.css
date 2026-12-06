@@ -135,3 +135,8 @@
 .task-add { display: flex; gap: 8px; align-items: center; padding: 10px 12px; margin-top: 8px; }
 .task-add input[type="text"] { flex: 1; min-width: 0; }
 .task-add input[type="date"] { flex: 0 0 auto; max-width: 9.5rem; }
+
+/* Week: Needs you rows lead with the next action; renewals show it under the title. */
+.need-row .date-title b { font-weight: 700; }
+.date-title .next-action { color: inherit; }
+.date-title .next-action b { font-weight: 700; }

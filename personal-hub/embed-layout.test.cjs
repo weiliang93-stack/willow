@@ -187,7 +187,7 @@ test("phone-width: six tabs stay on screen and the embed leaves the tab bar reac
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Personal Hub layout fixture</title>
   <link rel="stylesheet" href="/family-hub/style.css?v=20261201">
-  <link rel="stylesheet" href="/personal-hub/style.css?v=20261201a">
+  <link rel="stylesheet" href="/personal-hub/style.css?v=20261206a">
 </head>
 <body>
   <div class="stage is-embed">

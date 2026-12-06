@@ -525,3 +525,7 @@ button.secondary:hover {
 .tab-panel.hidden {
   display: none;
 }
+
+.one-off-tag {
+  font-weight: 600;
+}

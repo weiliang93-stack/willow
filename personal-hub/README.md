@@ -11,7 +11,11 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Six tabs, in this o
 | Money | The read-only summary cards (savings and investments, IBKR holdings, bucket list amounts, miles) and the Sync now button. | `money.*` snapshots in this app's own row |
 | Budget | The existing expense tracker, embedded unchanged in its own tab (it used to sit under the Money cards). | `../expense-tracker/` iframe; that app owns the `expenses` row |
 
-The Renewals tab was removed from the page at Wei Liang's request. Nothing was deleted: `renewals` and `docs` are still in the row (the page still keeps them when it saves), they are just not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
+The Renewals tab was removed from the page at Wei Liang's request. The `renewals` in the row now show on the Week tab instead (see Week below); `docs` are still kept in the row but not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
+
+**Week** mirrors the 07:00 brief, built only from what the hub already has: **Needs you** first (renewals due within 30 days, or overdue, led by their next action; renewals marked `auto` only once they are overdue; overlapping shifts today or tomorrow; a count of open tasks), then **Today** in time order, then the next-shift card, Today's tasks, the two weeks, and **Renewals and key dates** (every dated renewal with its next action, plus add and edit).
+
+**Health** adds **Labs**: the recheck date and one trend line per marker from `health.labs`. It shows an empty state until results are added. From 14 Dec 2026 to 4 Jan 2027 a **Meal tally** card opens the Diary tab at its tally panel (`diary-app/meal-tally.js`); both hide after 4 Jan.
 
 Live after merge: https://weiliang93-stack.github.io/willow/personal-hub/
 
@@ -52,8 +56,9 @@ Sign in with the existing willow Supabase account (same as the other apps).
   "workSnapshot": { "syncedAt": "2026-01-05T09:00:00+08:00", "source": "Google Calendar (primary)",
     "events": [{ "id": "e1", "date": "2026-01-05", "start": null, "end": null, "allDay": true, "kind": "clinic", "label": "Inspire Medical Clinic" }] },
   "health": { "scans": [{ "date": "2026-01-02", "weightKg": 70.0, "bodyFatPct": 14.0, "leanKg": 60.0, "source": "Apple Health" }],
-    "dashboardUrl": "https://…", "sheetUrl": "https://…" },
-  "renewals": [{ "id": "r-passport", "title": "Passport expiry", "date": "", "notes": "" }],
+    "dashboardUrl": "https://…", "sheetUrl": "https://…",
+    "labs": { "recheck": { "date": "2027-01-01", "note": "" }, "markers": [{ "name": "Example marker", "unit": "mmol/L", "results": [{ "date": "2026-01-01", "value": 0 }] }] } },
+  "renewals": [{ "id": "r-passport", "title": "Passport expiry", "date": "", "action": "Next step, shown on Week", "auto": false, "notes": "" }],
   "docs": [{ "id": "d1", "title": "Folder", "subtitle": "Drive", "url": "https://drive.google.com/…" }]
 }
 ```
@@ -73,7 +78,7 @@ The Money tab also reads `money` (written by SQL only, same style as scans):
 
 Every number may be `null`; the card then says "Not available". `expiry` is an ISO date or the sheet's own text (for example `NIL`).
 
-Edit in the app: full scans. Renewals and Drive links stay in the row but are no longer shown. The work snapshot is read-only on the page. Insurance dates are read from the Family Hub, not stored here.
+Edit in the app: full scans and renewals (title, date, next action, note). `auto: true` (a renewal that happens on its own, e.g. GIRO) and `health.labs` are set by SQL. Drive links stay in the row but are no longer shown. The work snapshot is read-only on the page. Insurance dates are read from the Family Hub, not stored here.
 
 ## Recovery (`health.recovery`)
 

@@ -4,8 +4,9 @@
 // read-only here. Diary, Workout and Budget tabs iframe the existing apps;
 // this file never reads or writes their app_state rows (Health still reads
 // "training" only). The Money tab is the read-only summary cards plus Sync
-// now and reads only this app's own row. The Renewals tab was removed from
-// the UI; its data stays in the row untouched. invokeFunction returns
+// now and reads only this app's own row. The Renewals tab was removed; the
+// renewals in this row now show on the Week tab (Needs you, and Renewals and
+// key dates with each item's next action). invokeFunction returns
 // { ok, data }; unwrap data the same way the family hub does.
 const L = window.PersonalHubLogic;
 const M = window.PersonalHubMoney;
@@ -368,8 +369,67 @@ function shiftLine(next) {
   return `${esc(L.formatWeekday(next.date))} ${esc(L.formatDayMonth(next.date))} · ${esc(timeText(next))}`;
 }
 
+function renewalWhen(r) {
+  const rel = r.days < 0 ? `${Math.abs(r.days)} ${Math.abs(r.days) === 1 ? "day" : "days"} overdue` : L.relativeDays(r.days);
+  return `${L.formatDayMonthYear(r.date)} · ${rel}`;
+}
+
+// Needs you, then Today in time order: the same order as the 07:00 brief.
+function briefingHtml(view, day) {
+  const needRows = view.needs
+    .map((n) => {
+      if (n.kind === "renewal") {
+        const lead = n.action || n.title;
+        const sub = n.action ? `${n.title} · ${renewalWhen(n)}` : renewalWhen(n);
+        return `<div class="date-row need-row${n.days < 0 ? " is-overdue" : ""}">
+          <span class="date-title"><b>${esc(lead)}</b><small>${esc(sub)}</small></span>
+          <button type="button" class="text-btn" data-edit="renewal" data-id="${esc(n.id)}">Edit</button>
+        </div>`;
+      }
+      if (n.kind === "clash") {
+        const when = n.date === day ? "Today" : "Tomorrow";
+        return `<div class="date-row need-row is-overdue"><span class="date-title"><b>${esc(when)}: shifts overlap</b><small>${esc(n.labels.join(" · "))}</small></span></div>`;
+      }
+      const overdue = n.overdue ? `, ${n.overdue} overdue` : "";
+      return `<div class="date-row need-row${n.overdue ? " is-overdue" : ""}"><span class="date-title"><b>${n.open} open ${n.open === 1 ? "task" : "tasks"}${esc(overdue)}</b><small>Tick them in Today's tasks below</small></span></div>`;
+    })
+    .join("");
+  const needs = needRows ? `<div class="card list-card">${needRows}</div>` : '<div class="card empty-card">Nothing needs you this morning.</div>';
+  const todayRows = view.today
+    .map((e) => {
+      const [cls, label] = KIND_PILL[e.kind] || ["note", "Note"];
+      return `<div class="agenda-row">
+        <span class="when"><b>${esc(e.allDay || !e.start ? "All day" : e.start)}</b><small>${esc(e.end || "")}</small></span>
+        <span class="agenda-copy"><b>${esc(e.label)}</b><small>${esc(timeText(e))}${e.clash ? " · overlaps another shift" : ""}</small></span>
+        <span class="pill ${e.clash ? "bill" : cls}">${esc(e.clash ? "Clash" : label)}</span>
+      </div>`;
+    })
+    .join("");
+  const todayHtml = todayRows ? `<div class="card list-card">${todayRows}</div>` : '<div class="card empty-card">Nothing on the work calendar today.</div>';
+  return `${sectionHead("Needs you", `<span class="aside">${esc(L.formatWeekday(day))} ${esc(L.formatDayMonth(day))}</span>`)}${needs}
+    ${sectionHead("Today", '<span class="aside">In time order</span>')}${todayHtml}`;
+}
+
+function renewalsSection(view) {
+  const rows = view.renewals.past
+    .concat(view.renewals.soon, view.renewals.later)
+    .map((r) => {
+      const action = r.action ? `<small class="next-action"><b>Next:</b> ${esc(r.action)}</small>` : "";
+      return `<div class="date-row${r.days < 0 ? " is-overdue" : ""}">
+        <span class="date-title">${esc(r.title)}${action}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
+        <span class="date-when"><b>${esc(L.formatDayMonth(r.date))}</b><small>${esc(r.days < 0 ? "overdue" : L.relativeDays(r.days))}</small></span>
+        <button type="button" class="text-btn" data-edit="renewal" data-id="${esc(r.id)}">Edit</button>
+      </div>`;
+    })
+    .concat(view.renewals.undated.map((r) => `<div class="date-row"><span class="date-title">${esc(r.title)}<small>No date yet</small></span><button type="button" class="text-btn" data-edit="renewal" data-id="${esc(r.id)}">Edit</button></div>`))
+    .join("");
+  const body = rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No renewals or key dates saved.</div>';
+  return `${sectionHead("Renewals and key dates", "", plusButton("renewal"))}${body}`;
+}
+
 function renderWeek(day) {
   const events = workEvents();
+  const brief = L.briefingView({ events, tasks, renewals: state.renewals, today: day });
   const weeks = L.workWeeks(events, day);
   const next = L.nextShift(events, day);
   const away = L.currentAway(events, day);
@@ -410,8 +470,9 @@ function renderWeek(day) {
       return `${sectionHead(w.label, aside)}${rows ? `<div class="card list-card">${rows}</div>` : '<div class="card empty-card">No work on the calendar.</div>'}`;
     })
     .join("");
-  return `${header("Work week")}${hero}${TK.cardHtml(tasks)}${calNote()}${weekHtml}
-    <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash.</p>`;
+  return `${header("Work week")}${briefingHtml(brief, day)}${hero}${TK.cardHtml(tasks)}${calNote()}${weekHtml}
+    ${renewalsSection(brief)}
+    <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash. Needs you lists renewals due within 30 days (automatic ones only once they are overdue), overlapping shifts today or tomorrow, and open tasks.</p>`;
 }
 
 function spark(points, key) {
@@ -456,6 +517,38 @@ function renderRecovery(day) {
   return `<div class="tile-grid">${tiles}</div>${sparks}<p class="footnote">${foot}</p>`;
 }
 
+function renderLabs(day) {
+  const view = L.labsView(state.health.labs, day);
+  const recheck = view.recheck
+    ? `<div class="card list-card"><div class="date-row${view.recheck.days < 0 ? " is-overdue" : ""}">
+        <span class="date-title"><b>Lab recheck</b>${view.recheck.note ? `<small>${esc(view.recheck.note)}</small>` : ""}</span>
+        <span class="date-when"><b>${esc(L.formatDayMonthYear(view.recheck.date))}</b><small>${esc(view.recheck.days < 0 ? "overdue" : L.relativeDays(view.recheck.days))}</small></span>
+      </div></div>`
+    : "";
+  const markers = view.markers.length
+    ? `<div class="card list-card">${view.markers
+        .map((m) => {
+          const unit = m.unit ? ` ${m.unit}` : "";
+          const change = m.prev ? `${signed(m.change, unit)} since ${L.formatDayMonth(m.prev.date)} · ${m.series.length} results` : "One result so far";
+          return `<div class="date-row lift-row">
+            <span class="date-title">${esc(m.name)}<small>${esc(change)}</small></span>
+            ${spark(m.series, "value")}
+            <span class="date-when"><b>${esc(m.latest.value)}${esc(unit)}</b><small>${esc(L.formatDayMonthYear(m.latest.date))}</small></span>
+          </div>`;
+        })
+        .join("")}</div>`
+    : '<div class="card empty-card">No lab results saved yet. Trends show here once results are added to the hub row (health.labs).</div>';
+  return `${recheck}${markers}`;
+}
+
+function mealTallyCard(day) {
+  if (!L.mealTallyOn(day)) return "";
+  return `<div class="card list-card"><div class="date-row">
+      <span class="date-title"><b>Meal tally is on</b><small>Until ${esc(L.formatDayMonth(L.MEAL_TALLY_WINDOW.end))}. Log each meal in the Diary.</small></span>
+      <button type="button" class="text-btn" data-meal-tally>Open tally</button>
+    </div></div>`;
+}
+
 function renderHealth(day) {
   const scan = L.scanSummary(state.health.scans, day);
   const tiles = scan
@@ -493,11 +586,32 @@ function renderHealth(day) {
     link(state.health.sheetUrl, "Workouts sheet"),
   ].filter(Boolean).join("");
   return `${header("Health")}
+    ${mealTallyCard(day)}
     ${sectionHead("Body composition", "", plusButton("scan"))}${tiles}
     ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight, last ${scan.series.length} scans</span>${spark(scan.series, "weightKg")}</div>` : ""}
     ${sectionHead("Recovery", '<span class="aside">Sleep, resting HR, HRV</span>')}${renderRecovery(day)}
     ${sectionHead("Strength", '<span class="aside">Main lifts</span>')}${strength}
+    ${sectionHead("Labs", '<span class="aside">Trends over time</span>')}${renderLabs(day)}
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
+}
+
+// Health's meal tally button: open the Diary tab scrolled to the tally panel.
+function openMealTally() {
+  const frame = document.getElementById("embed-diary-frame");
+  const src = `${EMBED_TABS.diary.src}#meal-tally`;
+  if (frame) {
+    if (!frame.getAttribute("src")) frame.src = src;
+    else {
+      try {
+        frame.contentWindow.location.hash = "meal-tally";
+      } catch (err) {
+        frame.src = src;
+      }
+    }
+  }
+  ui.tab = "diary";
+  render();
+  window.scrollTo(0, 0);
 }
 
 function isEmbedTab(tab) {
@@ -629,9 +743,9 @@ function openEditor(mode, id) {
   del.hidden = true;
   const title = document.getElementById("editor-title");
   if (mode === "renewal") {
-    const item = state.renewals.find((r) => r.id === id) || { title: "", date: "", notes: "" };
+    const item = state.renewals.find((r) => r.id === id) || { title: "", date: "", action: "", notes: "" };
     title.textContent = id ? "Edit date" : "Add a renewal or key date";
-    fields.append(field("title", "text", "What", item.title), field("date", "date", "Date", item.date), field("notes", "text", "Note (no numbers from documents)", item.notes));
+    fields.append(field("title", "text", "What", item.title), field("date", "date", "Date", item.date), field("action", "text", "Next action", item.action), field("notes", "text", "Note (no numbers from documents)", item.notes));
     del.hidden = !id;
   } else if (mode === "doc") {
     const item = state.docs.find((d) => d.id === id) || { title: "", subtitle: "", url: "" };
@@ -671,7 +785,7 @@ function onEditorSubmit(event) {
   document.getElementById("editor").close();
   commit((draft) => {
     if (mode === "renewal") {
-      const item = { id: id || uid(), title: data.title || "Untitled", date: L.isISODate(data.date) ? data.date : "", notes: data.notes };
+      const item = { id: id || uid(), title: data.title || "Untitled", date: L.isISODate(data.date) ? data.date : "", action: data.action, notes: data.notes };
       const i = draft.renewals.findIndex((r) => r.id === id);
       if (i >= 0) draft.renewals[i] = { ...draft.renewals[i], ...item };
       else draft.renewals.push(item);
@@ -703,6 +817,10 @@ function onClick(event) {
     if (ui.tab === "week" && signedIn() && Date.now() - tasks.at > 120000 && tasks.status !== "loading") loadTasks();
     render();
     window.scrollTo(0, 0);
+    return;
+  }
+  if (event.target.closest("[data-meal-tally]")) {
+    openMealTally();
     return;
   }
   if (event.target.closest('[data-action="tasks-refresh"]')) {

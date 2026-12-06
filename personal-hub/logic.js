@@ -333,7 +333,15 @@
       add(`ins-${i}`, p.name, p.nextDue, "insurance", [p.category, p.frequency].filter(Boolean).join(" · "));
     }
     const mine = personal && Array.isArray(personal.renewals) ? personal.renewals : [];
-    for (const r of mine) if (r) add(r.id, r.title, r.date, "personal", r.notes || "");
+    for (const r of mine) {
+      if (!r) continue;
+      add(r.id, r.title, r.date, "personal", r.notes || "");
+      const item = items[items.length - 1];
+      if (item && item.id === r.id && isISODate(r.date)) {
+        item.action = typeof r.action === "string" ? r.action.trim() : "";
+        item.auto = r.auto === true;
+      }
+    }
     items.sort((a, b) => a.date.localeCompare(b.date));
     const undated = [];
     for (const r of mine) if (r && !isISODate(r.date)) undated.push({ ...r, source: "personal" });
@@ -348,6 +356,75 @@
       later: items.filter((x) => x.days > 60),
       undated,
     };
+  }
+
+  // ---- Week briefing ---------------------------------------------------
+  // Mirrors the 07:00 brief: what needs him first, then today in time order.
+  // Built only from what the hub already has: the calendar events, Today's
+  // tasks and the renewals in this row. Nothing here is a separate list.
+  const NEEDS_RENEWAL_DAYS = 30;
+  function briefingView(input) {
+    const { events, tasks, renewals, today } = input || {};
+    const needs = [];
+    const view = renewalsView({ renewals: Array.isArray(renewals) ? renewals : [] }, null, today);
+    for (const r of view.past.concat(view.soon)) {
+      if (r.auto && r.days >= 0) continue;
+      if (r.days > NEEDS_RENEWAL_DAYS) continue;
+      needs.push({ kind: "renewal", id: r.id, title: r.title, action: r.action || "", date: r.date, days: r.days });
+    }
+    const weeks = workWeeks(events, today);
+    const days = weeks.reduce((all, w) => all.concat(w.days), []);
+    const todayDay = days.find((d) => d.date === today);
+    const tomorrowDay = days.find((d) => d.date === addDays(today, 1));
+    for (const d of [todayDay, tomorrowDay]) {
+      if (!d) continue;
+      const clashes = d.items.filter((e) => e.clash);
+      if (clashes.length) needs.push({ kind: "clash", date: d.date, labels: clashes.map((e) => e.label) });
+    }
+    let taskLine = null;
+    if (tasks && tasks.status === "ready") {
+      const open = (tasks.items || []).filter((t) => !t.done);
+      const overdue = open.filter((t) => t.overdueDays > 0).length;
+      if (open.length) taskLine = { kind: "tasks", open: open.length, overdue };
+    }
+    if (taskLine) needs.push(taskLine);
+    const todayItems = todayDay
+      ? todayDay.items.slice().sort((a, b) => {
+          if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+          return String(a.start || "").localeCompare(String(b.start || ""));
+        })
+      : [];
+    const upcoming = view.soon.concat(view.later).filter((r) => !needs.some((n) => n.kind === "renewal" && n.id === r.id));
+    return { needs, today: todayItems, renewals: view, upcoming };
+  }
+
+  // ---- Labs ------------------------------------------------------------
+  // health.labs = { recheck: { date, note }, markers: [{ name, unit, results: [{ date, value }] }] }
+  function labsView(labs, today) {
+    const src = labs && typeof labs === "object" ? labs : {};
+    const recheck = src.recheck && isISODate(src.recheck.date)
+      ? { date: src.recheck.date, note: String(src.recheck.note || ""), days: diffDays(today, src.recheck.date) }
+      : null;
+    const markers = (Array.isArray(src.markers) ? src.markers : [])
+      .filter((m) => m && typeof m.name === "string" && m.name.trim())
+      .map((m) => {
+        const series = (Array.isArray(m.results) ? m.results : [])
+          .filter((r) => r && isISODate(r.date) && Number.isFinite(Number(r.value)) && r.value !== "" && r.value !== null)
+          .map((r) => ({ date: r.date, value: Number(r.value) }))
+          .sort((a, b) => a.date.localeCompare(b.date));
+        const latest = series[series.length - 1] || null;
+        const prev = series.length > 1 ? series[series.length - 2] : null;
+        const change = latest && prev ? roundTo(latest.value - prev.value, 2) : null;
+        return { name: m.name.trim(), unit: typeof m.unit === "string" ? m.unit : "", series, latest, prev, change };
+      })
+      .filter((m) => m.series.length);
+    return { recheck, markers };
+  }
+
+  // Meal tally entry point on Health: only inside the diary's tally window.
+  const MEAL_TALLY_WINDOW = { start: "2026-12-14", end: "2027-01-04" };
+  function mealTallyOn(today) {
+    return isISODate(today) && today >= MEAL_TALLY_WINDOW.start && today <= MEAL_TALLY_WINDOW.end;
   }
 
   // Which tab to open from the value saved on the phone. Tabs that were
@@ -387,6 +464,10 @@
     strengthView,
     trainingDays,
     renewalsView,
+    briefingView,
+    labsView,
+    MEAL_TALLY_WINDOW,
+    mealTallyOn,
     resolveTab,
   };
 });

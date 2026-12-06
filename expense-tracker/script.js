@@ -456,10 +456,10 @@ function renderCategoryChart() {
     .join("");
 }
 
+// The budget bar leaves out entries marked one-off (budget-logic.js); the
+// month's history total, card bars, chart and search still include them.
 function monthlyTotalSpent() {
-  return expenses
-    .filter((e) => currentMonthKey(e.date) === thisMonth)
-    .reduce((sum, e) => sum + e.amount, 0);
+  return BudgetLogic.monthBudgetSpent(expenses, thisMonth);
 }
 
 function renderBudget() {
@@ -486,7 +486,15 @@ function renderBudget() {
       <div class="progress-fill ${fillClass}" style="width: ${pct}%"></div>
     </div>
     <span class="cycle-label">${escapeHtml(remainingLabel)}</span>
+    ${oneOffNote()}
   `;
+}
+
+function oneOffNote() {
+  const oneOffs = BudgetLogic.monthOneOffs(expenses, thisMonth);
+  if (!oneOffs.count) return "";
+  const label = oneOffs.count === 1 ? "1 one-off" : `${oneOffs.count} one-offs`;
+  return `<span class="cycle-label">${escapeHtml(label)} this month (${formatMoney(oneOffs.total)}) not counted in the budget.</span>`;
 }
 
 function renderCards() {
@@ -669,7 +677,7 @@ function buildExpenseRow(expense) {
   row.innerHTML = `
     <div>
       <div>${escapeHtml(expense.category)}${expense.note ? " — " + escapeHtml(expense.note) : ""}</div>
-      <div class="meta">${expense.date} · ${escapeHtml(paymentMethodLabel(expense.cardId))}</div>
+      <div class="meta">${expense.date} · ${escapeHtml(paymentMethodLabel(expense.cardId))}${oneOffMeta(expense)}</div>
     </div>
     <div style="display:flex; align-items:center;">
       <span class="amount">${formatMoney(expense.amount)}</span>
@@ -678,6 +686,12 @@ function buildExpenseRow(expense) {
     </div>
   `;
   return row;
+}
+
+function oneOffMeta(expense) {
+  if (!BudgetLogic.isOneOff(expense)) return "";
+  const funded = BudgetLogic.fundedFrom(expense);
+  return ` · <span class="one-off-tag">One-off</span>${funded ? ` · Funded from ${escapeHtml(funded)}` : ""}`;
 }
 
 function buildExpenseEditForm(expense) {
@@ -760,7 +774,7 @@ function renderExpenses() {
     .filter((e) => currentMonthKey(e.date) === thisMonth)
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  monthTotalEl.textContent = formatMoney(monthlyTotalSpent());
+  monthTotalEl.textContent = formatMoney(BudgetLogic.monthLogged(expenses, thisMonth));
 
   expenseListEl.innerHTML = "";
   if (monthExpenses.length === 0) {

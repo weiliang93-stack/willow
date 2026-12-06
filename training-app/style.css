@@ -895,3 +895,11 @@ button {
   border: none;
   color: var(--chalk-dim);
 }
+
+.plan-source-note {
+  margin: 0.5rem 0 0;
+  text-align: center;
+  color: var(--chalk-dim);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
