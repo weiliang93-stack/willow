@@ -9,15 +9,21 @@ There is one plan and one log:
 
 `sheet-training-sync` (an Edge Function on a cron, about every 10 minutes) copies the
 Plan tab into the training row's `exerciseOverrides` (changes to an existing exercise)
-and `customExercises` (a new exercise). It is the only writer of those keys. The
+and `customExercises` (a new exercise), and hides exercises that have no row (`deletedExercises`). It is the only writer of those keys. The
 training app shows that plan and logs sets, but has no in-app plan editing
 (`PLAN_FROM_SHEET` in `script.js`). To change the plan, edit the sheet.
 
-Known limits of the sync (unchanged in this round):
+What the sync does with the Plan tab (rules in `supabase/functions/sheet-training-sync/plan.ts`):
 
 - A row's `Focus` must match exactly one template's focus text (e.g. `Legs`, `Upper Back`).
-- Removing a row from the sheet does not remove the exercise from the app. Exercises
-  soft-deleted earlier (`deletedExercises`) stay hidden even if the sheet lists them again.
+- **Deleting a row hides that exercise from the plan.** It is a soft delete
+  (`deletedExercises`); nothing is spliced out, so past ticks (`state.done`, dated keys) and
+  `state.log` keep pointing at the right exercise. Putting the row back un-hides the same
+  exercise with its history instead of adding a duplicate.
+- Guards so a bad read never wipes the plan: nothing is hidden when the tab has no exercise
+  rows, when any row's Focus matches no template (or more than one), or when a run would hide
+  every exercise or more than half of them. The function's response notes why. A failed sheet
+  read stops before any change.
 
 ## Mirroring into another space (e.g. Muse's Space)
 

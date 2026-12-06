@@ -3,9 +3,10 @@
 //   - Pulls exercise plan updates from a "Plan" tab: each row (Focus,
 //     Exercise, Sets, Reps, Weight, Equipment) is matched to an existing
 //     template/exercise and applied as an override, or added as a new
-//     custom exercise if no match is found. Sheet-driven changes only ever
-//     ADD or UPDATE exercises — they never delete anything from the app,
-//     even if a row disappears from the sheet.
+//     custom exercise if no match is found. An exercise with no row in the
+//     Plan tab is hidden from the plan (soft delete, history kept), and a
+//     row for a hidden exercise brings it back. The rules and the guards
+//     that stop an empty or bad read from wiping the plan are in plan.ts.
 //   - Pushes logged workout sets into the leftmost tab, one row per set, in
 //     the same shape as training-app's own CSV export (Date, Day, Focus,
 //     Exercise, Set, Weight (kg), Reps, RPE). Append-only: each run reads
@@ -24,10 +25,9 @@
 //   - Within that template, a row's Exercise is matched by its current
 //     effective name (base name, or the overridden name if the exercise
 //     was renamed in the app) against ALL of that template's exercises,
-//     including ones the user has soft-deleted. This is deliberate: it
-//     stops a sheet row from resurrecting a deleted exercise as a
-//     duplicate. A match against a deleted exercise is left alone
-//     entirely (no override applied) rather than un-deleting it.
+//     including hidden ones, so a row for a hidden exercise un-hides that
+//     same exercise (same index, same history) instead of adding a
+//     duplicate.
 //   - No match found -> added as a new custom exercise (same as using the
 //     app's own "add exercise" button).
 //   - Match found (and not deleted) -> Sets/Reps/Weight/Equipment cells
@@ -75,6 +75,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
+import { parsePlanRows, planSummary, syncPlan } from "./plan.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID")!;
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET")!;
@@ -144,112 +145,6 @@ async function appendRows(accessToken: string, tabTitle: string, rows: unknown[]
   if (!res.ok) throw new Error(`values.append failed: ${res.status} ${await res.text()}`);
 }
 
-function numOrUndefined(v: unknown): number | undefined {
-  if (v === undefined || v === null || v === "") return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-}
-
-function strOrUndefined(v: unknown): string | undefined {
-  const s = typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
-  return s === "" ? undefined : s;
-}
-
-// base+custom exercises for a template, in the same stable order/indexing
-// as training-app's own exercisesFor(), but read from the synced
-// state.templates rather than a hardcoded constant (this function runs
-// server-side with no access to script.js's TEMPLATES).
-function exercisesForState(state: any, templateIdx: number): any[] {
-  return (state.templates[templateIdx].exercises ?? []).concat(state.customExercises[templateIdx] ?? []);
-}
-
-function effectiveExState(state: any, templateIdx: number, exIdx: number, baseEx: any): any {
-  const override = state.exerciseOverrides[`${templateIdx}-${exIdx}`];
-  return override ? { ...baseEx, ...override } : baseEx;
-}
-
-function isDeletedState(state: any, templateIdx: number, exIdx: number): boolean {
-  return !!state.deletedExercises[`${templateIdx}-${exIdx}`];
-}
-
-type PlanRow = { focus: string; exercise: string; sets?: number; reps?: number; weight?: string; equipment?: string };
-type PlanResult = { status: "added" | "updated" | "unchanged" | "skipped"; reason?: string };
-
-// Applies one Plan-tab row to `state` in place. See the file header comment
-// for the full matching/override rules.
-function applyPlanRow(state: any, row: PlanRow): PlanResult {
-  if (!Array.isArray(state.templates)) return { status: "skipped", reason: "no templates in synced state yet" };
-
-  const focusMatches = state.templates
-    .map((t: any, idx: number) => ({ t, idx }))
-    .filter(({ t }: any) => t && t.focus === row.focus);
-  if (focusMatches.length !== 1) {
-    return {
-      status: "skipped",
-      reason: focusMatches.length === 0 ? `no template with focus "${row.focus}"` : `focus "${row.focus}" matches multiple templates`,
-    };
-  }
-  const templateIdx = focusMatches[0].idx;
-
-  const all = exercisesForState(state, templateIdx);
-  const wanted = row.exercise.trim().toLowerCase();
-  let foundExIdx = -1;
-  for (let exIdx = 0; exIdx < all.length; exIdx++) {
-    const eff = effectiveExState(state, templateIdx, exIdx, all[exIdx]);
-    if (String(eff.name ?? "").trim().toLowerCase() === wanted) {
-      foundExIdx = exIdx;
-      break;
-    }
-  }
-
-  if (foundExIdx === -1) {
-    const newEx: any = { name: row.exercise, sets: row.sets ?? 1, reps: row.reps ?? 1 };
-    if (row.equipment) newEx.sub = row.equipment;
-    if (row.weight) newEx.weight = row.weight;
-    if (!state.customExercises[templateIdx]) state.customExercises[templateIdx] = [];
-    state.customExercises[templateIdx].push(newEx);
-    return { status: "added" };
-  }
-
-  if (isDeletedState(state, templateIdx, foundExIdx)) {
-    return { status: "skipped", reason: `"${row.exercise}" is deleted in the app, leaving it alone` };
-  }
-
-  const base = all[foundExIdx];
-  const key = `${templateIdx}-${foundExIdx}`;
-  const nextOverride: any = { ...(state.exerciseOverrides[key] || {}) };
-  let changed = false;
-
-  if (row.sets !== undefined && row.sets !== (nextOverride.sets ?? base.sets)) {
-    nextOverride.sets = row.sets;
-    changed = true;
-  }
-  if (row.reps !== undefined && row.reps !== (nextOverride.reps ?? base.reps)) {
-    nextOverride.reps = row.reps;
-    changed = true;
-  }
-  if (row.weight !== undefined && row.weight !== (nextOverride.weight ?? base.weight ?? "")) {
-    nextOverride.weight = row.weight;
-    changed = true;
-  }
-  if (row.equipment !== undefined && row.equipment !== (nextOverride.sub ?? base.sub ?? "")) {
-    nextOverride.sub = row.equipment;
-    changed = true;
-  }
-
-  if (!changed) return { status: "unchanged" };
-
-  // Keep the override minimal: drop any field that now matches the base
-  // exercise again, same as the app's own manual-edit save() does.
-  for (const k of ["sets", "reps", "weight", "sub"]) {
-    if (nextOverride[k] === base[k]) delete nextOverride[k];
-  }
-  if (Object.keys(nextOverride).length === 0) delete state.exerciseOverrides[key];
-  else state.exerciseOverrides[key] = nextOverride;
-
-  return { status: "updated" };
-}
-
 Deno.serve(async (req) => {
   if (req.headers.get("x-webhook-secret") !== WEBHOOK_SECRET) {
     return new Response("Forbidden", { status: 403 });
@@ -285,40 +180,41 @@ Deno.serve(async (req) => {
         notes.push(`no "${PLAN_TAB_NAME}" tab found, skipping plan sync`);
       } else {
         const rawRows = await getTabValues(accessToken, planTabTitle, "A2:F1000");
-        let added = 0;
-        let updated = 0;
-        let skipped = 0;
-        for (const r of rawRows) {
-          const focus = strOrUndefined(r[0]);
-          const exercise = strOrUndefined(r[1]);
-          if (!focus || !exercise) continue;
-          const row: PlanRow = {
-            focus,
-            exercise,
-            sets: numOrUndefined(r[2]),
-            reps: numOrUndefined(r[3]),
-            weight: strOrUndefined(r[4]),
-            equipment: strOrUndefined(r[5]),
-          };
-          const result = applyPlanRow(state, row);
-          if (result.status === "added") added++;
-          else if (result.status === "updated") updated++;
-          else if (result.status === "skipped") skipped++;
+        const rows = parsePlanRows(rawRows);
+        let result = syncPlan(state, rows);
+
+        let target: any = state;
+        if (result.changed) {
+          // Re-read the row just before writing and apply the same rows to
+          // that fresh copy, so ticks saved by the app or the Telegram bot
+          // while the sheet was being read are not overwritten.
+          const { data: freshRow, error: freshError } = await supabase
+            .from("app_state")
+            .select("state")
+            .eq("user_id", USER_ID)
+            .eq("app", "training")
+            .maybeSingle();
+          if (freshError || !freshRow?.state) {
+            throw new Error(`re-reading app_state before the plan write failed: ${freshError?.message ?? "no row"}`);
+          }
+          target = freshRow.state;
+          result = syncPlan(target, rows);
         }
 
-        if (added || updated) {
+        if (result.changed) {
           const { error: upsertError } = await supabase
             .from("app_state")
-            .upsert({ user_id: USER_ID, app: "training", state, updated_at: new Date().toISOString() });
+            .upsert({ user_id: USER_ID, app: "training", state: target, updated_at: new Date().toISOString() });
           if (upsertError) {
             console.error(upsertError);
             notes.push(`plan sync: error writing app_state: ${upsertError.message}`);
           } else {
-            notes.push(`plan: ${added} added, ${updated} updated${skipped ? `, ${skipped} skipped` : ""}`);
+            notes.push(`plan: ${planSummary(result)}`);
           }
         } else {
-          notes.push(`plan: no changes${skipped ? ` (${skipped} row(s) skipped)` : ""}`);
+          notes.push(`plan: no changes${result.skipped ? ` (${result.skipped} row(s) skipped)` : ""}`);
         }
+        notes.push(...result.notes);
       }
     } catch (err) {
       console.error(err);
