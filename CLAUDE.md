@@ -352,6 +352,71 @@ without the user needing to re-explain anything — read this first.
     that saw patients too — same $13/$10 rate either way (#108). "Remove" drops a day from the history
     only; it never touches the Accounts sheet. Only days ended via "End
     shift" are recorded — the copy-for-sheet fallback doesn't record.
+  - **Shift check and Air Doctor tracker** (two cards under "This month",
+    no new tab). Rendered into `<div id="clinicTools">` by
+    `clinic-tools.js`, which `script.js` mounts at the end of `bootApp`
+    (so the mount point and the three script tags — `shift-check.js`,
+    `airdoctor.js`, `clinic-tools.js`, all before `script.js` — are in
+    **both** `teleconsult-tracker/index.html` and the vendored copy in
+    `clinic/index.html`; keep their `?v=` the same). Logic is pure and
+    tested (`shift-check.test.cjs`, `airdoctor.test.cjs`); the
+    DOM/integration check is `clinic-tools.e2e.cjs` (stubbed Supabase,
+    frozen clock, fictional fixture; run with
+    `CHROME_PATH=/opt/google/chrome/chrome node --test
+    teleconsult-tracker/clinic-tools.e2e.cjs`).
+    - *Shift check.* Reads the primary calendar through the existing
+      `personal-calendar` Edge Function (28 days per call, so four calls
+      from the 1st of the month cover three months; no new function, no
+      deploy). Per month it shows WhiteCoat and Fullerton **projected**
+      (locum-tm-income PROJECT rules: Inspire day any weekday → WC 4h
+      only; other weekday not away → WC and FHG 5h; away or weekend →
+      none) beside **confirmed** (`tm-wc` / `tm-fhg` events on the
+      calendar), with a status — Not confirmed yet, Matches, Differs
+      (dates projected but not confirmed or the reverse), Mismatch
+      (FHG standard count ≠ WC standard count, an FHG TM event on an
+      Inspire day, a shift on an away day, Inspire + NO WORK on one date,
+      a month with no INSPIRE MEDICAL event). Away = trip (all-day
+      "… trip"), "no work", Singapore public holiday (built-in table in
+      `shift-check.js`, MOM's list incl. observed Mondays; add the next
+      year when MOM publishes it), or an away date added in the card
+      (fixed type list: S4K closed, Staycation, Trip, No work, Other —
+      the function does not return S4K-closed or staycation events, so
+      those two only count when added by hand). A genuine Inspire event
+      on the same date wins, as in the skill.
+      *Away warnings*: each upcoming away block shows "Warn from" 28
+      days ahead, "tell people now" from 28 to 21 days, "under 3 weeks"
+      after that, plus Inspire days inside the block that need cover.
+      *Parkway* (Mon/Fri 12–2pm, 4 Jan–30 Jun 2027, same rule as
+      `pshRosteredFor`) is assumed available; a Parkway date on a trip,
+      no-work or hand-added away day is a "Tell Parkway" action with a
+      "Mark told" button; one on a public holiday is "Confirm with
+      Parkway". Confirmed/projected and away blocks are never stored.
+    - *Storage.* `app_state` app `clinicshift` (this card's own row):
+      `{version, away: [{id, kind, from, to, updatedAt, deleted?}],
+      parkwayTold: {date: toldOn}}`. Per-record merge by `updatedAt`.
+    - *Air Doctor.* `app_state` app `airdoctor` (own row):
+      `{version, bookings: {"<ref>": {ref, date, time, covered, steps:
+      {visit, draft, send, confirm, paid → ISO date}, updatedAt} |
+      {ref, deleted, updatedAt}}, settings: {financeTo, signOff}}`. **No patient
+      names or identifiers anywhere**: the ref is 5–8 digits only, there
+      is no free-text field, and `normalizeState` rebuilds every record
+      from those fields (a test pushes names/NRIC/notes through it).
+      Bookings are entered by hand (ref, date, optional time); there is
+      no automatic source — Gmail has only visit-confirm reminders,
+      payment emails and the owner's sent invoices, never a booking
+      notice. Shows today's count and times, who is on duty (you, or
+      the clinic cover when he is away or has a trip/no-work day — he
+      then invoices after, "Clinic covered" defaults on for such days),
+      the five-step checklist per ref, "still open from earlier" and
+      "coming up". **Draft email** builds subject/body from the refs on
+      click (`draftEmail`), shows it with Copy and Open-in-mail, and
+      keeps it only in a variable until Close — never stored, never
+      attached (invoices are never opened). The two draft-email settings
+      (finance address, sign-off name) are typed once under Settings, or
+      pre-filled with `shared/clinic-shift.sql` (placeholders only).
+      Reads of the cloud row go
+      straight to `getClient()` so a failed read can't be mistaken for
+      "no row" and overwrite it.
 - **clinic/** — a merged shell over templates-app and teleconsult-tracker,
   for the owner to open one app instead of two, same motivation as
   `money/`. Unlike `money/`, only **one** of the two apps is embedded as
