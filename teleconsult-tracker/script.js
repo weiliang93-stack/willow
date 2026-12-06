@@ -1209,6 +1209,9 @@ function bootApp() {
   renderMonth();
   syncHistory();
 
+  // Shift check + Air Doctor tracker (clinic-tools.js); a no-op if it didn't load.
+  if (window.ClinicTools) ClinicTools.mount(document.getElementById("clinicTools"));
+
   // Auto-check the calendar once, only on a genuinely fresh day — never on
   // a reload of a day already in progress, so a manual toggle change never
   // gets silently overridden by a stale or re-run check. Re-checking later
