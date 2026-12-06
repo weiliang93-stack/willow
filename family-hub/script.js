@@ -611,6 +611,7 @@ function renderHome(day) {
   const events = ui.homeDay ? L.eventsOn(state, ui.homeDay, familyEvents) : L.homeAgenda(state, day, familyEvents);
   const hero = L.tripHero(L.featuredTrip(state, day), day);
   const dates = L.upcomingKeyDates(state, day, 6);
+  const overdue = L.needsAttention(state, day, 6);
   const list = L.shoppingList(state);
   const heroHtml = hero
     ? `<section class="hero hero-trip">
@@ -628,9 +629,28 @@ function renderHome(day) {
         )
         .join("")}</div>`
     : '<div class="card empty-card">No other dates in the next few months.</div>';
+  const overdueHtml = overdue.length
+    ? `${sectionHead("Needs you", '<span class="aside">Overdue</span>')}
+    <div class="card list-card needs-card">${overdue
+      .map((item) =>
+        dateButton(
+          { ...item, subtitle: `${item.daysOverdue} day${item.daysOverdue === 1 ? "" : "s"} overdue` },
+          false
+        )
+      )
+      .join("")}</div>`
+    : "";
   const listHtml = list
     ? `<div class="card list-card">${checkRows(list.items || [], "list", list.id)}${inlineAdd("list", list.id, "Add to the list")}</div>`
     : '<div class="card empty-card">No list yet.</div>';
+  const restockHtml = list
+    ? `<div class="restock-chips" aria-label="Household restock quick add">${["Tissue carton", "Baby wipes", "Diapers — Anya M"]
+        .map(
+          (text) =>
+            `<button type="button" class="restock-chip" data-action="restock" data-list="${esc(list.id)}" data-text="${esc(text)}">+ ${esc(text)}</button>`
+        )
+        .join("")}</div>`
+    : "";
   const filterNote = ui.homeDay
     ? `<button type="button" class="text-btn" data-action="clear-home">Full week</button>`
     : `<span class="aside">${esc(L.formatWeekSpan(week))}</span>`;
@@ -643,12 +663,14 @@ function renderHome(day) {
     ${tripCardHtml(day)}
     ${weekStrip(week, selected)}
     ${familyNote()}
+    ${overdueHtml}
     ${sectionHead(ui.homeDay ? L.formatWeekdayDayMonth(ui.homeDay) : "Today & coming up", filterNote)}
     ${agendaCard(events, day)}
     ${sectionHead("Key dates", '<span class="aside">Upcoming</span>', plusButton("keyDate"))}
     ${datesHtml}
     ${sectionHead("Shopping list", list && list.shared ? '<span class="aside">Shared</span>' : "")}
     ${listHtml}
+    ${restockHtml}
     ${condoHtml(day)}`;
 }
 
@@ -1254,7 +1276,7 @@ function renderDocs(day) {
   return `
     <header class="top">
       <p class="kicker">Loh Family Hub</p>
-      <div class="title-row"><h1>Baby #2 &amp; home</h1></div>
+      <div class="title-row"><h1>Anna &amp; home</h1></div>
     </header>
     <section class="hero hero-baby">
       <p class="hero-kicker">Zhen Ling · ${esc(pregnancy.trimester)} trimester</p>
@@ -1336,6 +1358,23 @@ function onClick(event) {
   if (actionEl.dataset.action === "toggle-cancelled") {
     ui.showCancelled = !ui.showCancelled;
     render();
+    return;
+  }
+  if (actionEl.dataset.action === "restock") {
+    const text = actionEl.dataset.text || "";
+    const listId = actionEl.dataset.list || "";
+    const list = (state.lists || []).find((row) => row.id === listId) || L.shoppingList(state);
+    if (list && L.hasOpenListItem(list.items || [], text)) {
+      flash(`${text} is already on the list.`);
+      return;
+    }
+    commit((draft) => {
+      const target = (draft.lists || []).find((row) => row.id === listId) || L.shoppingList(draft);
+      if (!target) return;
+      target.items = target.items || [];
+      if (L.hasOpenListItem(target.items, text)) return;
+      target.items.push({ id: uid(), text, done: false });
+    });
     return;
   }
   if (actionEl.dataset.action === "clear-home") {

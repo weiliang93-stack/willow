@@ -493,6 +493,41 @@
     }));
   }
 
+  // Overdue action dates for the Home "Needs you" card. Allowlist only:
+  // birthday, family and trip dates are events that have passed, not
+  // actions still owed, and an unknown kind is left out rather than
+  // nagging about a kind this list has not been taught.
+  const NEEDS_ATTENTION_KINDS = new Set([
+    "task",
+    "bill",
+    "renewal",
+    "subscription",
+    "professional",
+    "car",
+    "document",
+    "home",
+  ]);
+
+  function needsAttention(state, today, limit) {
+    const cap = limit == null ? 6 : Math.max(0, limit);
+    return (state.keyDates || [])
+      .filter((item) => item && item.date && item.date < today && NEEDS_ATTENTION_KINDS.has(item.kind))
+      .map((item) => ({ ...item, source: "keyDate", daysOverdue: diffDays(item.date, today) }))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .slice(0, cap);
+  }
+
+  // Restock quick-add dedupe: an unchecked item with the same text
+  // (trimmed, case-insensitive) already covers the tap. A ticked-off
+  // item does not, so buying it again can be added afresh.
+  function hasOpenListItem(items, text) {
+    const wanted = String(text || "").trim().toLowerCase();
+    if (!wanted) return false;
+    return (items || []).some(
+      (item) => item && !item.done && String(item.text || "").trim().toLowerCase() === wanted
+    );
+  }
+
   function upcomingKeyDates(state, today, limit) {
     const agendaIds = new Set(homeAgenda(state, today).filter((ev) => ev.source === "keyDate").map((ev) => ev.sourceId));
     const hub = (state.keyDates || [])
@@ -1328,6 +1363,8 @@
     occursOn,
     eventsOn,
     homeAgenda,
+    needsAttention,
+    hasOpenListItem,
     upcomingKeyDates,
     round2,
     formatMoney,
