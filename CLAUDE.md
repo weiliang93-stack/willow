@@ -662,7 +662,11 @@ without the user needing to re-explain anything — read this first.
   (`state.health.scans`) are written from the Health tab or by
   `set_personalhub_scan` (service_role only, same grants as
   `set_personalhub_recovery`): one `{date, weightKg, bodyFatPct, leanKg, source}`
-  upserted by date; `fatKg` is never stored. Notes:
+  upserted by date; `fatKg` is never stored. Labs markers are written by
+  `set_personalhub_labs` (service_role only, same grants): whole-array replace of
+  `state.health.labs.markers` as `{name, unit, results: [{date, value}]}`;
+  `recheck` is left unchanged unless `p_recheck_note` or `p_recheck_date` is passed.
+  Notes:
   `personal-hub/README.md`.
 
 ## Sync architecture (shared/)
