@@ -4,7 +4,7 @@ import test from "node:test";
 import { isParkwayDate, mergeParkwayEmail, PARKWAY, tickedDates, toParkway, type Sent } from "./parkway.ts";
 
 const require = createRequire(import.meta.url);
-const SC = require("../../../teleconsult-tracker/shift-check.js");
+const SC = require("../../../personal-hub/shift-check.js");
 
 const MATCH = ["parkway.example.test"];
 const mail = (over: Partial<Sent>): Sent => ({ to: "Sam Example <sam@parkway.example.test>", cc: "", subject: "Leave notice", text: "I will be overseas 26 Feb to 4 Mar.", sentAt: Date.parse("2026-12-10T03:00:00Z"), ...over });

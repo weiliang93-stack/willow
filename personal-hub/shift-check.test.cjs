@@ -1,4 +1,4 @@
-// node --test teleconsult-tracker/shift-check.test.cjs
+// node --test personal-hub/shift-check.test.cjs
 // Fictional calendar events only; no real trips, patients or bookings.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

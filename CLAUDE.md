@@ -352,18 +352,27 @@ without the user needing to re-explain anything — read this first.
     that saw patients too — same $13/$10 rate either way (#108). "Remove" drops a day from the history
     only; it never touches the Accounts sheet. Only days ended via "End
     shift" are recorded — the copy-for-sheet fallback doesn't record.
-  - **Shift check and Air Doctor tracker** (two cards under "This month",
-    no new tab). Rendered into `<div id="clinicTools">` by
-    `clinic-tools.js`, which `script.js` mounts at the end of `bootApp`
-    (so the mount point and the three script tags — `shift-check.js`,
-    `airdoctor.js`, `clinic-tools.js`, all before `script.js` — are in
-    **both** `teleconsult-tracker/index.html` and the vendored copy in
-    `clinic/index.html`; keep their `?v=` the same). Logic is pure and
-    tested (`shift-check.test.cjs`, `airdoctor.test.cjs`); the
-    DOM/integration check is `clinic-tools.e2e.cjs` (stubbed Supabase,
-    frozen clock, fictional fixture; run with
+  - **Shift check and Air Doctor tracker — moved to the Personal Hub's
+    Work tab** (`personal-hub/`; they used to be two cards under "This
+    month" here and in `clinic/`, and are gone from both: the Clinic app is
+    templates plus this case tracker only, and the case tracker never read
+    their data — its own "rostered" switches are separate). Nothing about
+    the data changed: same `app_state` rows `clinicshift` and `airdoctor`,
+    same keys, same sign-in, so there was no migration, and the
+    `clinic-auto` and `personal-calendar` Edge Functions are untouched.
+    The files moved with `git mv`: `personal-hub/shift-check.js`,
+    `airdoctor.js`, `clinic-tools.js` (+ their tests and the e2e). The
+    hub's `index.html` has `<section id="work-panel">` holding
+    `<div id="clinicTools">` beside (not inside) `<main>`, loads the three
+    scripts before `script.js`, and `script.js` mounts the cards the first
+    time the Work tab opens (`ensureWork`). Styling: `personal-hub/work.css`
+    (the old rules, remapped onto the hub's palette). Logic is pure and
+    tested (`personal-hub/shift-check.test.cjs`, `airdoctor.test.cjs`); the
+    DOM/integration check is `personal-hub/clinic-tools.e2e.cjs` (stubbed
+    Supabase, frozen clock, fictional fixture; run with
     `CHROME_PATH=/opt/google/chrome/chrome node --test
-    teleconsult-tracker/clinic-tools.e2e.cjs`).
+    personal-hub/clinic-tools.e2e.cjs`). The text below describes how the
+    two cards behave; paths in it are now under `personal-hub/`.
     - *Shift check.* Reads the primary calendar through the existing
       `personal-calendar` Edge Function (28 days per call, so four calls
       from the 1st of the month cover three months; no new function, no
@@ -377,7 +386,7 @@ without the user needing to re-explain anything — read this first.
       Inspire day, a shift on an away day, Inspire + NO WORK on one date,
       a month with no INSPIRE MEDICAL event). Away = trip (all-day
       "… trip"), "no work", Singapore public holiday (built-in table in
-      `shift-check.js`, MOM's list incl. observed Mondays; add the next
+      `personal-hub/shift-check.js`, MOM's list incl. observed Mondays; add the next
       year when MOM publishes it), or an away date added in the card
       (fixed type list: S4K closed, Staycation, Trip, No work, Leave,
       Other, and the override "Not away"). Most of those now arrive by
@@ -412,7 +421,7 @@ without the user needing to re-explain anything — read this first.
       him away. Trips ("… trip") and "no work"
       were already derived. Nothing is stored: the page recomputes
       them on every load, so there is no cron and nothing to go stale.
-      `shift-check.js` maps them with `AUTO_AWAY` (overseas counts as a
+      `personal-hub/shift-check.js` maps them with `AUTO_AWAY` (overseas counts as a
       trip, the others as hand-added away). The old function ignores
       `away` and the page then shows only trips and no-work days.
     - *Duty roster.* `personal-calendar` takes an optional `{roster:
@@ -511,7 +520,7 @@ without the user needing to re-explain anything — read this first.
         an absence/cover notice and name dates (`dates.ts`: "26 Feb",
         "26 Feb - 4 Mar 2027", "26-28 February", "Feb 26", "26/2",
         year inferred forwards). Parkway Mondays/Fridays (rule kept equal
-        to `shift-check.js` by a test) from the send day onwards get
+        to `personal-hub/shift-check.js` by a test) from the send day onwards get
         `parkwayEmail[date] = send day`. Ticks are only ever added.
       - Both write through `set_clinic_auto` (one allowed key per row,
         `updated_at` compare-and-set, retry on a race). `task=check`
@@ -628,7 +637,14 @@ without the user needing to re-explain anything — read this first.
   https://weiliang93-stack.github.io/willow/personal-hub/). Tabs are Week,
   Health, Renewals, Diary, Workout, and Budget. It writes only
   `app_state.app = "personalhub"` and may read `familyhub` and `training`
-  (never write them). Diary, Workout and Budget are same-origin `<iframe>`s
+  (never write them). The tabs are now Week, **Work**, Health, Diary,
+  Workout, Money and Budget. **Work** (second tab) is the Clinic app's old
+  Shift check (away days, Parkway Mon/Fri, told ticks) on top and the Air
+  Doctor bookings below, mounted from `clinic-tools.js`; see the entry
+  under teleconsult-tracker above for how they work. The one exception to
+  the sentence above: the Work cards own and write the two rows
+  `clinicshift` and `airdoctor` (`personal-hub/clinic-tools.js`, same as
+  before the move); the hub's own `script.js` still never touches them. Diary, Workout and Budget are same-origin `<iframe>`s
   of `diary-app/`, `training-app/` and `expense-tracker/` respectively —
   the same unmodified-embed pattern as `money/` — loaded on first visit to
   that tab. The hub does not `pullState` or `pushState` `diary` or

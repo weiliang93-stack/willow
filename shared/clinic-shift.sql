@@ -1,4 +1,4 @@
--- Optional one-time setup for the Triple Shift view's Air Doctor card.
+-- Optional one-time setup for the Air Doctor card (Personal Hub, Work tab).
 -- The page creates both rows itself the first time something is saved, so
 -- nothing here is required. These snippets only pre-fill the two draft-email
 -- settings; the same two boxes are under Settings on the Air Doctor card.

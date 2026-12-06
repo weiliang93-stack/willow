@@ -11,7 +11,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..650&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../family-hub/style.css?v=20261201">
-  <link rel="stylesheet" href="style.css?v=20261206a">
+  <link rel="stylesheet" href="style.css?v=20261207a">
+  <link rel="stylesheet" href="work.css?v=20261207a">
 </head>
 <body>
   <div class="stage">
@@ -23,6 +24,13 @@
     <div id="authGate" class="auth-gate"></div>
     <div id="app-content" class="app" style="display:none" hidden>
       <main id="main"></main>
+      <section id="work-panel" class="work-panel" hidden>
+        <header class="top">
+          <p class="kicker">Personal Hub · <a class="hub-switch" href="../family-hub/">Family Hub →</a></p>
+          <div class="title-row"><h1>Work</h1></div>
+        </header>
+        <div id="clinicTools"></div>
+      </section>
       <section id="embed-diary" class="embed-panel" data-embed="diary" hidden>
         <iframe id="embed-diary-frame" title="Diary" data-src="../diary-app/"></iframe>
       </section>
@@ -36,6 +44,10 @@
         <button type="button" data-tab="week">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.5v3.2M16 3.5v3.2M4 10h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span>Week</span>
+        </button>
+        <button type="button" data-tab="work">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="7.4" width="17.2" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 7.4V5.6A1.4 1.4 0 0 1 10.4 4.2h3.2A1.4 1.4 0 0 1 15 5.6v1.8M3.4 12.6h17.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Work</span>
         </button>
         <button type="button" data-tab="health">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -82,6 +94,9 @@
   <script src="logic.js?v=20261206a"></script>
   <script src="money.js?v=20261206a"></script>
   <script src="tasks.js?v=20261206a"></script>
-  <script src="script.js?v=20261206a"></script>
+  <script src="shift-check.js?v=20261207a"></script>
+  <script src="airdoctor.js?v=20261207a"></script>
+  <script src="clinic-tools.js?v=20261207a"></script>
+  <script src="script.js?v=20261207a"></script>
 </body>
 </html>

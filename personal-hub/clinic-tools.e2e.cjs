@@ -1,6 +1,7 @@
-// Headless end-to-end check of the Shift check and Air Doctor cards inside the
-// real teleconsult-tracker/index.html and clinic/index.html.
-// Run from the repo root: CHROME_PATH=/opt/google/chrome/chrome node --test teleconsult-tracker/clinic-tools.e2e.cjs
+// Headless end-to-end check of the Shift check and Air Doctor cards on the
+// Work tab of the real personal-hub/index.html (they used to live in the Clinic
+// app; the last test checks they are gone from there).
+// Run from the repo root: CHROME_PATH=/opt/google/chrome/chrome node --test personal-hub/clinic-tools.e2e.cjs
 //
 // The Supabase scripts are swapped for an in-memory stub (calendar fixture,
 // app_state rows) and the clock is frozen, so nothing leaves the machine and
@@ -68,7 +69,8 @@ const STUB = `<script>
     pushState: function () {},
     pushStateNow: function (app, state) { window.__rows[app] = JSON.parse(JSON.stringify(state)); window.__pushes.push(app); return Promise.resolve(true); },
     invokeFunction: function (name, body) {
-      window.__calls.push(name + ":" + (body && body.from || ""));
+      // The hub's own calls are recorded as ":hub"; the Work cards always ask for away days.
+      window.__calls.push(name + ":" + (body && body.away ? body.from : "hub"));
       if (name === "personal-calendar") {
         if (flags.has("nocal")) return Promise.resolve({ ok: false, error: "down" });
         var from = body.from, d = new RealDate(from + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 27);
@@ -81,7 +83,7 @@ const STUB = `<script>
         } else if (body.roster) data.rosterStatus = "not_configured";
         return Promise.resolve({ ok: true, data: data });
       }
-      return Promise.resolve({ ok: true, data: { ok: true, wcRostered: false, wcTarget: null, fhgRostered: false, isInspireDay: false, matchedEvents: [] } });
+      return Promise.resolve({ ok: false, error: "not stubbed" });
     },
     signOut: function () {}
   };
@@ -108,6 +110,9 @@ const DRIVER = `<script>
   (async function () {
     try {
       await wait(1500);
+      // The cards live on the Work tab: open it like a tap would.
+      q('.tabbar button[data-tab="work"]').click();
+      await wait(600);
       if (/[?&](failread|nocal|noroster)/.test(location.search)) {
         out.steps.shiftText = text("#ctShift");
         submit('[data-ct-form="booking"]', { ref: "123456", date: "2026-12-06", time: "09:30" });
@@ -190,9 +195,21 @@ const DRIVER = `<script>
       out.steps.chip = text("#ctShift .ct-chip");
       out.steps.awayAfter = text("#ctShift .ct-blocks");
 
-      // The existing page still works: both shift cards and the month section are there.
-      out.steps.trackerStillThere = !!q("#wcCard") && !!q("#fhgCard") && !!q("#pshCard") && !!q("#monthSection") && !!q("#endShiftBtn");
-      out.steps.panelAfterMonth = (function () { var m = q("#monthSection"), t = q("#clinicTools"); return !!(m && t && (m.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)); })();
+      // The Work tab sits in the hub's nav and shows only itself; the other tabs still work.
+      out.steps.tabs = [].map.call(document.querySelectorAll(".tabbar button"), function (b) { return b.dataset.tab; });
+      out.steps.workOn = q('.tabbar button[data-tab="work"]').classList.contains("is-on");
+      out.steps.workShown = !q("#work-panel").hidden && q("#main").hidden;
+      out.steps.cardsOutsideMain = !q("#main").contains(q("#clinicTools"));
+      out.steps.title = text("#work-panel h1");
+      q('.tabbar button[data-tab="health"]').click();
+      await wait(300);
+      out.steps.healthShown = q("#work-panel").hidden && !q("#main").hidden && /Health/.test(text("#main"));
+      q('.tabbar button[data-tab="week"]').click();
+      await wait(300);
+      out.steps.weekShown = q("#work-panel").hidden && !q("#main").hidden && text("#main").length > 20;
+      q('.tabbar button[data-tab="work"]').click();
+      await wait(300);
+      out.steps.cardsKept = document.querySelectorAll("#ctShift").length === 1 && document.querySelectorAll("#ctAd .ct-booking").length === 3 && localStorage.getItem("personalhub.activeTab") === "work";
     } catch (e) { out.driverError = String(e && e.stack || e); }
     done();
   })();
@@ -206,7 +223,7 @@ function contentType(file) {
   return "application/octet-stream";
 }
 
-const SUPABASE_SCRIPTS = /  <script src="\.\.\/shared\/supabase-config\.js"><\/script>\n  <script src="https:\/\/cdn\.jsdelivr\.net[^\n]*<\/script>\n  <script src="\.\.\/shared\/supabase-sync\.js"><\/script>\n/;
+const SUPABASE_SCRIPTS = /  <script src="\.\.\/shared\/supabase-config\.js"><\/script>\n  <script src="https:\/\/cdn\.jsdelivr\.net[^\n]*<\/script>\n  <script src="\.\.\/shared\/supabase-sync\.js(?:\?v=\w+)?"><\/script>\n/;
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -219,7 +236,7 @@ function startServer() {
         res.end("not found");
         return;
       }
-      if (/^\/(teleconsult-tracker|clinic)\/index\.html$/.test(rel) && !url.searchParams.has("raw")) {
+      if (/^\/personal-hub\/index\.html$/.test(rel) && !url.searchParams.has("raw")) {
         let html = fs.readFileSync(file, "utf8");
         assert.ok(SUPABASE_SCRIPTS.test(html), "supabase script block not found in " + rel);
         html = html.replace(SUPABASE_SCRIPTS, "");
@@ -263,22 +280,25 @@ function runChrome(url, width, height, extra) {
 function extract(dom) {
   const m = dom.match(/id="e2e-results">([^<]*)</);
   if (!m) throw new Error("no e2e-results in dump");
-  return JSON.parse(Buffer.from(m[1], "base64").toString("utf8"));
+  const out = JSON.parse(Buffer.from(m[1], "base64").toString("utf8"));
+  // The hub saves its own row on start; that is not what these tests are about.
+  out.pushes = (out.pushes || []).filter((a) => a !== "personalhub");
+  return out;
 }
 
 let env;
 before(async () => { env = await startServer(); });
 after(() => { env.server.close(); });
 
-for (const page of ["/teleconsult-tracker/index.html", "/clinic/index.html"]) {
-  test(`shift check and Air Doctor work inside ${page}`, async () => {
+for (const page of ["/personal-hub/index.html"]) {
+  test(`shift check and Air Doctor work on the Work tab of ${page}`, async () => {
     const r = extract(await runChrome(`http://127.0.0.1:${env.port}${page}`, 1000, 1400));
     const s = r.steps;
     assert.equal(r.driverError, undefined, r.driverError);
     assert.deepEqual(r.errors, [], "page errors");
 
     // Calendar read in 28-day windows from the 1st of this month.
-    assert.deepEqual(r.calls.filter((c) => c.startsWith("personal-calendar")), ["personal-calendar:2026-12-01", "personal-calendar:2026-12-29", "personal-calendar:2027-01-26", "personal-calendar:2027-02-23"]);
+    assert.deepEqual(r.calls.filter((c) => c.startsWith("personal-calendar:2")), ["personal-calendar:2026-12-01", "personal-calendar:2026-12-29", "personal-calendar:2027-01-26", "personal-calendar:2027-02-23"]);
 
     // Shift check: three months, WC and FHG side by side, away warning, Parkway action.
     assert.equal(s.monthCount, 3);
@@ -324,16 +344,23 @@ for (const page of ["/teleconsult-tracker/index.html", "/clinic/index.html"]) {
     for (const word of ["Please find", "Regards", "Tan Ah Kow", "Invoice"]) assert.equal(stored.includes(word), false, word);
     assert.equal(r.rows.clinicshift.away.length, 1);
     assert.deepEqual(Object.keys(r.rows.clinicshift.parkwayTold), ["2027-01-15"]);
-    assert.deepEqual(Object.keys(r.rows).sort(), ["airdoctor", "clinicshift"]); // no other app_state row is written
+    // Besides the hub's own row, no other app_state row is written.
+    assert.deepEqual(Object.keys(r.rows).filter((k) => k !== "personalhub").sort(), ["airdoctor", "clinicshift"]);
 
-    // The tracker itself is intact and the cards sit under "This month".
-    assert.equal(s.trackerStillThere, true);
-    assert.equal(s.panelAfterMonth, true);
+    // The tab: one new "Work" tab, shown on its own, the other tabs unaffected.
+    assert.deepEqual(s.tabs, ["week", "work", "health", "diary", "workout", "money", "budget"]);
+    assert.equal(s.workOn, true);
+    assert.equal(s.workShown, true);
+    assert.equal(s.cardsOutsideMain, true);
+    assert.equal(s.title, "Work");
+    assert.equal(s.healthShown, true);
+    assert.equal(s.weekShown, true);
+    assert.equal(s.cardsKept, true);
   });
 }
 
 test("away days, bookings and Parkway ticks that arrive by themselves are shown and can be overridden", async () => {
-  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?auto=1`, 1000, 1400));
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/personal-hub/index.html?auto=1`, 1000, 1400));
   const s = r.steps;
   assert.equal(r.driverError, undefined, r.driverError);
   assert.deepEqual(r.errors, []);
@@ -365,13 +392,13 @@ test("away days, bookings and Parkway ticks that arrive by themselves are shown 
 });
 
 test("an older calendar function (no autoAway) still works", async () => {
-  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?noroster=1`, 1000, 1400));
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/personal-hub/index.html?noroster=1`, 1000, 1400));
   assert.equal(r.driverError, undefined, r.driverError);
   assert.doesNotMatch(r.steps.shiftText, /Fri 11 Dec\s*S4K closed|Fri 8 Jan\s*Leave/);
 });
 
 test("if the cloud row cannot be read, nothing is pushed over it and the booking is kept on the device", async () => {
-  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?failread=1`, 1000, 1400));
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/personal-hub/index.html?failread=1`, 1000, 1400));
   assert.equal(r.driverError, undefined, r.driverError);
   assert.deepEqual(r.errors, []);
   assert.equal(r.steps.bookingCount, 1);
@@ -381,7 +408,7 @@ test("if the cloud row cannot be read, nothing is pushed over it and the booking
 });
 
 test("without the roster secret the card keeps the old wording", async () => {
-  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?noroster=1`, 1000, 1400));
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/personal-hub/index.html?noroster=1`, 1000, 1400));
   assert.equal(r.driverError, undefined, r.driverError);
   assert.deepEqual(r.errors, []);
   assert.match(r.steps.adText, /On duty: you/);
@@ -391,7 +418,7 @@ test("without the roster secret the card keeps the old wording", async () => {
 });
 
 test("if the calendar cannot be read, the shift check says so and Air Doctor still works", async () => {
-  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/teleconsult-tracker/index.html?nocal=1`, 1000, 1400));
+  const r = extract(await runChrome(`http://127.0.0.1:${env.port}/personal-hub/index.html?nocal=1`, 1000, 1400));
   assert.equal(r.driverError, undefined, r.driverError);
   assert.match(r.steps.shiftText, /Could not read the calendar/);
   assert.equal(r.steps.bookingCount, 1);
@@ -399,17 +426,24 @@ test("if the calendar cannot be read, the shift check says so and Air Doctor sti
   assert.ok(r.pushes.includes("airdoctor"));
 });
 
-test("both pages load the new scripts and mount point", () => {
-  for (const file of ["teleconsult-tracker/index.html", "clinic/index.html"]) {
-    const html = fs.readFileSync(path.join(ROOT, file), "utf8");
-    assert.match(html, /id="clinicTools"/);
-    for (const name of ["shift-check.js", "airdoctor.js", "clinic-tools.js"]) assert.match(html, new RegExp(name + "\\?v=\\d{8}"));
-    // The modules must load before script.js, which mounts the cards.
-    assert.ok(html.indexOf("clinic-tools.js") < html.indexOf("teleconsult-tracker/script.js") || html.indexOf("clinic-tools.js") < html.indexOf('"script.js'));
+test("the Work tab loads its scripts in order, and the Clinic app no longer has these sections", () => {
+  const hub = fs.readFileSync(path.join(ROOT, "personal-hub/index.html"), "utf8");
+  assert.match(hub, /<section id="work-panel"[^>]*hidden>[\s\S]*?<div id="clinicTools"><\/div>[\s\S]*?<\/section>/);
+  assert.ok(hub.indexOf('id="work-panel"') > hub.indexOf('id="main"'), "the panel sits beside main, not inside it");
+  let last = hub.indexOf("tasks.js");
+  for (const name of ["shift-check.js", "airdoctor.js", "clinic-tools.js", "script.js?v="]) {
+    const at = hub.indexOf(name);
+    assert.ok(at > last, name + " loads in order, before script.js");
+    last = at;
   }
-  const a = fs.readFileSync(path.join(ROOT, "teleconsult-tracker/index.html"), "utf8");
-  const b = fs.readFileSync(path.join(ROOT, "clinic/index.html"), "utf8");
-  const ver = (h, n) => h.match(new RegExp(n + "\\?v=(\\d{8}\\w*)"))[1];
-  for (const n of ["shift-check.js", "airdoctor.js", "clinic-tools.js", "style.css"]) assert.equal(ver(a, n), ver(b, n), n + " cache-bust differs between the two pages");
-  assert.equal(ver(a, "script.js"), ver(b, "teleconsult-tracker/script.js"));
+  for (const name of ["shift-check.js", "airdoctor.js", "clinic-tools.js", "work.css"]) assert.match(hub, new RegExp(name + "\\?v=\\d{8}\\w*"));
+  const script = fs.readFileSync(path.join(ROOT, "personal-hub/script.js"), "utf8");
+  assert.match(script, /ClinicTools\.mount\(document\.getElementById\("clinicTools"\)\)/);
+  for (const file of ["teleconsult-tracker/index.html", "clinic/index.html", "teleconsult-tracker/script.js", "teleconsult-tracker/style.css"]) {
+    const body = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.doesNotMatch(body, /clinicTools|ClinicTools|clinic-tools|shift-check|airdoctor\.js|\.ct-|clinicshift|"airdoctor"/, file + " has no shift check or Air Doctor left");
+  }
+  for (const file of ["teleconsult-tracker", "clinic"]) {
+    for (const gone of ["shift-check.js", "airdoctor.js", "clinic-tools.js"]) assert.equal(fs.existsSync(path.join(ROOT, file, gone)), false, file + "/" + gone + " moved to personal-hub");
+  }
 });
