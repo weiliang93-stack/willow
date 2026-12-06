@@ -319,83 +319,20 @@
     return set.size;
   }
 
-  // ---- Renewals --------------------------------------------------------
-  // Dates only. Amounts, policy numbers and document numbers are never read.
-  function renewalsView(personal, family, today) {
-    const items = [];
-    const add = (id, title, date, source, sub) => {
-      if (!isISODate(date)) return;
-      items.push({ id, title, date, source, sub: sub || "", days: diffDays(today, date) });
-    };
-    const policies = family && family.insurance && Array.isArray(family.insurance.policies) ? family.insurance.policies : [];
-    for (const [i, p] of policies.entries()) {
-      if (!p || p.person !== "Wei Liang" || String(p.status || "active").toLowerCase() !== "active") continue;
-      add(`ins-${i}`, p.name, p.nextDue, "insurance", [p.category, p.frequency].filter(Boolean).join(" · "));
-    }
-    const mine = personal && Array.isArray(personal.renewals) ? personal.renewals : [];
-    for (const r of mine) {
-      if (!r) continue;
-      add(r.id, r.title, r.date, "personal", r.notes || "");
-      const item = items[items.length - 1];
-      if (item && item.id === r.id && isISODate(r.date)) {
-        item.action = typeof r.action === "string" ? r.action.trim() : "";
-        item.auto = r.auto === true;
-      }
-    }
-    items.sort((a, b) => a.date.localeCompare(b.date));
-    const undated = [];
-    for (const r of mine) if (r && !isISODate(r.date)) undated.push({ ...r, source: "personal" });
-    for (const p of policies) {
-      if (p && p.person === "Wei Liang" && String(p.status || "active").toLowerCase() === "active" && !isISODate(p.nextDue)) {
-        undated.push({ id: `ins-${p.name}`, title: p.name, source: "insurance" });
-      }
-    }
-    return {
-      past: items.filter((x) => x.days < 0),
-      soon: items.filter((x) => x.days >= 0 && x.days <= 60),
-      later: items.filter((x) => x.days > 60),
-      undated,
-    };
-  }
-
-  // ---- Week briefing ---------------------------------------------------
-  // Mirrors the 07:00 brief: what needs him first, then today in time order.
-  // Built only from what the hub already has: the calendar events, Today's
-  // tasks and the renewals in this row. Nothing here is a separate list.
-  const NEEDS_RENEWAL_DAYS = 30;
-  function briefingView(input) {
-    const { events, tasks, renewals, today } = input || {};
-    const needs = [];
-    const view = renewalsView({ renewals: Array.isArray(renewals) ? renewals : [] }, null, today);
-    for (const r of view.past.concat(view.soon)) {
-      if (r.auto && r.days >= 0) continue;
-      if (r.days > NEEDS_RENEWAL_DAYS) continue;
-      needs.push({ kind: "renewal", id: r.id, title: r.title, action: r.action || "", date: r.date, days: r.days });
-    }
+  // ---- Today's agenda on the Week tab ---------------------------------
+  // Work events for today, all-day first, then by start time. The old
+  // "Needs you" list (renewals and a count of open tasks) is gone: open
+  // tasks already sit in Today's tasks, and renewals moved to Google Tasks.
+  function todayAgenda(events, today) {
     const weeks = workWeeks(events, today);
     const days = weeks.reduce((all, w) => all.concat(w.days), []);
     const todayDay = days.find((d) => d.date === today);
-    const tomorrowDay = days.find((d) => d.date === addDays(today, 1));
-    for (const d of [todayDay, tomorrowDay]) {
-      if (!d) continue;
-      const clashes = d.items.filter((e) => e.clash);
-      if (clashes.length) needs.push({ kind: "clash", date: d.date, labels: clashes.map((e) => e.label) });
-    }
-    let taskLine = null;
-    if (tasks && tasks.status === "ready") {
-      const open = (tasks.items || []).filter((t) => !t.done);
-      const overdue = open.filter((t) => t.overdueDays > 0).length;
-      if (open.length) taskLine = { kind: "tasks", open: open.length, overdue };
-    }
-    if (taskLine) needs.push(taskLine);
-    const todayItems = todayDay
+    return todayDay
       ? todayDay.items.slice().sort((a, b) => {
           if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
           return String(a.start || "").localeCompare(String(b.start || ""));
         })
       : [];
-    const upcoming = view.soon.concat(view.later).filter((r) => !needs.some((n) => n.kind === "renewal" && n.id === r.id));
-    return { needs, today: todayItems, renewals: view, upcoming };
   }
 
   // ---- Labs ------------------------------------------------------------
@@ -463,8 +400,7 @@
     recoveryView,
     strengthView,
     trainingDays,
-    renewalsView,
-    briefingView,
+    todayAgenda,
     labsView,
     MEAL_TALLY_WINDOW,
     mealTallyOn,

@@ -87,28 +87,6 @@ test("strength reads the top set per day from the training log", () => {
   assert.equal(L.trainingDays(log, TODAY, 28), 2, "23 and 24 Nov; October is outside 4 weeks");
 });
 
-test("renewals: his own policies only, no car, no amounts or numbers", () => {
-  const family = {
-    car: { model: "Example car", coeExpiry: "2034-01-01", roadTax: { end: "2026-11-01", amount: 500 }, insurance: { end: "2026-12-10", insurer: "Example Insurer", premium: 1000 } },
-    insurance: {
-      policies: [
-        { name: "Health plan", person: "Wei Liang", status: "active", nextDue: "2026-12-04", category: "Health", frequency: "monthly", premium: 50 },
-        { name: "Old plan", person: "Wei Liang", status: "cancelled", nextDue: "2026-12-01" },
-        { name: "Spouse plan", person: "Zhen Ling", status: "active", nextDue: "2026-12-02" },
-        { name: "Term life", person: "Wei Liang", status: "active", nextDue: null },
-      ],
-    },
-  };
-  const personal = { renewals: [{ id: "r1", title: "Passport expiry", date: "" }, { id: "r2", title: "Course renewal", date: "2027-11-01" }] };
-  const v = L.renewalsView(personal, family, TODAY);
-  assert.deepEqual(v.past, []);
-  assert.deepEqual(v.soon.map((x) => x.id), ["ins-0"]);
-  assert.deepEqual(v.later.map((x) => x.id), ["r2"]);
-  assert.deepEqual(v.undated.map((x) => x.title), ["Passport expiry", "Term life"]);
-  const text = JSON.stringify(v);
-  assert.ok(!text.includes("Spouse") && !text.includes("Old plan"));
-  assert.ok(!/premium|amount|1000|500|car-coe|car-roadtax|car-insurance/.test(text));
-});
 
 test("a multi-day trip shows as away, badminton stays on the week, next shift is after it", () => {
   const events = [];
@@ -194,6 +172,9 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261207a/);
+  assert.match(html, /script\.js\?v=20261208/);
+  assert.match(html, /logic\.js\?v=20261208/);
+  assert.match(html, /style\.css\?v=20261208/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
@@ -275,44 +256,15 @@ test("renewals data is kept in the row even though the tab is gone", () => {
   assert.doesNotMatch(script, /delete s\.renewals|s\.renewals = \[\]/);
 });
 
-test("week briefing: needs you first (renewals with their next action, clashes, open tasks), then today in time order", () => {
-  const renewals = [
-    { id: "r1", title: "Store card", date: "2026-11-20", action: "Use it once" },
-    { id: "r2", title: "Policy A", date: "2026-12-20", action: "Check the portal and pay" },
-    { id: "r3", title: "Policy B", date: "2026-12-10", action: "GIRO; act only if it fails", auto: true },
-    { id: "r4", title: "Licence", date: "2027-03-31", action: "Do the course" },
-    { id: "r5", title: "No date" },
-  ];
+test("today's agenda is all-day first, then by start time, and ignores other days", () => {
   const events = [
     { date: TODAY, start: "14:00", end: "18:00", kind: "tm-wc", label: "WC TM" },
     { date: TODAY, start: "09:00", end: "13:00", kind: "clinic", label: "Clinic" },
     { date: TODAY, allDay: true, kind: "off", label: "Off" },
-    { date: L.addDays(TODAY, 1), start: "09:00", end: "12:00", kind: "clinic", label: "Clinic" },
-    { date: L.addDays(TODAY, 1), start: "10:00", end: "11:00", kind: "locum", label: "Locum" },
+    { date: L.addDays(TODAY, 1), start: "09:00", end: "12:00", kind: "clinic", label: "Tomorrow clinic" },
   ];
-  const tasks = { status: "ready", items: [{ overdueDays: 3, done: false }, { overdueDays: 0, done: false }, { overdueDays: 0, done: true }] };
-  const view = L.briefingView({ events, tasks, renewals, today: TODAY });
-  assert.deepEqual(view.needs.map((n) => n.kind), ["renewal", "renewal", "clash", "tasks"]);
-  assert.equal(view.needs[0].id, "r1", "overdue first");
-  assert.equal(view.needs[0].action, "Use it once");
-  assert.equal(view.needs[0].days, -5);
-  assert.equal(view.needs[1].id, "r2");
-  assert.ok(!view.needs.some((n) => n.id === "r3"), "automatic renewals stay out until overdue");
-  assert.ok(!view.needs.some((n) => n.id === "r4"), "more than 30 days out stays in the list below");
-  assert.equal(view.needs[2].date, L.addDays(TODAY, 1));
-  assert.deepEqual(view.needs[3], { kind: "tasks", open: 2, overdue: 1 });
-  assert.deepEqual(view.today.map((e) => e.label), ["Off", "Clinic", "WC TM"]);
-  assert.deepEqual(view.upcoming.map((r) => r.id), ["r3", "r4"]);
-  assert.equal(view.renewals.undated.length, 1);
-  const quiet = L.briefingView({ events: [], tasks: { status: "loading", items: [] }, renewals: [], today: TODAY });
-  assert.deepEqual(quiet.needs, []);
-  assert.deepEqual(quiet.today, []);
-});
-
-test("week briefing: an automatic renewal that is overdue does need him", () => {
-  const view = L.briefingView({ events: [], tasks: null, renewals: [{ id: "a", title: "GIRO policy", date: "2026-11-20", action: "Check it went through", auto: true }], today: TODAY });
-  assert.equal(view.needs.length, 1);
-  assert.equal(view.needs[0].id, "a");
+  assert.deepEqual(L.todayAgenda(events, TODAY).map((e) => e.label), ["Off", "Clinic", "WC TM"]);
+  assert.deepEqual(L.todayAgenda([], TODAY), []);
 });
 
 test("labs view: trends over time, newest last, with the recheck date", () => {
@@ -343,16 +295,15 @@ test("meal tally entry point is on only from 14 Dec 2026 to 4 Jan 2027", () => {
   assert.deepEqual(L.MEAL_TALLY_WINDOW, diary.WINDOW, "hub and diary use the same window");
 });
 
-test("Week and Health wiring: briefing above the hero, renewals section, labs and the tally button", () => {
+test("Week and Health wiring: today above the hero, no Needs you or renewals UI, labs and the tally button", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
-  assert.match(script, /\$\{header\("Work week"\)\}\$\{briefingHtml\(brief, day\)\}\$\{hero\}/);
-  assert.match(script, /L\.briefingView\(\{ events, tasks, renewals: state\.renewals, today: day \}\)/);
-  assert.match(script, /renewalsSection\(brief\)/);
-  assert.match(script, /Nothing needs you this morning\./);
-  assert.match(script, /field\("action", "text", "Next action", item\.action\)/);
+  assert.match(script, /\$\{header\("Work week"\)\}\$\{todayHtml\(todayItems, day\)\}\$\{hero\}/);
+  assert.match(script, /L\.todayAgenda\(events, day\)/);
+  assert.doesNotMatch(script, /sectionHead\("Needs you"\)|renewalsSection|briefingHtml|briefingView|Nothing needs you this morning|Renewals and key dates|data-edit="renewal"/);
   assert.match(script, /sectionHead\("Labs"/);
   assert.match(script, /No lab results saved yet\./);
   assert.match(script, /data-meal-tally/);
   assert.match(script, /#meal-tally/);
   assert.doesNotMatch(script, /pullState\(\s*["']diary["']/, "the hub still never reads the diary row");
 });
+

@@ -12,9 +12,9 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Seven tabs, in this
 | Money | The read-only summary cards (savings and investments, IBKR holdings, bucket list amounts, miles) and the Sync now button. | `money.*` snapshots in this app's own row |
 | Budget | The existing expense tracker, embedded unchanged in its own tab (it used to sit under the Money cards). | `../expense-tracker/` iframe; that app owns the `expenses` row |
 
-The Renewals tab was removed from the page at Wei Liang's request. The `renewals` in the row now show on the Week tab instead (see Week below); `docs` are still kept in the row but not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
+The Renewals tab and the Week tab's **Needs you** card are gone. Dates that used to live in `state.renewals` now live in Google Tasks (for example "Renew passport"); the `renewals` key is still kept in the row so a whole-state save never drops it, but the page no longer shows or edits it. `docs` are still kept in the row but not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
 
-**Week** mirrors the 07:00 brief, built only from what the hub already has: **Needs you** first (renewals due within 30 days, or overdue, led by their next action; renewals marked `auto` only once they are overdue; overlapping shifts today or tomorrow; a count of open tasks), then **Today** in time order, then the next-shift card, Today's tasks, the two weeks, and **Renewals and key dates** (every dated renewal with its next action, plus add and edit).
+**Week** shows **Today** in time order, then the next-shift card, **Today's tasks** (open Google Tasks due today or overdue, with an open count and Refresh), and the two weeks. A future-dated task appears here once it is due or overdue.
 
 **Health** adds **Labs**: the recheck date and one trend line per marker from `health.labs`. It shows an empty state until results are added. From 14 Dec 2026 to 4 Jan 2027 a **Meal tally** card opens the Diary tab at its tally panel (`diary-app/meal-tally.js`); both hide after 4 Jan.
 
@@ -25,7 +25,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
 ## Files
 
 - `index.html` — shell and tabs. Loads `../family-hub/style.css` for the shared look, then `style.css` for additions. Bump `?v=` on every change.
-- `logic.js` — dates, shift classification and clashes, scans, strength, renewals. No network.
+- `logic.js` — dates, shift classification and clashes, scans, strength, today's agenda. No network.
 - `money.js` — everything for the Money tab's summary cards: reshapes the `money.*` snapshots, formats figures, builds the card HTML and the Sync now bar. All money code lives here and nowhere else (`script.js` only holds the click handler).
 - `money.test.cjs` — `node --test personal-hub/money.test.cjs` (fictional data)
 - `tasks.js` — the Today's tasks card: reshapes the `personalhub-tasks` reply, builds the card and the Add task form, tick, add and error wording. `tasks.test.cjs` tests it (fictional data).
@@ -59,7 +59,7 @@ Sign in with the existing willow Supabase account (same as the other apps).
   "health": { "scans": [{ "date": "2026-01-02", "weightKg": 70.0, "bodyFatPct": 14.0, "leanKg": 60.0, "source": "Apple Health" }],
     "dashboardUrl": "https://…", "sheetUrl": "https://…",
     "labs": { "recheck": { "date": "2027-01-01", "note": "" }, "markers": [{ "name": "Example marker", "unit": "mmol/L", "results": [{ "date": "2026-01-01", "value": 0 }] }] } },
-  "renewals": [{ "id": "r-passport", "title": "Passport expiry", "date": "", "action": "Next step, shown on Week", "auto": false, "notes": "" }],
+  "renewals": [],
   "docs": [{ "id": "d1", "title": "Folder", "subtitle": "Drive", "url": "https://drive.google.com/…" }]
 }
 ```
@@ -79,7 +79,7 @@ The Money tab also reads `money` (written by SQL only, same style as scans):
 
 Every number may be `null`; the card then says "Not available". `expiry` is an ISO date or the sheet's own text (for example `NIL`).
 
-Edit in the app: full scans and renewals (title, date, next action, note). `auto: true` (a renewal that happens on its own, e.g. GIRO) and `health.labs` are set by SQL. Drive links stay in the row but are no longer shown. The work snapshot is read-only on the page. Insurance dates are read from the Family Hub, not stored here.
+Edit in the app: full scans. `health.labs` is set by SQL. Drive links stay in the row but are no longer shown. The work snapshot is read-only on the page. The `renewals` key is kept but not shown or edited here.
 
 ## Recovery (`health.recovery`)
 
