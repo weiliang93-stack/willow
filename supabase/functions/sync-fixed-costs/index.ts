@@ -1,18 +1,19 @@
 // One-way daily copy of TeoLoh Financial Planning into the family hub.
 // The sheet is the master. This function only reads it. It never writes
-// to Google. One run copies two keys, each with its own jsonb_set:
+// to Google. One run copies three keys, each with its own jsonb_set:
 //   Saving/Spending → familyhub.state.fixedCosts
 //   Insurance       → familyhub.state.insurance
+//   Balances        → familyhub.state.netWorth (household + per person)
 // A failure in one does not skip the other. The HTTP status is 500 if
 // either part failed, so the cron still shows the error.
 //
 // Trigger: pg_cron net.http_post, verify_jwt off, header x-webhook-secret
 // equal to DB_WEBHOOK_SECRET. Schedule 0 21 * * * UTC (~05:00 Asia/Singapore).
 // The cron itself is added in the dashboard or SQL editor, not in git.
-// There is no second cron for insurance.
+// There is no second cron for insurance or net worth.
 //
-// Before the first insurance run, re-apply shared/sync-fixed-costs.sql so
-// set_familyhub_insurance exists. set_familyhub_fixed_costs is unchanged.
+// Before the first run of this version, re-apply shared/sync-fixed-costs.sql
+// so set_familyhub_net_worth exists (the other two are unchanged).
 //
 // Required secrets, already used by the other sheet jobs:
 //   GOOGLE_SERVICE_ACCOUNT_EMAIL
@@ -26,6 +27,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
 import { parseInsurance } from "./insurance.ts";
+import { parseNetWorth } from "./networth.ts";
 import { parseFixedMonthlyExpense } from "./parse.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID")!;
@@ -36,6 +38,8 @@ const SERVICE_ACCOUNT_KEY = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY")!.
 const SHEET_ID = "1JboHp21d8kCjBpLLxrCV0Q1Ok5hgbrSLYlxK3yb4tkY";
 const COSTS_TAB = "Saving/Spending";
 const INSURANCE_TAB = "Insurance";
+const BALANCES_TAB = "Balances";
+const BALANCES_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit#gid=1365299984`;
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -113,6 +117,23 @@ Deno.serve(async (req) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error(message);
     notes.push(`insurance failed: ${message}`);
+  }
+
+  try {
+    const syncedAt = new Date().toISOString();
+    const snapshot = parseNetWorth(await readGrid(accessToken, BALANCES_TAB), BALANCES_URL, syncedAt);
+    const { error } = await supabase.rpc("set_familyhub_net_worth", {
+      target_user: USER_ID,
+      snapshot,
+    });
+    if (error) throw new Error(error.message);
+    // Dates only in logs, never amounts.
+    notes.push(`synced net worth as of ${snapshot.asOf}`);
+  } catch (err) {
+    failed = true;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(message);
+    notes.push(`net worth failed: ${message}`);
   }
 
   return new Response(notes.join("; "), { status: failed ? 500 : 200 });

@@ -519,7 +519,7 @@ function netWorthHtml() {
   const view = L.netWorthView(state.netWorth);
   if (!view) return `<section class="card budget-card"><h2>Household net worth</h2><p class="empty-copy">Net worth not loaded yet.</p></section>`;
   return `<section class="card budget-card">
-    <div class="section-head"><h2>Household net worth</h2>${view.sourceUrl ? sheetLink(view.sourceUrl, "Open Household Ledger Data") : ""}</div>
+    <div class="section-head"><h2>Household net worth</h2>${view.sourceUrl ? sheetLink(view.sourceUrl, "Open Balances sheet") : ""}</div>
     ${view.asOf ? `<p class="lede">As of ${esc(L.formatDayMonthYear(view.asOf))}</p>` : ""}
     ${view.total === null ? "" : `<div class="figure">${esc(L.formatMoney(view.total))}</div>`}
     ${view.byPerson.map((person) => moneyLine(person.name, person.amount)).join("")}

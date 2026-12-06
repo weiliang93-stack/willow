@@ -15,8 +15,9 @@ spend is read-only: `type === "combined"` against `combinedMonthlyBudget`,
 with a link to the Household Expenses sheet. Fixed monthly costs are a
 read-only copy of the TeoLoh sheet, written only by `sync-fixed-costs`
 into `state.fixedCosts`, and the Insurance tab into `state.insurance`
-(no policy numbers, in the app or in git). Condo, car, childcare, net
-worth, annual dates, and folder links are further fields on that row.
+(no policy numbers, in the app or in git), and the Balances tab into
+`state.netWorth`. Condo, car, childcare, annual dates, and folder links
+are further hand-edited fields on that row.
 Children live on `state.kids`, migrated from the older `state.anya` keys.
 It may `pullState("expenses")`
 and `pullState("expenses_automation")` and must never push those rows.
