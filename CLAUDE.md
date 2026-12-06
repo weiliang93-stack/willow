@@ -457,7 +457,7 @@ without the user needing to re-explain anything — read this first.
       one, else `parkwayEmail`.
     - *Air Doctor.* `app_state` app `airdoctor` (own row):
       `{version, bookings: {"<ref>": {ref, date, time, covered, steps:
-      {visit, draft, send, confirm, paid → ISO date}, updatedAt} |
+      {visit, draft, send, confirm, paid, plato → ISO date}, updatedAt} |
       {ref, deleted, updatedAt}}, settings: {financeTo, signOff}}`. **No patient
       names or identifiers anywhere**: the ref is 5–8 digits only, there
       is no free-text field, and `normalizeState` rebuilds every record
@@ -473,7 +473,7 @@ without the user needing to re-explain anything — read this first.
       then invoices after, "Clinic covered" defaults on for such days;
       the **named duty doctor** comes from the clinic roster calendar, see
       *Duty roster* below, and without it the text is the generic wording),
-      the five-step checklist per ref, "still open from earlier" and
+      the six-step checklist per ref (visit, draft, send, confirm, paid, then Record payment in Plato), "still open from earlier" and
       "coming up". **Draft email** builds subject/body from the refs on
       click (`draftEmail`), shows it with Copy and Open-in-mail, and
       keeps it only in a variable until Close — never stored, never

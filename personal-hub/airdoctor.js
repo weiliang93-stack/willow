@@ -2,7 +2,7 @@
 //
 // Privacy rule: nothing about a patient is ever read, typed, stored or shown.
 // A booking is its Air Doctor reference number (digits only), a date, an
-// optional time, a "clinic covered" flag and five checklist dates. Every
+// optional time, a "clinic covered" flag and six checklist dates. Every
 // function that accepts stored data rebuilds the record from those fields
 // only, so stray fields (a name pasted into a note, say) are dropped.
 //
@@ -25,6 +25,7 @@
     { key: "send", label: "Send invoice" },
     { key: "confirm", label: "Confirm visit in Air Doctor system" },
     { key: "paid", label: "Payment received" },
+    { key: "plato", label: "Record payment in Plato" },
   ];
   const STEP_KEYS = STEPS.map((s) => s.key);
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
