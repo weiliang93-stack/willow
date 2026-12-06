@@ -140,6 +140,28 @@ test("who is on duty: you, or the clinic cover (invoice after) when he is away",
   assert.match(away.text, /invoice after/);
 });
 
+test("on duty names the roster doctor when there is one and falls back to the old text when there is not", () => {
+  const base = { inspire: false, unavailable: false, labels: [] };
+  assert.deepEqual(AD.onDuty({ ...base, duty: { kind: "doctor", name: "AB" } }), { who: "you", name: "AB", text: "On duty: AB." });
+  assert.equal(AD.onDuty({ ...base, inspire: true, duty: { kind: "doctor", name: "AB" } }).text, "On duty: AB.");
+  assert.equal(AD.onDuty({ ...base, duty: { kind: "locum", name: "Zed Locum" } }).text, "On duty: Zed Locum (locum).");
+  const away = { ...base, unavailable: true, labels: ["Example trip"] };
+  const covered = AD.onDuty({ ...away, duty: { kind: "locum", name: "Zed Locum" } });
+  assert.equal(covered.who, "cover");
+  assert.equal(covered.name, "Zed Locum");
+  assert.equal(covered.text, "On duty: Zed Locum (clinic cover). You are away (Example trip); invoice after.");
+  assert.equal(AD.onDuty({ ...away, inspire: true, duty: { kind: "doctor", name: "CD" } }).who, "cover"); // away beats a stale Inspire event
+  assert.match(AD.onDuty({ ...away, duty: { kind: "needed", name: "" } }).text, /^On duty: cover not arranged yet\. You are away/);
+  assert.equal(AD.onDuty({ ...base, duty: { kind: "closed", name: "" } }).text, "Clinic closed");
+  for (const kind of ["unclear", "needed"]) assert.equal(AD.onDuty({ ...base, duty: { kind, name: "" } }).name, "");
+  // no roster, or a roster entry with no usable name: the previous text
+  assert.equal(AD.onDuty({ ...base, duty: null }).text, "On duty: you");
+  assert.equal(AD.onDuty({ ...base, inspire: true, duty: null }).text, "On duty: you (Inspire Medical day)");
+  assert.equal(AD.onDuty({ ...base, duty: { kind: "unclear", name: "" } }).text, "On duty: you");
+  assert.match(AD.onDuty({ ...away, duty: null }).text, /^On duty: clinic cover\. You are away \(Example trip\); invoice after\.$/);
+  assert.equal(AD.onDuty({ ...base, duty: { kind: "doctor", name: "" } }).name, "");
+});
+
 test("the draft email is built on demand from refs only and is not part of the state", () => {
   const one = AD.draftEmail(["123456"], { to: "billing@example.com", signOff: "Dr Example Name" });
   assert.deepEqual(one, {

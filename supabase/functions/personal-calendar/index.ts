@@ -11,6 +11,11 @@
 // private appointments never reach the browser. No event descriptions,
 // locations or attendees are returned.
 //
+// Optional duty roster (for the Clinic's Air Doctor card): secret
+//   INSPIRE_ROSTER_ICS_URL = the roster calendar's "Secret address in iCal format"
+// It is read only when the caller sends { roster: true }, and only the duty
+// label per date is returned (roster.ts).
+//
 // Deploy only after the PR is merged and Wei Liang says go:
 //   supabase functions deploy personal-calendar --project-ref fozipnpmmjmmlthkdplf
 // Then add the secret in the dashboard (Edge Functions → Secrets):
@@ -19,10 +24,14 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { parseIcs } from "../family-calendar/parse.ts";
 import { toWorkEvents } from "./classify.ts";
+import { dutyByDate } from "./roster.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const ICS_URL = (Deno.env.get("PERSONAL_CAL_ICS_URL") || "").trim();
 const DAYS = 28;
+// Optional second calendar: the clinic duty roster (all-day, one event a
+// day). Only read when the caller sends { roster: true }; see roster.ts.
+const ROSTER_ICS_URL = (Deno.env.get("INSPIRE_ROSTER_ICS_URL") || "").trim();
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -67,9 +76,11 @@ Deno.serve(async (req) => {
   // 28 days from this Monday covers this week, next week, a two-week
   // trip, and the next shift after it. parseIcs caps at 31 days.
   let from = singaporeMonday();
+  let wantRoster = false;
   try {
     const body = await req.json();
     if (body && typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from)) from = body.from;
+    wantRoster = !!(body && body.roster === true);
   } catch (_err) {
     /* empty body means "from this Monday" */
   }
@@ -79,7 +90,28 @@ Deno.serve(async (req) => {
     if (!response.ok) return jsonResponse(502, { connected: false, error: "calendar fetch failed", events: [] });
     const text = await response.text();
     if (text.length > 8_000_000) return jsonResponse(502, { connected: false, error: "calendar feed is too large", events: [] });
-    return jsonResponse(200, { connected: true, from, days: DAYS, events: toWorkEvents(parseIcs(text, from, DAYS)) });
+    const result: Record<string, unknown> = { connected: true, from, days: DAYS, events: toWorkEvents(parseIcs(text, from, DAYS)) };
+    if (wantRoster) {
+      // Additive: callers that do not ask never see these keys. A roster
+      // problem never fails the calendar read.
+      if (!ROSTER_ICS_URL) result.rosterStatus = "not_configured";
+      else if (!allowedIcsUrl(ROSTER_ICS_URL)) result.rosterStatus = "bad_url";
+      else {
+        try {
+          const rosterResponse = await fetch(ROSTER_ICS_URL, { redirect: "follow", signal: AbortSignal.timeout(8000) });
+          const rosterText = rosterResponse.ok ? await rosterResponse.text() : "";
+          if (!rosterResponse.ok || rosterText.length > 8_000_000) result.rosterStatus = "unreachable";
+          else {
+            result.roster = dutyByDate(parseIcs(rosterText, from, DAYS));
+            result.rosterStatus = "ok";
+          }
+        } catch (_err) {
+          console.error("personal-calendar roster fetch failed");
+          result.rosterStatus = "unreachable";
+        }
+      }
+    }
+    return jsonResponse(200, result);
   } catch (_err) {
     console.error("personal-calendar fetch failed");
     return jsonResponse(502, { connected: false, error: "calendar fetch failed", events: [] });

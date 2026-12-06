@@ -242,3 +242,30 @@ test("holiday table covers 2026 and 2027 observed days", () => {
   assert.equal(SC.HOLIDAYS["2026-12-25"], "Christmas Day");
   for (const date of Object.keys(SC.HOLIDAYS)) assert.equal(SC.isISO(date), true, date);
 });
+
+test("roster duty is attached to day records; bad roster rows are ignored", () => {
+  const roster = [
+    { date: "2027-03-01", kind: "doctor", name: "AB" },
+    { date: "2027-03-02", kind: "locum", name: "Zed Locum" },
+    { date: "2027-03-03", kind: "needed", name: "" },
+    { date: "2027-03-04", kind: "bogus", name: "Nope" },
+    { date: "not a date", kind: "doctor", name: "CD" },
+  ];
+  const d = SC.buildDays("2027-03-01", "2027-03-05", { events: [], roster });
+  assert.deepEqual(d["2027-03-01"].duty, { kind: "doctor", name: "AB" });
+  assert.deepEqual(d["2027-03-02"].duty, { kind: "locum", name: "Zed Locum" });
+  assert.deepEqual(d["2027-03-03"].duty, { kind: "needed", name: "" });
+  assert.equal(d["2027-03-04"].duty, null);
+  assert.equal(d["2027-03-05"].duty, null);
+  assert.equal(SC.buildDays("2027-03-01", "2027-03-01", { events: [] })["2027-03-01"].duty, null);
+});
+
+test("away blocks carry what the roster says about each Inspire day inside them", () => {
+  const events = [trip("2027-03-12"), trip("2027-03-13"), inspire("2027-03-12"), inspire("2027-03-13")];
+  const roster = [{ date: "2027-03-12", kind: "locum", name: "Zed Locum" }];
+  const out = SC.shiftCheck({ today: "2027-03-01", months: 1, events, roster, state: null });
+  assert.deepEqual(out.away[0].inspireCover, [
+    { date: "2027-03-12", duty: { kind: "locum", name: "Zed Locum" } },
+    { date: "2027-03-13", duty: null },
+  ]);
+});

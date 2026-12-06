@@ -230,6 +230,12 @@
   function buildDays(first, last, input) {
     const events = (input && input.events) || [];
     const manual = ((input && input.manualAway) || []).filter((a) => !a.deleted);
+    const duty = new Map();
+    for (const r of (input && input.roster) || []) {
+      if (r && isISO(r.date) && ["doctor", "locum", "needed", "closed", "unclear"].includes(r.kind)) {
+        duty.set(r.date, { kind: r.kind, name: typeof r.name === "string" ? r.name.slice(0, 60) : "" });
+      }
+    }
     const byDate = new Map();
     const seen = new Set();
     for (const e of events) {
@@ -280,6 +286,9 @@
         ],
         wcEvents,
         fhgEvents,
+        // Who the clinic roster says is on duty (null when the roster calendar
+        // is not connected or has nothing for the date).
+        duty: duty.get(date) || null,
       };
     }
     return days;
@@ -435,6 +444,8 @@
           label: labels.join(" + "),
           nDays: b.dates.length,
           inspireDates: b.dates.filter((d) => days[d].inspire),
+          // For those Inspire days: what the roster says about cover (or null).
+          inspireCover: b.dates.filter((d) => days[d].inspire).map((d) => ({ date: d, duty: days[d].duty })),
           status: leadStatus(b.start, b.end, today),
           daysUntil: Math.max(0, diffDays(today, b.start)),
           warnFrom: addDays(b.start, -WARN.openDays),
@@ -480,7 +491,7 @@
     const months = monthsFrom(today, input.months || 3);
     const first = months[0].first;
     const last = months[months.length - 1].last;
-    const days = buildDays(first, last, { events: input.events, manualAway: input.state ? normalizeState(input.state).away : [] });
+    const days = buildDays(first, last, { events: input.events, roster: input.roster, manualAway: input.state ? normalizeState(input.state).away : [] });
     const state = normalizeState(input.state);
     return {
       today,
