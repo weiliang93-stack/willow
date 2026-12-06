@@ -910,7 +910,13 @@ Anya's childcare, `state.childcare`. Upcoming closures join key dates.
 }
 ```
 
-Household net worth on Money, `state.netWorth`. The link text is "Open Household Ledger Data".
+Household net worth on Money, `state.netWorth`. The link text is "Open Balances sheet".
+Synced daily by `sync-fixed-costs` (same 05:00 SGT job as fixed costs and insurance)
+from TeoLoh Financial Planning > Balances: the latest month column where all three
+blocks are filled and Overall Total matches their sum. `byPerson` is Wei Liang,
+Zhen Ling and Joint (each block's Total, CPF included). If no column passes, the
+previous figures stay. Written only through `set_familyhub_net_worth`
+(`shared/sync-fixed-costs.sql`); logs carry the date, never amounts.
 
 ```json
 {

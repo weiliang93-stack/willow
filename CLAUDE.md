@@ -518,11 +518,13 @@ without the user needing to re-explain anything — read this first.
   is `excludedExpenses` with `type === "combined"` this Singapore month,
   against `combinedMonthlyBudget`, with a link to the Household Expenses
   sheet. Fixed monthly costs (`fixedCosts`) and insurance (`insurance`)
-  are read-only in the app. `sync-fixed-costs` copies both from the
-  TeoLoh workbook once a day and writes only those two keys. Policy
-  numbers are not stored. Neither is seeded with real amounts. The same
+  are read-only in the app. `sync-fixed-costs` copies both, plus
+  household net worth (`netWorth`, from the Balances tab), from the
+  TeoLoh workbook once a day and writes only those three keys. Policy
+  numbers are not stored. None is seeded with real amounts. The same
   row can also hold `home` (MCST, warranties, facts), `car` (no plate or
-  policy number), `childcare`, `netWorth`, `annualDates`, and `docLinks`.
+  policy number), `childcare`, `annualDates`, and `docLinks`, which stay
+  hand-edited (no sheet holds them).
   Dates from those blocks join the key-date list. The
   budget bar is the combined household month:
   `excludedExpenses` with `type === "combined"` in the current Singapore
