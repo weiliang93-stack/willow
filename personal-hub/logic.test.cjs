@@ -172,10 +172,10 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261207a/);
-  assert.match(html, /script\.js\?v=20261210/);
-  assert.match(html, /logic\.js\?v=20261210/);
-  assert.match(html, /style\.css\?v=20261210/);
-  assert.match(html, /seed\.js\?v=20261210/);
+  assert.match(html, /script\.js\?v=20261211/);
+  assert.match(html, /logic\.js\?v=20261211/);
+  assert.match(html, /style\.css\?v=20261211/);
+  assert.match(html, /seed\.js\?v=20261211/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
@@ -403,9 +403,9 @@ test("Health wiring: labelled sparks, blood pressure, ankle streak and lab sheet
   assert.match(script, /spark\(scan\.series, "bodyFatPct", \{ labels: "all", format: \(v\) => v\.toFixed\(1\) \}\)/);
   assert.match(script, /spark\(scan\.series, "leanKg", \{ labels: "all", format: \(v\) => v\.toFixed\(1\) \}\)/);
   assert.match(script, /spark\(m\.series, "value", \{ labels: "extrema", format: \(v\) => v\.toFixed\(m\.digits\) \}\)/, "recovery labels min, max and latest");
-  assert.match(script, /date-row lift-row lab-row/, "lab charts wrap full width so every value can be read");
+  assert.match(script, /date-row lift-row chart-row/, "lab and strength charts wrap full width so every value can be read");
   assert.match(script, /spark\(m\.series, "value", \{ labels: "all" \}\)/, "lab markers label every result");
-  assert.match(script, /spark\(lift\.history, "kg"\)/, "strength spark stays unlabelled");
+  assert.match(script, /spark\(lift\.history, "kg", \{ labels: lift\.history\.length <= 6 \? "all" : "extrema" \}\)/, "strength labels every top set, extrema past six sessions");
   assert.match(css, /\.spark-label\.is-first/);
   assert.match(css, /\.spark-label\.is-last/);
   assert.match(script, /sectionHead\("Blood pressure"/);

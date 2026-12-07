@@ -508,7 +508,7 @@ function renderLabs(day) {
         .map((m) => {
           const unit = m.unit ? ` ${m.unit}` : "";
           const change = m.prev ? `${signed(m.change, unit)} since ${L.formatDayMonth(m.prev.date)} · ${m.series.length} results` : "One result so far";
-          return `<div class="date-row lift-row lab-row">
+          return `<div class="date-row lift-row chart-row">
             <span class="date-title">${esc(m.name)}<small>${esc(change)}</small></span>
             ${spark(m.series, "value", { labels: "all" })}
             <span class="date-when"><b>${esc(m.latest.value)}${esc(unit)}</b><small>${esc(L.formatDayMonthYear(m.latest.date))}</small></span>
@@ -574,9 +574,9 @@ function renderHealth(day) {
       .map((lift) => {
         if (!lift.latest) return `<div class="date-row"><span class="date-title">${esc(lift.name)}<small>No sets logged</small></span></div>`;
         const change = lift.change ? `${signed(lift.change, " kg")} since ${L.formatDayMonth(lift.base.date)}` : `held since ${L.formatDayMonth(lift.base.date)}`;
-        return `<div class="date-row lift-row">
+        return `<div class="date-row lift-row chart-row">
           <span class="date-title">${esc(lift.name)}<small>${esc(change)}</small></span>
-          ${spark(lift.history, "kg")}
+          ${spark(lift.history, "kg", { labels: lift.history.length <= 6 ? "all" : "extrema" })}
           <span class="date-when"><b>${lift.latest.kg} kg</b><small>${esc(L.formatDayMonth(lift.latest.date))}</small></span>
         </div>`;
       })
