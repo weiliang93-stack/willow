@@ -1,7 +1,9 @@
 // On-demand read of the Loh Family Google Calendar.
 //
 // The app calls this as the signed-in user (SupaSync.invokeFunction).
-// verify_jwt stays on, and the user id is checked against WILLOW_USER_ID.
+// verify_jwt stays on, and the user id is checked against
+// FAMILYHUB_USER_IDS (comma-separated allow-list for the two family
+// members) when set, else the single WILLOW_USER_ID.
 // There is no cron.
 //
 // The calendar's secret iCal address lives only in the function secret
@@ -15,12 +17,17 @@
 // Then set the secret in the dashboard (Edge Functions → Secrets), not
 // in git:
 //   FAMILY_CAL_ICS_URL = the secret iCal URL
-// WILLOW_USER_ID is already set for the other functions.
+// WILLOW_USER_ID is already set for the other functions. When Zhen
+// Ling gets her own login, set FAMILYHUB_USER_IDS to both user ids
+// (comma-separated) and redeploy; do not put ids in git.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { parseIcs } from "./parse.ts";
 
-const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
+const USER_IDS = (Deno.env.get("FAMILYHUB_USER_IDS") || Deno.env.get("WILLOW_USER_ID") || "")
+  .split(",")
+  .map((id) => id.trim())
+  .filter(Boolean);
 const ICS_URL = (Deno.env.get("FAMILY_CAL_ICS_URL") || "").trim();
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -63,7 +70,7 @@ Deno.serve(async (req) => {
   if (!token) return jsonResponse(401, { error: "missing Authorization header" });
 
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !authData?.user || !USER_ID || authData.user.id !== USER_ID) {
+  if (authError || !authData?.user || !USER_IDS.includes(authData.user.id)) {
     return jsonResponse(403, { error: "not authorized" });
   }
 

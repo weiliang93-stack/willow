@@ -1159,6 +1159,34 @@
     );
   }
 
+  // Household top movers for the restock chips. Titles only — prices
+  // are checked live before any buy, and a chip tap only adds the
+  // item to the shopping list; it never orders anything.
+  const RESTOCK_ITEMS = [
+    "Tissue carton",
+    "Baby wipes (blue anti-bacterial)",
+    "Diapers — Anya M",
+    "Kitchen towel",
+    "Bin liners",
+    "Baby laundry detergent",
+    "Dishwasher packs",
+    "Toothpaste",
+  ];
+
+  // Shopping display filter: bought items clear themselves. A done
+  // item stamped doneAt (Asia/Singapore date, set when ticked) shows
+  // for a week so a mis-tick can be undone, then drops off display.
+  // Legacy done items with no stamp are the ones that lingered
+  // forever, so they drop off too. Display only — nothing is
+  // deleted from the stored list.
+  function visibleListItems(items, today) {
+    return (items || []).filter((item) => {
+      if (!item || !item.done) return Boolean(item);
+      if (!isValidIso(item.doneAt) || !isValidIso(today)) return false;
+      return diffDays(item.doneAt, today) <= 7;
+    });
+  }
+
   // Auto-refresh throttle: at most one quiet re-pull per interval when
   // the page becomes visible / regains focus. No previous refresh (or
   // a bogus timestamp) means refresh now; a clock that went backwards
@@ -1978,7 +2006,34 @@
   // consume offsets. `cards` is expensesState.cards; undefined keeps
   // the legacy behaviour for callers that cannot supply it, null
   // means the card list could not be read and owed is unknown.
-  function moneyChecklistView(autoState, hub, today, which, cards) {
+  // Month-end reclaim evidence. The expense sync deliberately skips
+  // self-transfers and card bill payments, so most months the log
+  // holds no proof either step happened and the ticks stay manual.
+  // The one unambiguous case: a transfer row whose note/category
+  // says it is the joint-account reclaim (both "joint" and
+  // "reclaim", or "household settlement"), for the computed amount
+  // within S$1, dated in the month-end window (last week of the
+  // month to 45 days after it ends). Exactly one such row must
+  // match — two candidates is ambiguity, not proof. Rows counted
+  // in the reclaim total itself (combined/trip) and wife_personal
+  // rows never count as evidence. When in doubt, do not tick.
+  function reclaimEvidence(rows, month, reclaim) {
+    if (!(reclaim > 0)) return null;
+    const monthEnd = addDays(`${month}-01`, 32).slice(0, 8) + "01";
+    const windowStart = addDays(monthEnd, -8);
+    const windowEnd = addDays(monthEnd, 45);
+    const hits = rows.filter((row) => {
+      if (!row || !isValidIso(row.date)) return false;
+      if (row.type === "combined" || row.type === "trip" || row.type === "wife_personal") return false;
+      if (row.date < windowStart || row.date > windowEnd) return false;
+      if (Math.abs(Math.abs(row.amount) - reclaim) > 1) return false;
+      const hay = `${row.note || ""} ${row.category || ""}`.toLowerCase();
+      return (hay.includes("joint") && hay.includes("reclaim")) || hay.includes("household settlement");
+    });
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  function moneyChecklistView(autoState, hub, today, which, cards, expensesState) {
     const current = which === "current";
     const month = current ? monthKey(today) : previousMonthKey(today);
     const store = hub && hub.moneyChecklist && typeof hub.moneyChecklist === "object" ? hub.moneyChecklist : {};
@@ -2039,20 +2094,33 @@
       cards === null
         ? null
         : { total: round2(open.reduce((sum, row) => sum + row.remaining, 0)), count: open.length };
+    // Derived reclaim tick: evidence rows may sit in either log
+    // (a transfer with no exclusion rule lands in personal rows).
+    // Derived ticks are never stored; a hand tick still wins.
+    const evidence = ticks.reclaim
+      ? null
+      : reclaimEvidence(rows.concat(expenseRows(expensesState)), month, reclaim);
     const steps = [
       {
         id: "pay",
         label: "Pay the card bills from your own account",
-        detail: `${combinedRows.length + tripRows.length} combined and trip charges in ${base.title}`,
+        // No auto-tick: bill payments to tracked cards are skipped
+        // by the expense sync, so the log holds no evidence to
+        // derive this from. Manual tick, deliberately.
+        detail: `${combinedRows.length + tripRows.length} combined and trip charges in ${base.title} · tick by hand, bill payments aren't in the log`,
         amount: null,
         done: Boolean(ticks.pay),
+        autoDone: false,
       },
       {
         id: "reclaim",
         label: "Reclaim combined and trip from the joint account, in one transfer",
-        detail: `Combined ${formatMoney(combined)} + trip ${formatMoney(trip)}`,
+        detail:
+          `Combined ${formatMoney(combined)} + trip ${formatMoney(trip)}` +
+          (evidence ? ` · from the log, ${formatDayMonth(evidence.date)}` : ""),
         amount: reclaim,
-        done: Boolean(ticks.reclaim),
+        done: Boolean(ticks.reclaim) || Boolean(evidence),
+        autoDone: Boolean(evidence),
       },
     ];
     return { ...base, found: true, steps, combined, trip, reclaim, owed, receivables };
@@ -2291,6 +2359,8 @@
     homeAgenda,
     needsAttention,
     hasOpenListItem,
+    RESTOCK_ITEMS,
+    visibleListItems,
     shouldRefresh,
     awayOnTrip,
     rosterOn,

@@ -594,12 +594,14 @@ without the user needing to re-explain anything — read this first.
   Anya and Anna (`state.kids`, migrated from the older `anya` keys; Anna
   is due 10 May 2027 and stays on the unborn cards until `bornDate` is
   set). Its own Supabase row is
-  `app_state.app = "familyhub"` (seeded once on first signed-in boot if
-  that row is missing; later edits never replace the whole row blindly).
-  Lists, milestones, vaccines, notes, baby prep, key dates, trips, and
-  doc links are edited in the app and written only to that row: each save
-  `pullState`s `"familyhub"`, applies the one change, then
-  `pushStateNow`. The Money tab reads `expenses` and
+  `app_state.app = "familyhub"` (the app never seeds: an account that
+  cannot see the row gets "Not added yet", so a second family member
+  signing up cannot create a blank hub of her own). Lists,
+  milestones, vaccines, notes, baby prep, key dates, trips, and doc
+  links are edited in the app and written only to that row: each save
+  `pullState`s `"familyhub"`, applies the one change, then updates
+  conditionally on the pulled `updated_at` (one re-pull/re-apply on
+  conflict, never a silent clobber). The Money tab reads `expenses` and
   `expenses_automation` and never pushes them. Variable household spend
   is `excludedExpenses` with `type === "combined"` this Singapore month,
   against `combinedMonthlyBudget`, with a link to the Household Expenses
@@ -624,11 +626,17 @@ without the user needing to re-explain anything — read this first.
   14 days via the on-demand `family-calendar` Edge Function (user JWT,
   no cron). The secret iCal URL is `FAMILY_CAL_ICS_URL` and is never
   committed; until it is set the page says the Family calendar is not
-  connected. No OAuth client. Zhen Ling does not have her own login yet.
+  connected. No OAuth client. Zhen Ling does not have her own login yet; the code and `shared/familyhub-members.sql` (documentation only, not run) are ready for it — see HANDOVER.
   The Kids tab also lists each child's renewals and a trip checklist for
   upcoming hub trips (`state.tripPrep`), and the Money tab has a
-  month-end checklist and a "money owed" line from `type === "wife_personal"`
-  rows (ticks in `state.moneyChecklist`; the expense log is never written).
+  month-end checklist (reclaim auto-ticks only on one unambiguous
+  labelled joint-account transfer in the log; pay stays a hand tick
+  because bill payments never enter the log) and a "money owed" line
+  from `type === "wife_personal"` rows (ticks in
+  `state.moneyChecklist`; the expense log is never written). Home
+  shopping has restock chips for the household top movers (tap adds
+  to the list only, never orders) and bought items clear from
+  display after a week.
   A signed-out visitor never sees the hub, even if the sign-in library
   fails to load.
   Handover for later edits: `family-hub/HANDOVER.md`.
