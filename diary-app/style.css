@@ -1,3 +1,23 @@
+/* Palette mirrors the Personal Hub (family-hub/style.css tokens) so the
+   Diary tab reads as part of the same app: linen stage, card surface,
+   ink/soft text, sage accent. */
+:root {
+  color-scheme: light;
+  --linen: #f4f0e8;
+  --linen-deep: #e6e0d4;
+  --card: #fffcf8;
+  --ink: #1c1915;
+  --soft: #5e574e;
+  --sage: #3f6b4f;
+  --sage-ink: #2f5440;
+  --sage-tint: #e7f0e9;
+  --sage-tint-hover: #dce8de;
+  --secondary: #efe8dc;
+  --border: #e4ddd2;
+  --on-primary: #f7f3ec;
+  --danger: #a33b24;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -9,8 +29,8 @@
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f2f4f3;
-  color: #1a2b22;
+  background: var(--linen);
+  color: var(--ink);
   padding: 16px;
 }
 
@@ -30,16 +50,16 @@ header h1 {
 
 .subtitle {
   margin: 4px 0 0;
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
 }
 
 section {
-  background: white;
+  background: var(--card);
   border-radius: 14px;
   padding: 16px;
   margin-bottom: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(72, 52, 28, 0.08);
 }
 
 .panel-heading {
@@ -52,13 +72,13 @@ section {
 h2 {
   font-size: 15px;
   margin: 0;
-  color: #33463b;
+  color: var(--ink);
 }
 
 .link-btn {
   background: none;
   border: none;
-  color: #1e5f3a;
+  color: var(--sage);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -66,8 +86,8 @@ h2 {
 }
 
 button {
-  background: #1e5f3a;
-  color: white;
+  background: var(--sage);
+  color: var(--on-primary);
   border: none;
   padding: 10px 16px;
   border-radius: 8px;
@@ -76,20 +96,20 @@ button {
 }
 
 button:hover {
-  background: #17492c;
+  background: var(--sage-ink);
 }
 
 button.secondary {
-  background: #eee;
-  color: #333;
+  background: var(--secondary);
+  color: var(--ink);
 }
 
 button.secondary:hover {
-  background: #ddd;
+  background: var(--linen-deep);
 }
 
 .hint {
-  color: #889;
+  color: var(--soft);
   font-size: 13px;
   margin: 8px 0 0;
 }
@@ -105,7 +125,8 @@ button.secondary:hover {
 .entry-form textarea {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
   font-family: inherit;
@@ -116,8 +137,8 @@ button.secondary:hover {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  background: #eef1ef;
-  color: #1e5f3a;
+  background: var(--sage-tint);
+  color: var(--sage);
   font-size: 13px;
   font-weight: 600;
   padding: 8px 14px;
@@ -126,7 +147,7 @@ button.secondary:hover {
 }
 
 .attach-label:hover {
-  background: #e2e8e4;
+  background: var(--sage-tint-hover);
 }
 
 .attachment-previews {
@@ -141,7 +162,7 @@ button.secondary:hover {
   height: 92px;
   border-radius: 10px;
   overflow: hidden;
-  background: #eef1ef;
+  background: var(--secondary);
 }
 
 .attachment-thumb img,
@@ -161,7 +182,7 @@ button.secondary:hover {
   padding: 0;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
-  color: white;
+  color: var(--on-primary);
   font-size: 13px;
   line-height: 1;
   display: flex;
@@ -188,7 +209,8 @@ button.secondary:hover {
 .search-form input {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
 }
@@ -209,7 +231,7 @@ button.secondary:hover {
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
   text-align: center;
-  color: #889;
+  color: var(--soft);
   font-size: 11px;
   margin-bottom: 6px;
 }
@@ -227,12 +249,12 @@ button.secondary:hover {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: white;
-  border: 1px solid #e5e9e6;
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 14px;
   font-family: inherit;
-  color: #1a2b22;
+  color: var(--ink);
   cursor: pointer;
   padding: 0;
 }
@@ -250,8 +272,8 @@ button.secondary:hover {
 /* Solid fill for entries without a photo (or one not on this device);
    .cal-thumb, once hydrated, layers a photo over this and hides it. */
 .cal-cell.has-entry {
-  background: #2f9e58;
-  border-color: #2f9e58;
+  background: var(--sage);
+  border-color: var(--sage);
 }
 
 .cal-thumb {
@@ -268,22 +290,22 @@ button.secondary:hover {
 }
 
 .cal-cell.has-entry .cal-day-num {
-  color: white;
+  color: var(--on-primary);
   font-weight: 700;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 .cal-cell.is-today {
-  box-shadow: inset 0 0 0 2px #17492c;
+  box-shadow: inset 0 0 0 2px var(--sage-ink);
 }
 
 .cal-cell.is-selected {
-  box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #17492c;
+  box-shadow: inset 0 0 0 2px var(--on-primary), inset 0 0 0 4px var(--sage-ink);
 }
 
 /* On this day */
 .on-this-day-panel {
-  background: #eef6f0;
+  background: var(--sage-tint);
 }
 
 .on-this-day-year {
@@ -297,7 +319,7 @@ button.secondary:hover {
 .on-this-day-year-heading {
   font-size: 12px;
   font-weight: 700;
-  color: #33463b;
+  color: var(--ink);
   text-transform: uppercase;
   letter-spacing: 0.02em;
   margin: 0 0 8px;
@@ -311,7 +333,7 @@ button.secondary:hover {
 }
 
 .entry-card {
-  border: 1px solid #e5e9e6;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
 }
@@ -325,7 +347,7 @@ button.secondary:hover {
 }
 
 .entry-date {
-  color: #778;
+  color: var(--soft);
   font-size: 12px;
 }
 
@@ -341,7 +363,7 @@ button.secondary:hover {
 }
 
 .entry-actions .delete-entry-btn {
-  color: #c0392b;
+  color: var(--danger);
 }
 
 .entry-text {
@@ -363,7 +385,7 @@ button.secondary:hover {
   height: 92px;
   border-radius: 10px;
   overflow: hidden;
-  background: #eef1ef;
+  background: var(--secondary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -378,20 +400,20 @@ button.secondary:hover {
 }
 
 .thumb-loading {
-  color: #aab;
+  color: var(--soft);
   font-size: 12px;
 }
 
 .thumb-missing {
   font-size: 11px;
   text-align: center;
-  color: #889;
+  color: var(--soft);
   line-height: 1.4;
   padding: 4px;
 }
 
 .empty-state {
-  color: #889;
+  color: var(--soft);
   font-size: 13px;
   padding: 8px 0;
 }
@@ -449,10 +471,10 @@ button.secondary:hover {
 .auth-gate {
   max-width: 480px;
   margin: 0 auto 16px;
-  background: white;
+  background: var(--card);
   border-radius: 14px;
   padding: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(72, 52, 28, 0.08);
 }
 
 .auth-gate-signedin {
@@ -463,13 +485,13 @@ button.secondary:hover {
 }
 
 .auth-signedin-label {
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
 }
 
 .auth-signout-btn {
   background: none;
-  color: #1e5f3a;
+  color: var(--sage);
   padding: 0;
   font-size: 13px;
   font-weight: 600;
@@ -484,11 +506,11 @@ button.secondary:hover {
 .auth-box h2 {
   font-size: 15px;
   margin: 0;
-  color: #33463b;
+  color: var(--ink);
 }
 
 .auth-hint {
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
   margin: 0 0 4px;
 }
@@ -496,7 +518,8 @@ button.secondary:hover {
 .auth-box input {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
 }
@@ -507,7 +530,7 @@ button.secondary:hover {
 }
 
 .auth-error {
-  color: #c0392b;
+  color: var(--danger);
   font-size: 12px;
   min-height: 1em;
 }

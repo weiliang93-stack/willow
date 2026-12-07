@@ -1,3 +1,24 @@
+/* Palette mirrors the Personal Hub (family-hub/style.css tokens) so the
+   Budget tab reads as part of the same app: linen stage, card surface,
+   ink/soft text, sage accent. */
+:root {
+  color-scheme: light;
+  --linen: #f4f0e8;
+  --linen-deep: #e6e0d4;
+  --card: #fffcf8;
+  --ink: #1c1915;
+  --soft: #5e574e;
+  --sage: #3f6b4f;
+  --sage-ink: #2f5440;
+  --sage-tint: #e7f0e9;
+  --secondary: #efe8dc;
+  --border: #e4ddd2;
+  --line: rgba(70, 52, 30, 0.08);
+  --on-primary: #f7f3ec;
+  --danger: #a33b24;
+  --danger-tint: #f4e1d8;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -9,8 +30,8 @@
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f2f4f3;
-  color: #1a2b22;
+  background: var(--linen);
+  color: var(--ink);
   padding: 16px;
 }
 
@@ -30,16 +51,16 @@ header h1 {
 
 .subtitle {
   margin: 4px 0 0;
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
 }
 
 section {
-  background: white;
+  background: var(--card);
   border-radius: 14px;
   padding: 16px;
   margin-bottom: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(72, 52, 28, 0.08);
 }
 
 .panel-heading {
@@ -52,13 +73,13 @@ section {
 h2 {
   font-size: 15px;
   margin: 0;
-  color: #33463b;
+  color: var(--ink);
 }
 
 .link-btn {
   background: none;
   border: none;
-  color: #1e5f3a;
+  color: var(--sage);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -72,7 +93,7 @@ h2 {
 }
 
 .card-item {
-  border: 1px solid #e5e9e6;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
 }
@@ -89,11 +110,11 @@ h2 {
 }
 
 .card-item-top .amounts {
-  color: #556;
+  color: var(--soft);
 }
 
 .progress-track {
-  background: #eef1ef;
+  background: var(--secondary);
   border-radius: 8px;
   height: 8px;
   overflow: hidden;
@@ -102,20 +123,20 @@ h2 {
 .progress-fill {
   height: 100%;
   border-radius: 8px;
-  background: #2f9e58;
+  background: var(--sage);
   transition: width 0.2s ease;
 }
 
 .progress-fill.warn {
-  background: #e0a63a;
+  background: #d2a24e;
 }
 
 .progress-fill.over {
-  background: #d9534f;
+  background: var(--danger);
 }
 
 .empty-state {
-  color: #889;
+  color: var(--soft);
   font-size: 13px;
   padding: 8px 0;
 }
@@ -138,7 +159,8 @@ h2 {
 .expense-form select {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
 }
@@ -149,8 +171,8 @@ h2 {
 }
 
 button {
-  background: #1e5f3a;
-  color: white;
+  background: var(--sage);
+  color: var(--on-primary);
   border: none;
   padding: 10px 16px;
   border-radius: 8px;
@@ -159,20 +181,20 @@ button {
 }
 
 button:hover {
-  background: #17492c;
+  background: var(--sage-ink);
 }
 
 button.secondary {
-  background: #eee;
-  color: #333;
+  background: var(--secondary);
+  color: var(--ink);
 }
 
 button.secondary:hover {
-  background: #ddd;
+  background: var(--linen-deep);
 }
 
 .hint {
-  color: #889;
+  color: var(--soft);
   font-size: 13px;
   margin: 8px 0 0;
 }
@@ -196,13 +218,13 @@ button.secondary:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--line);
   padding: 8px 0;
   font-size: 13px;
 }
 
 .expense-row .meta {
-  color: #778;
+  color: var(--soft);
   font-size: 12px;
 }
 
@@ -213,7 +235,7 @@ button.secondary:hover {
 
 .expense-row .edit-expense-btn {
   background: none;
-  color: #1e5f3a;
+  color: var(--sage);
   padding: 2px 6px;
   font-size: 12px;
   font-weight: 600;
@@ -221,19 +243,19 @@ button.secondary:hover {
 }
 
 .expense-row .edit-expense-btn:hover {
-  background: #e4efe8;
+  background: var(--sage-tint);
 }
 
 .expense-row .delete-btn {
   background: none;
-  color: #c0392b;
+  color: var(--danger);
   padding: 2px 6px;
   font-size: 16px;
   line-height: 1;
 }
 
 .expense-row .delete-btn:hover {
-  background: #fbe9e7;
+  background: var(--danger-tint);
 }
 
 .expense-edit-row {
@@ -256,7 +278,8 @@ button.secondary:hover {
 .search-form select {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
 }
@@ -268,7 +291,7 @@ button.secondary:hover {
 }
 
 .date-range span {
-  color: #778;
+  color: var(--soft);
   font-size: 13px;
 }
 
@@ -290,7 +313,7 @@ button.secondary:hover {
 
 .cycle-label {
   display: block;
-  color: #778;
+  color: var(--soft);
   font-size: 11px;
   margin-top: 4px;
 }
@@ -300,7 +323,7 @@ button.secondary:hover {
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-  color: #445;
+  color: var(--soft);
 }
 
 .radio-group label {
@@ -328,11 +351,11 @@ button.secondary:hover {
 }
 
 .edit-card-btn {
-  color: #1e5f3a;
+  color: var(--sage);
 }
 
 .delete-card-btn {
-  color: #c0392b;
+  color: var(--danger);
 }
 
 .edit-card-btn:hover,
@@ -351,8 +374,8 @@ button.secondary:hover {
   display: flex;
   align-items: center;
   gap: 2px;
-  background: #e4efe8;
-  color: #12331f;
+  background: var(--sage-tint);
+  color: var(--sage-ink);
   border-radius: 999px;
   padding: 5px 6px;
   font-size: 13px;
@@ -361,7 +384,7 @@ button.secondary:hover {
 .category-chip .move-category-btn,
 .category-chip .delete-category-btn {
   background: none;
-  color: #4a6b57;
+  color: var(--sage);
   padding: 0 4px;
   font-size: 14px;
   line-height: 1;
@@ -370,11 +393,11 @@ button.secondary:hover {
 .category-chip .move-category-btn:hover,
 .category-chip .delete-category-btn:hover {
   background: none;
-  color: #12331f;
+  color: var(--sage-ink);
 }
 
 .category-chip .delete-category-btn:hover {
-  color: #c0392b;
+  color: var(--danger);
 }
 
 .category-chip .move-category-btn:disabled {
@@ -385,12 +408,12 @@ button.secondary:hover {
 .field-label {
   font-size: 12px;
   font-weight: 600;
-  color: #556;
+  color: var(--soft);
   margin-top: 2px;
 }
 
 .form-error {
-  color: #c0392b;
+  color: var(--danger);
   font-size: 13px;
   margin: 0;
 }
@@ -399,10 +422,10 @@ button.secondary:hover {
 .auth-gate {
   max-width: 480px;
   margin: 0 auto 16px;
-  background: white;
+  background: var(--card);
   border-radius: 14px;
   padding: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(72, 52, 28, 0.08);
 }
 
 .auth-gate-signedin {
@@ -413,13 +436,13 @@ button.secondary:hover {
 }
 
 .auth-signedin-label {
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
 }
 
 .auth-signout-btn {
   background: none;
-  color: #1e5f3a;
+  color: var(--sage);
   padding: 0;
   font-size: 13px;
   font-weight: 600;
@@ -434,11 +457,11 @@ button.secondary:hover {
 .auth-box h2 {
   font-size: 15px;
   margin: 0;
-  color: #33463b;
+  color: var(--ink);
 }
 
 .auth-hint {
-  color: #667;
+  color: var(--soft);
   font-size: 13px;
   margin: 0 0 4px;
 }
@@ -446,7 +469,8 @@ button.secondary:hover {
 .auth-box input {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--border);
+  background: #fff;
   font-size: 14px;
   width: 100%;
 }
@@ -457,7 +481,7 @@ button.secondary:hover {
 }
 
 .auth-error {
-  color: #c0392b;
+  color: var(--danger);
   font-size: 12px;
   min-height: 1em;
 }
@@ -483,14 +507,14 @@ button.secondary:hover {
 }
 
 .category-bar-amount {
-  color: #556;
+  color: var(--soft);
 }
 
 /* Combined/shared expenses */
 .combined-panel h3 {
   font-size: 13px;
   margin: 0;
-  color: #33463b;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -503,9 +527,9 @@ button.secondary:hover {
 
 .tab-btn {
   flex: 1;
-  background: white;
-  color: #556;
-  border: 1px solid #e5e9e6;
+  background: var(--card);
+  color: var(--soft);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 14px;
@@ -513,13 +537,13 @@ button.secondary:hover {
 }
 
 .tab-btn:hover {
-  background: #f2f4f3;
+  background: var(--linen);
 }
 
 .tab-btn.active {
-  background: #1e5f3a;
-  color: white;
-  border-color: #1e5f3a;
+  background: var(--sage);
+  color: var(--on-primary);
+  border-color: var(--sage);
 }
 
 .tab-panel.hidden {
