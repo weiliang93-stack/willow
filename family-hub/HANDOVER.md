@@ -1430,3 +1430,13 @@ Rollback: drop the two policies and the members table (see the SQL
 file) and unset `FAMILYHUB_USER_IDS`; the hub returns to Wei
 Liang's login only, data untouched. Either way, do not put her
 NRIC or policy numbers into the hub.
+
+## Shared login; no Personal Hub link (7 Dec 2026)
+
+Wei Liang and Zhen Ling share the same hub login — the separate
+login / allow-list steps above are not needed unless that changes.
+At Wei Liang's request the "Personal Hub →" link was removed from
+the Family Hub Home header on 7 Dec 2026, so the shared hub does
+not link into his personal page. Do not re-add it. (The Personal
+Hub still reads `car` / `insurance.policies` from this row
+read-only; that data flow is unchanged.)

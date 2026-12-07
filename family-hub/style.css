@@ -677,7 +677,6 @@ main {
 .preg-row.now .date-when { font-weight: 700; color: var(--accent, #c4694f); }
 .fine-print { color: var(--soft); font-size: 0.78rem; margin: 6px 4px 14px; }
 
-.hub-switch { color: var(--sage); text-decoration: none; letter-spacing: 0.08em; }
 
 /* Kids: trip checklist */
 .trip-prep h3 { margin: 2px 0 6px; font-size: 1.05rem; }
