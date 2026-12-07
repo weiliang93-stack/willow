@@ -164,9 +164,11 @@ real data.
   `state.tripPrep[tripId].items`; after that the stored list wins. Two free-text
   notes sit beside it, `state.tripPrep[tripId].packing` and `.carSeat`. Links in
   `state.docLinks` with group `Travel` show on each card (the packing sheet).
-- Bangkok (14–19 Jan 2027) is in the calendar but not in `state.trips`. Add it
-  to the live row with `jsonb_set` on `{trips}` (re-read first, bump
-  `updated_at`) and the card appears. Do not commit it to the seed.
+- Bangkok (14–19 Jan 2027) and Korea (26 Feb–4 Mar 2027) are in
+  `state.trips` on the live row but are shells there: stays/flights are
+  not populated yet, so Bangkok's hotel gap and Korea's hotel TBD are
+  flagged by Needs you (below). Populate them in the live row only,
+  never in the seed.
 
 ### Money: month-end checklist
 
@@ -175,10 +177,19 @@ A card on the Money tab with a Last month / This month switch. It reads the same
 them. Steps: pay the card bills from your own account, then reclaim combined
 plus trip for that month from the joint account in one transfer. The reclaim
 amount is combined + trip rows dated in that Singapore month. Below it,
-**Money owed by Zhen Ling** is the sum of `type === "wife_personal"` rows that
-have not been ticked as paid back. There is no typed-in balance and no change to
-the expense schema: the expense log has no "settled" field, so ticks live on the
-hub row as `state.moneyChecklist`:
+**Money owed by Zhen Ling** auto-nets (`moneyChecklistView` in
+`logic.js`, called with `expensesState.cards`). Only positive
+`type === "wife_personal"` charges whose `cardId` is in the expense
+app's card list — cards Loh pays — are receivables; a wife_personal
+charge on Zhen Ling's own card is a budget tag, not money owed.
+Negative wife_personal rows are her repayment offsets: they net FIFO
+against the oldest open receivables, auto-settling fully covered rows
+and leaving a partial remainder on the row they partly cover, and
+offset rows are never listed. Hand ticks still win and do not consume
+offsets. If the card list cannot be read, owed is not shown rather
+than guessed. There is no typed-in balance and no change to the
+expense schema: the expense log has no "settled" field, so ticks live
+on the hub row as `state.moneyChecklist`:
 
 ```json
 { "months": { "2026-11": { "pay": true, "reclaim": false } }, "settledIds": ["<expense row id>"] }
@@ -186,17 +197,57 @@ hub row as `state.moneyChecklist`:
 
 If the expense log cannot be read the card says so and shows no figures.
 
+Post-merge data cleanup for the money/lifecycle change (live row only,
+after this code deploys; not done by the PR itself):
+
+- Tick ONUI as settled in `moneyChecklist.settledIds` (it was settled
+  separately), after which Money owed reads S$0 with no manual ticking.
+- Add `recur`/`endsOn` and title fixes to live key dates: iCloud+
+  annual, MCST quarterly, Anya's birthday annual, Anya's Singlife
+  Shield annual and Cancer Cover annual on 2 Jan, Grok retitled
+  "ends (cancelled)" with `endsOn` 2026-12-13, "Baby #2 due" retitled
+  "Anna due".
+- Correct `car.roadTax.end` to the verified renewed end date so the
+  car card false alarm and the Needs-you snapshot flag clear.
+
 ### Home: Needs you and restock chips
 
 Overdue key dates used to vanish: the agenda starts today and upcoming
-key dates filter to today onwards. Home now shows a **Needs you** card
-above the agenda, only when something is overdue. It lists key dates
-before today (Asia/Singapore) whose kind is task, bill, renewal,
-subscription, professional, car, document or home — oldest first, at
-most six, each with its days overdue (`needsAttention` in `logic.js`).
-Birthday, family, trip and unknown kinds are left out: they are events
-that have passed, not actions still owed. Tapping a row opens the usual
-key-date editor, so it can be rescheduled or deleted from there.
+key dates filter to today onwards. Home shows a **Needs you** card
+above the agenda, only when something needs attention
+(`needsAttention` in `logic.js`, at most eight, oldest/most urgent
+first, deduped across sources). One list from every source, so a
+past-due date cannot hide by living in a snapshot:
+
+- overdue effective key dates whose kind is task, bill, renewal,
+  subscription, professional, car, document or home (birthday, family,
+  trip and unknown kinds are events that have passed, not actions);
+- past-due active insurance policies (`insurance.policies` nextDue
+  before today; cancelled policies never flag);
+- past snapshot dates: MCST `home.mcst.nextDue`, car COE / road-tax /
+  insurance end dates, and warranties whose `until` has passed
+  (past childcare closures are events, not actions, and do not flag);
+- stale daily syncs: `fixedCosts`, `insurance` or `netWorth` whose
+  `asOf` (or `syncedAt`) is more than two days old;
+- hotel gaps on trips starting within 90 days: nights not covered by
+  any stay (`tripStayGaps`), grouped, with a zero-stay trip flagged as
+  hotel to be confirmed. A fully covered trip never flags.
+
+Tapping a key-date row opens the usual editor; insurance, snapshot,
+sync and trip rows are plain (no editor fits them).
+
+Key dates have a lifecycle. A key date may carry
+`recur: "monthly" | "quarterly" | "annual"` and `endsOn: "YYYY-MM-DD"`
+(both editable in the key-date editor). The stored date is the first
+occurrence; the effective date (`effectiveKeyDate`) rolls forward by
+whole periods anchored on the stored day and clamped to short months
+(31 Jan monthly → 28 Feb → 31 Mar; 29 Feb annual → 28 Feb in common
+years, 29 Feb in leap years), so an annual subscription due yesterday
+shows next year's date instead of nagging as overdue forever. Once
+today passes `endsOn` the item expires everywhere — agenda, upcoming,
+bills, Needs you. A recurring item whose final occurrence has passed
+but whose `endsOn` has not keeps that final date until it expires.
+Without `recur`/`endsOn`, behaviour is exactly as before.
 
 Under the Shopping list card are restock quick-add chips: Tissue
 carton, Baby wipes, Diapers — Anya M. A tap adds that exact text to
@@ -339,48 +390,34 @@ select 'USER_ID_HERE', 'familyhub', $hub$
   ],
   "keyDates": [
     {
-      "id": "car-cover-check",
-      "title": "Confirm car insurance and road tax were renewed",
-      "date": "2026-10-27",
-      "kind": "task",
-      "notes": "Cover period ended 27 Oct 2026. Confirm renewal — do not store plate, policy or account numbers here."
-    },
-    {
       "id": "anya-birthday-1",
-      "title": "Anya's 1st birthday",
+      "title": "Anya's birthday",
       "date": "2026-11-27",
-      "kind": "birthday"
-    },
-    {
-      "id": "geneco-switch",
-      "title": "Geneco electricity switch takes effect",
-      "date": "2026-11-27",
-      "kind": "home"
+      "kind": "birthday",
+      "recur": "annual",
+      "child": "anya"
     },
     {
       "id": "mcst-dec",
       "title": "MCST bill due",
       "date": "2026-12-01",
       "kind": "bill",
-      "notes": "Approximate due date for the Nov–Jan quarter."
-    },
-    {
-      "id": "empress-renew",
-      "title": "Empress Family Feast auto-renew (approx.)",
-      "date": "2026-12-06",
-      "kind": "subscription"
+      "recur": "quarterly",
+      "notes": "Approximate due date, quarterly."
     },
     {
       "id": "icloud-renew",
       "title": "iCloud+ renews",
       "date": "2026-12-07",
-      "kind": "subscription"
+      "kind": "subscription",
+      "recur": "annual"
     },
     {
       "id": "grok-renew",
-      "title": "Grok Bot Premium renews — cancel before if unused",
+      "title": "Grok Bot Premium ends (cancelled)",
       "date": "2026-12-13",
-      "kind": "subscription"
+      "kind": "subscription",
+      "endsOn": "2026-12-13"
     },
     {
       "id": "instarem-useby",
@@ -391,15 +428,19 @@ select 'USER_ID_HERE', 'familyhub', $hub$
     {
       "id": "anya-cancer-renew",
       "title": "Anya's Singlife Cancer Cover Plus II renewal",
-      "date": "2026-12-24",
+      "date": "2027-01-02",
       "kind": "renewal",
+      "recur": "annual",
+      "child": "anya",
       "notes": "Paid by cash, so it will not auto-deduct."
     },
     {
       "id": "anya-shield-renew",
       "title": "Anya's Singlife Shield + Health Plus renewal",
       "date": "2026-12-29",
-      "kind": "renewal"
+      "kind": "renewal",
+      "recur": "annual",
+      "child": "anya"
     },
     {
       "id": "baby2-due",
@@ -508,23 +549,7 @@ select 'USER_ID_HERE', 'familyhub', $hub$
       "id": "shopping",
       "title": "Shopping list",
       "shared": true,
-      "items": [
-        {
-          "id": "s1",
-          "text": "Birthday candles and cake",
-          "done": false
-        },
-        {
-          "id": "s2",
-          "text": "Toddler snacks for the flight",
-          "done": false
-        },
-        {
-          "id": "s3",
-          "text": "Household restock before Japan",
-          "done": false
-        }
-      ]
+      "items": []
     }
   ],
   "anya": {
@@ -780,10 +805,16 @@ Trip spend is its own card, still outside the household total:
   window. It does not estimate a trip budget or a "set aside" amount.
   There is no such field.
 
-Bills and renewals are hub key dates of kind `bill`, `renewal`, or
-`subscription` in the next 70 days, plus monthly recurring items of kind
+Bills and renewals are effective hub key dates of kind `bill`,
+`renewal`, or `subscription` in the next 70 days, plus insurance
+renewals in the same window and the MCST snapshot `nextDue`, deduped
+against key-date bills describing the same thing (same brand or same
+core title within a week), plus monthly recurring items of kind
 `bill` (Geneco, Simba) when a dated row does not already cover that
-name. An amount is shown only when a charge in `expenses` or
+name. A monthly recurring item may carry `dayOfMonth` (1–31, clamped
+to short months) and then occurs on that day in the agenda and shows
+its next due date here; Geneco and Simba have no known due day, so
+none is invented for them and they stay dateless. An amount is shown only when a charge in `expenses` or
 `excludedExpenses` has that brand in its note or category: mcst, geneco,
 simba, grok, icloud, empress, singlife, instarem, amaze. The amount is
 the latest matching charge, with the date it was charged. Rows with

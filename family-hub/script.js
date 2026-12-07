@@ -676,7 +676,7 @@ function renderHome(day) {
   const events = ui.homeDay ? L.eventsOn(state, ui.homeDay, familyEvents) : L.homeAgenda(state, day, familyEvents);
   const hero = L.tripHero(L.featuredTrip(state, day), day);
   const dates = L.upcomingKeyDates(state, day, 6);
-  const overdue = L.needsAttention(state, day, 6);
+  const overdue = L.needsAttention(state, day, 8);
   const list = L.shoppingList(state);
   const heroHtml = hero
     ? `<section class="hero hero-trip">
@@ -695,11 +695,11 @@ function renderHome(day) {
         .join("")}</div>`
     : '<div class="card empty-card">No other dates in the next few months.</div>';
   const overdueHtml = overdue.length
-    ? `${sectionHead("Needs you", '<span class="aside">Overdue</span>')}
+    ? `${sectionHead("Needs you", '<span class="aside">Overdue &amp; gaps</span>')}
     <div class="card list-card needs-card">${overdue
       .map((item) =>
         dateButton(
-          { ...item, subtitle: `${item.daysOverdue} day${item.daysOverdue === 1 ? "" : "s"} overdue` },
+          { ...item, subtitle: item.subtitle || `${item.daysOverdue} day${item.daysOverdue === 1 ? "" : "s"} overdue` },
           false
         )
       )
@@ -844,7 +844,7 @@ function dateButton(item, long) {
   const inner = `<i class="dot" style="background:${dotColor(item.kind)}"></i>
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
-  if (item.source === "snapshot" || item.source === "insurance") return `<div class="date-row">${inner}</div>`;
+  if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
 }
 
@@ -942,7 +942,13 @@ function insuranceHtml(day) {
 }
 
 function moneyChecklistHtml(day) {
-  const view = L.moneyChecklistView(moneyStatus === "ready" ? autoState : null, state, day, ui.moneyMonth);
+  const view = L.moneyChecklistView(
+    moneyStatus === "ready" ? autoState : null,
+    state,
+    day,
+    ui.moneyMonth,
+    expensesState ? expensesState.cards || [] : null
+  );
   const switcher = `<div class="kid-switch" role="tablist" aria-label="Month">
       <button type="button" data-action="money-month" data-value="last" role="tab" aria-selected="${view.which === "last"}" class="${view.which === "last" ? "is-on" : ""}">Last month</button>
       <button type="button" data-action="money-month" data-value="current" role="tab" aria-selected="${view.which === "current"}" class="${view.which === "current" ? "is-on" : ""}">This month</button>
@@ -961,19 +967,30 @@ function moneyChecklistHtml(day) {
       </div>`;
     })
     .join("");
-  const owedLine = view.owed.count
-    ? `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(view.owed.total))}</b></p>
-       <p class="lede">${view.owed.count} personal charge${view.owed.count === 1 ? "" : "s"} paid from the household cards. Tick each one when she has paid it back.</p>`
-    : `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(0))}</b></p>
-       <p class="lede">${view.receivables.length ? "Every personal charge is ticked as paid back." : "No personal charges logged against the household cards."}</p>`;
+  const owedLine = !view.owed
+    ? `<p class="aside-line"><span>Money owed by Zhen Ling</span></p>
+       <p class="lede">The card list could not be read, so this is not shown rather than guessed.</p>`
+    : view.owed.count
+      ? `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(view.owed.total))}</b></p>
+       <p class="lede">${view.owed.count} personal charge${view.owed.count === 1 ? "" : "s"} on cards you pay, after repayments already in the log. Tick any the log has not caught up with.</p>`
+      : `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(0))}</b></p>
+       <p class="lede">${view.receivables.length ? "All settled — repayments in the log cover these, or they are ticked as paid back." : "No personal charges on cards you pay are waiting for repayment."}</p>`;
   const receivables = view.receivables
-    .map(
-      (row) => `<div class="check-row${row.settled ? " is-done" : ""}">
-        <input type="checkbox" data-check="owed" data-id="${esc(row.id)}" ${row.settled ? "checked" : ""} aria-label="Paid back: ${esc(row.category)} ${esc(L.formatDayMonth(row.date))}">
-        <span>${esc(row.category)}<small class="aside">${esc(row.date ? L.formatDayMonth(row.date) : "")}</small></span>
-        <b>${esc(L.formatMoney(row.amount))}</b>
-      </div>`
-    )
+    .map((row) => {
+      const partial = row.remaining > 0 && row.remaining < row.amount;
+      const detail = [
+        row.date ? L.formatDayMonth(row.date) : "",
+        row.autoSettled ? "paid back, from the log" : "",
+        partial ? `${L.formatMoney(row.remaining)} of ${L.formatMoney(row.amount)} left` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<div class="check-row${row.settled ? " is-done" : ""}">
+        <input type="checkbox" data-check="owed" data-id="${esc(row.id)}" ${row.settled ? "checked" : ""} ${row.autoSettled ? "disabled" : ""} aria-label="Paid back: ${esc(row.category)} ${esc(L.formatDayMonth(row.date))}">
+        <span>${esc(row.category)}<small class="aside">${esc(detail)}</small></span>
+        <b>${esc(L.formatMoney(partial ? row.remaining : row.amount))}</b>
+      </div>`;
+    })
     .join("");
   return `${sectionHead("Month-end checklist", `<span class="aside">${esc(view.title)}</span>`)}
     <section class="card budget-card">
@@ -1062,7 +1079,11 @@ function renderMoney(day) {
           .map((bill) => {
             const amount = bill.charge ? `<b>${esc(L.formatMoney(bill.charge.amount))}</b>` : "";
             const when = bill.date ? L.formatDayMonth(bill.date) : bill.note || "Monthly";
-            const seen = bill.charge && bill.charge.date ? `<small>Last charged ${esc(L.formatDayMonth(bill.charge.date))}</small>` : "";
+            const seenParts = [
+              bill.subtitle || "",
+              bill.charge && bill.charge.date ? `Last charged ${L.formatDayMonth(bill.charge.date)}` : "",
+            ].filter(Boolean);
+            const seen = seenParts.length ? `<small>${esc(seenParts.join(" · "))}</small>` : "";
             const editable = (state.keyDates || []).some((row) => row.id === bill.id);
             const tag = editable ? "button" : "div";
             const attrs = editable ? `type="button" data-edit="keyDate" data-id="${esc(bill.id)}"` : "";
@@ -1715,6 +1736,15 @@ function openEditor(mode, id, listId) {
       ])
     );
     fields.append(field("notes", "text", "Note (optional)", item ? item.notes || "" : ""));
+    fields.append(
+      selectField("recur", "Repeats", item && item.recur ? item.recur : "", [
+        ["", "Does not repeat"],
+        ["monthly", "Monthly"],
+        ["quarterly", "Quarterly"],
+        ["annual", "Every year"],
+      ])
+    );
+    fields.append(field("endsOn", "date", "Stops after (optional)", item ? item.endsOn || "" : ""));
     fields.append(selectField("child", "Child (optional)", item && item.child ? item.child : "", [["", "None"], ["anya", "Anya"], ["anna", "Anna"]]));
   } else if (mode === "tripitem") {
     title.textContent = "Edit trip item";
@@ -1807,9 +1837,15 @@ function onEditorSubmit(event) {
     } else if (mode === "keyDate") {
       if (!text("title") || !text("date")) return;
       const next = { title: text("title"), date: text("date"), kind: text("kind") || "task", notes: text("notes"), child: text("child") };
+      if (["monthly", "quarterly", "annual"].includes(text("recur"))) next.recur = text("recur");
+      if (text("endsOn")) next.endsOn = text("endsOn");
       if (id) {
         const item = draft.keyDates.find((row) => row.id === id);
-        if (item) Object.assign(item, next);
+        if (item) {
+          Object.assign(item, next);
+          if (!next.recur) delete item.recur;
+          if (!next.endsOn) delete item.endsOn;
+        }
       } else draft.keyDates.push({ id: uid(), ...next });
     } else if (mode === "tripitem") {
       if (!text("text")) return;

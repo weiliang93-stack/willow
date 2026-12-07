@@ -367,6 +367,103 @@
     return null;
   }
 
+  // ---- Key-date lifecycle -------------------------------------------------
+  // A key date may carry recur: "monthly" | "quarterly" | "annual" and
+  // endsOn: "YYYY-MM-DD". The stored date is the first occurrence; the
+  // effective date rolls forward by whole periods (anchored on the
+  // stored day, clamped to short months, so 31 Jan monthly lands on
+  // 28 Feb then 31 Mar, and a 29 Feb annual lands on 28 Feb in common
+  // years and 29 Feb again in leap years). Once today passes endsOn the
+  // item expires: it is not shown and never nags as overdue. Without
+  // recur/endsOn behaviour is exactly as before.
+  const RECUR_MONTHS = { monthly: 1, quarterly: 3, annual: 12 };
+
+  function isValidIso(value) {
+    const text = isoOrEmpty(value);
+    if (!text) return false;
+    return isoOf(parseISO(text)) === text;
+  }
+
+  function addMonthsClamped(iso, months) {
+    const [y, m, d] = String(iso).split("-").map(Number);
+    const total = y * 12 + (m - 1) + months;
+    const year = Math.floor(total / 12);
+    const month = (total % 12) + 1;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const day = Math.min(d, lastDay);
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  // The occurrence of a recurring key date on/after `fromIso`, or null.
+  function keyDateOccurrenceFrom(item, fromIso) {
+    if (!item || !isValidIso(item.date)) return null;
+    const period = RECUR_MONTHS[item.recur];
+    if (!period) return item.date >= fromIso ? item.date : null;
+    if (item.date >= fromIso) return item.date;
+    const [y1, m1] = item.date.split("-").map(Number);
+    const [y2, m2] = String(fromIso).split("-").map(Number);
+    let steps = Math.max(0, Math.floor(((y2 - y1) * 12 + (m2 - m1)) / period));
+    let occurrence = addMonthsClamped(item.date, steps * period);
+    while (occurrence < fromIso) {
+      steps += 1;
+      occurrence = addMonthsClamped(item.date, steps * period);
+    }
+    while (steps > 0 && addMonthsClamped(item.date, (steps - 1) * period) >= fromIso) {
+      steps -= 1;
+      occurrence = addMonthsClamped(item.date, steps * period);
+    }
+    return occurrence;
+  }
+
+  // Effective view of a key date as of `today`: rolled forward if it
+  // recurs, null if expired (today past endsOn, or the next occurrence
+  // falls after endsOn and the last one is already past). A recurring
+  // item whose final occurrence has just passed but whose endsOn has
+  // not keeps that final date, so it can still show as overdue until
+  // it expires. `originalDate` keeps the stored date for the editor.
+  function effectiveKeyDate(item, today) {
+    if (!item || !isValidIso(item.date) || !isValidIso(today)) return null;
+    const endsOn = isValidIso(item.endsOn) ? item.endsOn : "";
+    if (endsOn && today > endsOn) return null;
+    const period = RECUR_MONTHS[item.recur];
+    if (!period) {
+      if (endsOn && item.date > endsOn) return null;
+      return { ...item, originalDate: item.date };
+    }
+    const next = keyDateOccurrenceFrom(item, today);
+    if (!endsOn || next <= endsOn) {
+      return { ...item, date: next, originalDate: item.date };
+    }
+    // Next occurrence is after the end: fall back to the last one on
+    // or before endsOn, if it has already happened.
+    const last = keyDateOccurrenceFrom(item, addDays(endsOn, 1));
+    const stepsBack = Math.round(
+      ((Number(last.slice(0, 4)) - Number(item.date.slice(0, 4))) * 12 +
+        (Number(last.slice(5, 7)) - Number(item.date.slice(5, 7)))) / period
+    );
+    const previous = stepsBack > 0 ? addMonthsClamped(item.date, (stepsBack - 1) * period) : null;
+    if (previous && previous <= endsOn && previous < today) {
+      return { ...item, date: previous, originalDate: item.date };
+    }
+    return null;
+  }
+
+  function effectiveKeyDates(state, today) {
+    return ((state && state.keyDates) || [])
+      .map((item) => effectiveKeyDate(item, today))
+      .filter(Boolean);
+  }
+
+  // Does this key date occur on exactly `iso` (agenda/calendar)?
+  function keyDateOccursOn(item, iso) {
+    if (!item || !isValidIso(item.date) || !isValidIso(iso)) return false;
+    const endsOn = isValidIso(item.endsOn) ? item.endsOn : "";
+    if (endsOn && iso > endsOn) return false;
+    if (!RECUR_MONTHS[item.recur]) return item.date === iso;
+    if (iso < item.date) return false;
+    return keyDateOccurrenceFrom(item, iso) === iso;
+  }
+
   // A recurring item may carry an optional start/end window
   // (YYYY-MM-DD, both inclusive) — the clinic rotation uses one item
   // per rotation period. A present-but-invalid start/end fails closed
@@ -382,6 +479,15 @@
     if (item.end != null && item.end !== "") {
       const end = isoOrEmpty(item.end);
       if (!end || iso > end) return false;
+    }
+    // Monthly bills may carry dayOfMonth (1-31, clamped to short
+    // months). Without it a "Monthly" note alone never occurs, which
+    // is deliberate: no due day is invented for Geneco/Simba.
+    const dayOfMonth = Number(item.dayOfMonth);
+    if (Number.isInteger(dayOfMonth) && dayOfMonth >= 1 && dayOfMonth <= 31) {
+      const [y, m, d] = String(iso).split("-").map(Number);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      if (d === Math.min(dayOfMonth, lastDay)) return true;
     }
     const note = `${item.rruleNote || ""}`.toLowerCase();
     const wd = parseISO(iso).getUTCDay(); // 0 Sun
@@ -438,7 +544,7 @@
       });
     }
     for (const item of state.keyDates || []) {
-      if (item.date !== iso) continue;
+      if (!keyDateOccursOn(item, iso)) continue;
       let subtitle = item.notes || "";
       if (item.kind === "birthday") {
         const tagged = (state.kids || []).find((kid) => kid && item.child && (kid.id === item.child || (kid.name && kid.name.toLowerCase() === String(item.child).toLowerCase())));
@@ -540,12 +646,160 @@
     "home",
   ]);
 
+  function overdueLabel(days) {
+    return `${days} day${days === 1 ? "" : "s"} overdue`;
+  }
+
+  // Dedupe key across sources: same date and same core title, ignoring
+  // a leading person ("Anya · ", "Anya's ") and a trailing "renewal",
+  // so a key date and the insurance sync describing the same renewal
+  // collapse into one row.
+  function needsDedupeKey(item) {
+    const title = String(item.title || "")
+      .toLowerCase()
+      .replace(/^[^·]+·\s*/, "")
+      .replace(/^[a-z]+'s\s+/, "")
+      .replace(/\s+renewal$/, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return `${item.date}|${title}`;
+  }
+
+  // Nights of a trip not covered by any stay, grouped into gaps.
+  // A night is covered when a stay's checkIn <= night < checkOut.
+  function tripStayGaps(trip) {
+    if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end) || trip.end <= trip.start) return [];
+    const stays = (Array.isArray(trip.stays) ? trip.stays : []).filter(
+      (stay) => stay && isValidIso(stay.checkIn) && isValidIso(stay.checkOut) && stay.checkOut > stay.checkIn
+    );
+    const gaps = [];
+    let gapStart = null;
+    for (let night = trip.start; night < trip.end; night = addDays(night, 1)) {
+      const covered = stays.some((stay) => stay.checkIn <= night && night < stay.checkOut);
+      if (!covered && !gapStart) gapStart = night;
+      if (covered && gapStart) {
+        gaps.push({ from: gapStart, to: night });
+        gapStart = null;
+      }
+    }
+    if (gapStart) gaps.push({ from: gapStart, to: trip.end });
+    return gaps;
+  }
+
+  function syncStaleItems(state, today) {
+    const sources = [
+      ["fixedCosts", "Fixed costs"],
+      ["insurance", "Insurance"],
+      ["netWorth", "Net worth"],
+    ];
+    const out = [];
+    for (const [key, label] of sources) {
+      const raw = state && state[key];
+      if (!raw || typeof raw !== "object") continue;
+      const stamp = String(raw.asOf || raw.syncedAt || "").slice(0, 10);
+      if (!isValidIso(stamp)) continue;
+      const age = diffDays(stamp, today);
+      if (age <= 2) continue;
+      out.push({
+        id: `sync-stale-${key}`,
+        title: `${label} sync is stale`,
+        date: stamp,
+        kind: "task",
+        source: "sync",
+        daysOverdue: age - 2,
+        subtitle: `Last synced ${formatDayMonth(stamp)} · ${age} days ago`,
+      });
+    }
+    return out;
+  }
+
+  // Home "Needs you" card, v2: one overdue list from every source, so
+  // a past-due date cannot hide by living in a snapshot instead of in
+  // keyDates. Sources: overdue effective key dates (allowlist kinds
+  // only), past-due active insurance, past snapshot dates (MCST, car,
+  // warranties), stale daily syncs, and hotel gaps on trips starting
+  // within 90 days. Deduped across sources, oldest/most urgent first.
   function needsAttention(state, today, limit) {
-    const cap = limit == null ? 6 : Math.max(0, limit);
-    return (state.keyDates || [])
-      .filter((item) => item && item.date && item.date < today && NEEDS_ATTENTION_KINDS.has(item.kind))
-      .map((item) => ({ ...item, source: "keyDate", daysOverdue: diffDays(item.date, today) }))
+    const cap = limit == null ? 8 : Math.max(0, limit);
+    const hub = state || {};
+    const items = [];
+
+    for (const item of effectiveKeyDates(hub, today)) {
+      if (item.date >= today || !NEEDS_ATTENTION_KINDS.has(item.kind)) continue;
+      const days = diffDays(item.date, today);
+      items.push({ ...item, source: "keyDate", daysOverdue: days, subtitle: overdueLabel(days) });
+    }
+
+    for (const policy of insurancePolicies(hub.insurance)) {
+      if (policy.status === "cancelled" || !isValidIso(policy.nextDue) || policy.nextDue >= today) continue;
+      const days = diffDays(policy.nextDue, today);
+      items.push({
+        id: policy.id,
+        title: `${policy.person} · ${policy.name}`,
+        date: policy.nextDue,
+        kind: "renewal",
+        source: "insurance",
+        daysOverdue: days,
+        subtitle: overdueLabel(days),
+      });
+    }
+
+    for (const item of oneOffReminders(hub)) {
+      // Childcare closures in the past are events, not actions owed.
+      if (String(item.id).startsWith("closure-")) continue;
+      if (!isValidIso(item.date) || item.date >= today) continue;
+      const days = diffDays(item.date, today);
+      items.push({ ...item, daysOverdue: days, subtitle: overdueLabel(days) });
+    }
+    const warranties = (hub.home && Array.isArray(hub.home.warranties) ? hub.home.warranties : []);
+    warranties.forEach((warranty, index) => {
+      if (!warranty || !warranty.item || !isValidIso(warranty.until) || warranty.until >= today) return;
+      const days = diffDays(warranty.until, today);
+      items.push({
+        id: `warranty-${index}`,
+        title: `Warranty ended: ${warranty.item}`,
+        date: warranty.until,
+        kind: "home",
+        source: "snapshot",
+        daysOverdue: days,
+        subtitle: overdueLabel(days),
+      });
+    });
+
+    items.push(...syncStaleItems(hub, today));
+
+    for (const trip of hub.trips || []) {
+      if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end)) continue;
+      if (trip.end < today || diffDays(today, trip.start) > 90) continue;
+      const gaps = tripStayGaps(trip);
+      if (!gaps.length) continue;
+      const place = tripPlace(trip);
+      const wholeTrip = gaps.length === 1 && gaps[0].from === trip.start && gaps[0].to === trip.end;
+      const gapText = gaps
+        .map((gap) => `${formatDayMonth(gap.from)}–${formatDayMonth(gap.to)}`)
+        .join(", ");
+      items.push({
+        id: `trip-gap-${trip.id || trip.start}`,
+        title: wholeTrip ? `${place} trip: hotel to be confirmed` : `${place} trip: hotel gap`,
+        date: trip.start,
+        kind: "trip",
+        source: "trip",
+        daysOverdue: Math.max(0, diffDays(trip.start, today)),
+        subtitle: wholeTrip
+          ? `${formatDayMonth(trip.start)}–${formatDayMonth(trip.end)} · no stay booked yet`
+          : `No stay ${gapText}`,
+      });
+    }
+
+    const seen = new Set();
+    return items
       .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .filter((item) => {
+        const key = needsDedupeKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
       .slice(0, cap);
   }
 
@@ -574,7 +828,7 @@
 
   function upcomingKeyDates(state, today, limit) {
     const agendaIds = new Set(homeAgenda(state, today).filter((ev) => ev.source === "keyDate").map((ev) => ev.sourceId));
-    const hub = (state.keyDates || [])
+    const hub = effectiveKeyDates(state, today)
       .filter((item) => item.date >= today && diffDays(today, item.date) <= 120 && !agendaIds.has(item.id))
       .map((item) => ({ ...item, source: "keyDate" }));
     const renewals = insuranceReminders(state.insurance, today, 60).filter((item) => !agendaIds.has(item.id));
@@ -586,7 +840,7 @@
   }
 
   function remindersAfter(state, afterDate) {
-    const hub = (state.keyDates || [])
+    const hub = effectiveKeyDates(state, addDays(afterDate, 1))
       .filter((item) => item.date > afterDate)
       .map((item) => ({ id: item.id, title: item.title, date: item.date, kind: item.kind || "date", source: "keyDate" }));
     const renewals = insuranceReminders(state.insurance, afterDate, 800).filter((item) => item.date > afterDate);
@@ -822,27 +1076,78 @@
       inPersonalBudget: personalIds.has(row.id),
     }));
 
-    const datedBills = (source.keyDates || [])
+    const datedBills = effectiveKeyDates(source, today)
       .filter((item) => BILL_KINDS.has(item.kind) && item.date >= today && diffDays(today, item.date) <= 70)
-      .sort((a, b) => a.date.localeCompare(b.date))
       .map((item) => ({
         id: item.id,
         title: item.title,
         date: item.date,
         kind: item.kind,
+        source: "keyDate",
         charge: lastChargeFor(item, expensesState, autoState),
       }));
+    // Insurance renewals and the MCST snapshot due date belong on the
+    // bills card too; they used to be absent there while duplicating
+    // across Home/Kids. Deduped against key-date bills describing the
+    // same thing (same brand, or same core title within a week).
+    const billAlreadyListed = (title, date) =>
+      datedBills.some((bill) => {
+        const sameBrand = brandsIn(title).some((brand) => brandsIn(bill.title).includes(brand));
+        const sameCore = needsDedupeKey({ title, date }) === needsDedupeKey(bill);
+        const nearDate = Math.abs(diffDays(bill.date, date)) <= 7;
+        return sameCore || (sameBrand && nearDate);
+      });
+    for (const renewal of insuranceReminders(source.insurance, today, 70)) {
+      if (billAlreadyListed(renewal.title, renewal.date)) continue;
+      datedBills.push({
+        id: renewal.id,
+        title: renewal.title,
+        date: renewal.date,
+        kind: "renewal",
+        source: "insurance",
+        subtitle: renewal.subtitle,
+        charge: lastChargeFor({ title: renewal.title }, expensesState, autoState),
+      });
+    }
+    const mcst = source.home && source.home.mcst;
+    if (mcst && isValidIso(mcst.nextDue) && mcst.nextDue >= today && diffDays(today, mcst.nextDue) <= 70) {
+      if (!billAlreadyListed("MCST bill due", mcst.nextDue)) {
+        datedBills.push({
+          id: "mcst-due",
+          title: "MCST bill due",
+          date: mcst.nextDue,
+          kind: "bill",
+          source: "snapshot",
+          subtitle: mcst.agent || "",
+          charge: lastChargeFor({ title: "MCST bill due" }, expensesState, autoState),
+        });
+      }
+    }
+    datedBills.sort((a, b) => a.date.localeCompare(b.date) || String(a.title).localeCompare(String(b.title)));
     const covered = new Set(datedBills.flatMap((item) => brandsIn(item.title)));
     const monthlyBills = (source.recurring || [])
       .filter((item) => item.kind === "bill" && !brandsIn(item.title).some((brand) => covered.has(brand)))
-      .map((item) => ({
-        id: item.id,
-        title: item.title,
-        date: null,
-        kind: "bill",
-        note: item.rruleNote || "Monthly",
-        charge: lastChargeFor(item, expensesState, autoState),
-      }));
+      .map((item) => {
+        // A known dayOfMonth gives the next due date; without one the
+        // bill stays dateless rather than inventing a day.
+        const dayOfMonth = Number(item.dayOfMonth);
+        let date = null;
+        if (Number.isInteger(dayOfMonth) && dayOfMonth >= 1 && dayOfMonth <= 31) {
+          const anchor = `${today.slice(0, 8)}${String(dayOfMonth).padStart(2, "0")}`;
+          date = addMonthsClamped(anchor, 0);
+          if (date < today) date = addMonthsClamped(anchor, 1);
+          if (diffDays(today, date) > 70) date = null;
+        }
+        return {
+          id: item.id,
+          title: item.title,
+          date,
+          kind: "bill",
+          source: "recurring",
+          note: item.rruleNote || "Monthly",
+          charge: lastChargeFor(item, expensesState, autoState),
+        };
+      });
 
     return {
       month,
@@ -861,7 +1166,9 @@
         place: featured ? tripPlace(featured) : "Trip",
       },
       otherTrips: [...otherMap.values()].sort((a, b) => b.total - a.total),
-      bills: datedBills.concat(monthlyBills),
+      bills: datedBills
+        .concat(monthlyBills)
+        .sort((a, b) => String(a.date || "9999-12-31").localeCompare(String(b.date || "9999-12-31")) || String(a.title).localeCompare(String(b.title))),
       foundExpenses: Boolean(expensesState),
       foundAutomation: Boolean(autoState),
     };
@@ -1243,7 +1550,18 @@
     return String(row.id || `${row.date || ""}|${round2(row.amount)}|${row.category || ""}`);
   }
 
-  function moneyChecklistView(autoState, hub, today, which) {
+  // Money owed by Zhen Ling, auto-netted. Only positive wife_personal
+  // charges on cards Loh pays (cardId in the expense app's card list)
+  // are receivables; a wife_personal charge on her own card is a
+  // budget tag, not money owed. Negative wife_personal rows are her
+  // repayment offsets: they net FIFO against the oldest open
+  // receivables, auto-settling fully covered rows and leaving a
+  // partial remainder on the row they partly cover. Offset rows are
+  // never listed. Hand ticks (settledIds) still win and do not
+  // consume offsets. `cards` is expensesState.cards; undefined keeps
+  // the legacy behaviour for callers that cannot supply it, null
+  // means the card list could not be read and owed is unknown.
+  function moneyChecklistView(autoState, hub, today, which, cards) {
     const current = which === "current";
     const month = current ? monthKey(today) : previousMonthKey(today);
     const store = hub && hub.moneyChecklist && typeof hub.moneyChecklist === "object" ? hub.moneyChecklist : {};
@@ -1260,15 +1578,50 @@
     const combined = round2(combinedRows.reduce((sum, row) => sum + row.amount, 0));
     const trip = round2(tripRows.reduce((sum, row) => sum + row.amount, 0));
     const reclaim = round2(combined + trip);
-    const receivables = rows
+    const wifeRows = rows
       .filter((row) => row.type === "wife_personal")
-      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")))
-      .map((row) => {
-        const id = receivableId(row);
-        return { id, date: row.date || "", category: row.category || "Personal", amount: round2(row.amount), settled: settled.has(id) };
-      });
-    const open = receivables.filter((row) => !row.settled);
-    const owed = { total: round2(open.reduce((sum, row) => sum + row.amount, 0)), count: open.length };
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.id || "").localeCompare(String(b.id || "")));
+    const cardIds =
+      cards === undefined
+        ? null
+        : new Set((Array.isArray(cards) ? cards : []).map((card) => String(card && typeof card === "object" ? card.id : card)));
+    const receivables =
+      cards === null
+        ? []
+        : wifeRows
+            .filter((row) => row.amount > 0 && (cardIds === null || cardIds.has(String(row.cardId || ""))))
+            .map((row) => {
+              const id = receivableId(row);
+              const ticked = settled.has(id);
+              return {
+                id,
+                date: row.date || "",
+                category: row.category || "Personal",
+                amount: round2(row.amount),
+                remaining: ticked ? 0 : round2(row.amount),
+                settled: ticked,
+                autoSettled: false,
+              };
+            });
+    let offsetPool = round2(
+      wifeRows.filter((row) => row.amount < 0).reduce((sum, row) => sum - row.amount, 0)
+    );
+    for (const row of receivables) {
+      if (row.settled || offsetPool <= 0) continue;
+      const applied = Math.min(row.remaining, offsetPool);
+      row.remaining = round2(row.remaining - applied);
+      offsetPool = round2(offsetPool - applied);
+      if (row.remaining <= 0) {
+        row.remaining = 0;
+        row.settled = true;
+        row.autoSettled = true;
+      }
+    }
+    const open = receivables.filter((row) => row.remaining > 0);
+    const owed =
+      cards === null
+        ? null
+        : { total: round2(open.reduce((sum, row) => sum + row.remaining, 0)), count: open.length };
     const steps = [
       {
         id: "pay",
@@ -1353,8 +1706,8 @@
         source: "insurance",
       });
     }
-    for (const item of (state && state.keyDates) || []) {
-      if (!item || !item.date || item.date < today || diffDays(today, item.date) > limit) continue;
+    for (const item of effectiveKeyDates(state, today)) {
+      if (item.date < today || diffDays(today, item.date) > limit) continue;
       if (!RENEWAL_KINDS.has(item.kind)) continue;
       const tag = String(item.child || "").toLowerCase();
       const person = String(item.person || "").toLowerCase();
@@ -1405,6 +1758,10 @@
     tripCardView,
     mapsLink,
     occursOn,
+    effectiveKeyDate,
+    effectiveKeyDates,
+    keyDateOccursOn,
+    tripStayGaps,
     eventsOn,
     homeAgenda,
     needsAttention,
