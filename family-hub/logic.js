@@ -344,6 +344,159 @@
       }));
   }
 
+  // Trip shape (live row only; the seed carries none of the arrays):
+  //   { id, title, start, end, notes, bookingRef,
+  //     stays:   [{ id, name, address, mapsUrl, phone, checkIn,
+  //                 checkInTime, checkOut, checkOutTime, bookingRef, notes }],
+  //     flights: [{ id, label, from, to, departDate, departTime,
+  //                 departNote, arriveDate, arriveTime, arriveNote,
+  //                 bookingRef, notes }],
+  //     cars:    [{ id, company, label, pickupDate, pickupTime,
+  //                 pickupPlace, pickupPhone, returnDate, returnTime,
+  //                 returnPlace, bookingRef, notes }] }
+  // Dates are YYYY-MM-DD, times local HH:MM. bookingRef fields may
+  // exist on the live row only — never in the seed, repo or tests with
+  // real values, and the in-app editor deliberately has no ref field
+  // (the existing tap-to-edit ref button on the trip card is separate).
+  function validTripStays(trip) {
+    return (Array.isArray(trip && trip.stays) ? trip.stays : []).filter(
+      (stay) => stay && typeof stay === "object" && isValidIso(stay.checkIn) && isValidIso(stay.checkOut) && stay.checkOut > stay.checkIn
+    );
+  }
+
+  function validTripFlights(trip) {
+    return (Array.isArray(trip && trip.flights) ? trip.flights : []).filter(
+      (flight) =>
+        flight &&
+        typeof flight === "object" &&
+        isValidIso(flight.departDate) &&
+        (plainText(flight.label) || plainText(flight.from) || plainText(flight.to))
+    );
+  }
+
+  // Nights covered by stays vs trip nights, grouped gaps, and whether
+  // flights/cars are on the trip at all. A night is covered when a
+  // stay's checkIn <= night < checkOut; overlapping stays count once.
+  function tripCoverage(trip) {
+    const empty = {
+      nights: 0,
+      coveredNights: 0,
+      gaps: [],
+      gapNights: 0,
+      stayCount: 0,
+      flightCount: 0,
+      carCount: 0,
+      hasStays: false,
+      hasFlights: false,
+      fullyCovered: false,
+      hotelStatus: "tbc",
+      gapLabel: "",
+    };
+    if (!trip || typeof trip !== "object") return empty;
+    const stays = validTripStays(trip);
+    const flights = validTripFlights(trip);
+    const cars = (Array.isArray(trip.cars) ? trip.cars : []).filter((car) => car && typeof car === "object");
+    const base = {
+      ...empty,
+      stayCount: stays.length,
+      flightCount: flights.length,
+      carCount: cars.length,
+      hasStays: stays.length > 0,
+      hasFlights: flights.length > 0,
+    };
+    if (!isValidIso(trip.start) || !isValidIso(trip.end) || trip.end <= trip.start) return base;
+    const nights = diffDays(trip.start, trip.end);
+    const gaps = tripStayGaps(trip);
+    const gapNights = gaps.reduce((sum, gap) => sum + diffDays(gap.from, gap.to), 0);
+    const coveredNights = Math.max(0, nights - gapNights);
+    const fullyCovered = gaps.length === 0;
+    return {
+      ...base,
+      nights,
+      coveredNights,
+      gaps,
+      gapNights,
+      fullyCovered,
+      hotelStatus: fullyCovered ? "booked" : stays.length ? "gap" : "tbc",
+      gapLabel: gaps.map((gap) => `${formatDayMonth(gap.from)}–${formatDayMonth(gap.to)}`).join(", "),
+    };
+  }
+
+  // Shape check shared by the in-app trip editor and documented for
+  // the Muse upsert helper (which mirrors it in Python). Returns
+  // human-readable errors; empty means the trip is safe to save.
+  // Booking refs are allowed (live row only) and never inspected.
+  function validateTrip(trip) {
+    const errors = [];
+    if (!trip || typeof trip !== "object" || Array.isArray(trip)) {
+      return { ok: false, errors: ["Trip must be an object."] };
+    }
+    if (!plainText(trip.id)) errors.push("Trip needs an id.");
+    if (!plainText(trip.title)) errors.push("Trip needs a title.");
+    const startOk = isValidIso(trip.start);
+    const endOk = isValidIso(trip.end);
+    if (!startOk) errors.push("Trip start must be a YYYY-MM-DD date.");
+    if (!endOk) errors.push("Trip end must be a YYYY-MM-DD date.");
+    if (startOk && endOk && trip.end < trip.start) errors.push("Trip end is before its start.");
+    const seen = new Set();
+    const checkIds = (rows, kind) => {
+      for (const row of rows) {
+        const id = row && plainText(row.id);
+        if (!id) continue;
+        const key = `${kind}|${id}`;
+        if (seen.has(key)) errors.push(`Duplicate ${kind} id "${id}".`);
+        seen.add(key);
+      }
+    };
+    if (trip.stays != null && !Array.isArray(trip.stays)) errors.push("Stays must be a list.");
+    const stays = Array.isArray(trip.stays) ? trip.stays : [];
+    checkIds(stays, "stay");
+    stays.forEach((stay, index) => {
+      const label = `Stay ${index + 1}`;
+      if (!stay || typeof stay !== "object") {
+        errors.push(`${label} must be an object.`);
+        return;
+      }
+      if (!plainText(stay.name)) errors.push(`${label} needs a hotel name.`);
+      const inOk = isValidIso(stay.checkIn);
+      const outOk = isValidIso(stay.checkOut);
+      if (!inOk) errors.push(`${label} check-in must be a YYYY-MM-DD date.`);
+      if (!outOk) errors.push(`${label} check-out must be a YYYY-MM-DD date.`);
+      if (inOk && outOk && stay.checkOut <= stay.checkIn) errors.push(`${label} check-out must be after check-in.`);
+      if (inOk && outOk && startOk && endOk && (stay.checkOut <= trip.start || stay.checkIn >= trip.end)) {
+        errors.push(`${label} does not overlap the trip dates.`);
+      }
+    });
+    if (trip.flights != null && !Array.isArray(trip.flights)) errors.push("Flights must be a list.");
+    const flights = Array.isArray(trip.flights) ? trip.flights : [];
+    checkIds(flights, "flight");
+    flights.forEach((flight, index) => {
+      const label = `Flight ${index + 1}`;
+      if (!flight || typeof flight !== "object") {
+        errors.push(`${label} must be an object.`);
+        return;
+      }
+      if (!plainText(flight.label) && !plainText(flight.from) && !plainText(flight.to)) {
+        errors.push(`${label} needs a flight number or route.`);
+      }
+      if (!isValidIso(flight.departDate)) {
+        errors.push(`${label} departure must be a YYYY-MM-DD date.`);
+      } else if (startOk && endOk && (flight.departDate < addDays(trip.start, -1) || flight.departDate > addDays(trip.end, 1))) {
+        errors.push(`${label} departs outside the trip dates.`);
+      }
+      if (flight.arriveDate && !isValidIso(flight.arriveDate)) {
+        errors.push(`${label} arrival must be a YYYY-MM-DD date.`);
+      }
+    });
+    if (trip.cars != null && !Array.isArray(trip.cars)) errors.push("Cars must be a list.");
+    const cars = Array.isArray(trip.cars) ? trip.cars : [];
+    checkIds(cars, "car");
+    cars.forEach((car, index) => {
+      if (!car || typeof car !== "object") errors.push(`Car ${index + 1} must be an object.`);
+    });
+    return { ok: errors.length === 0, errors };
+  }
+
   // Shows from TRIP_CARD_LEAD_DAYS before the first day until the last day.
   function tripCardView(state, today) {
     const trips = (state.trips || [])
@@ -354,6 +507,7 @@
       const flights = tripFlights(trip, today);
       const cars = tripCars(trip, today);
       if (!stays.length && !flights.length && !cars.length) continue;
+      const coverage = tripCoverage(trip);
       return {
         tripId: trip.id,
         title: `${tripPlace(trip)} trip`,
@@ -362,6 +516,9 @@
         stays,
         flights,
         cars,
+        coverage,
+        hotelStatus: coverage.hotelStatus,
+        gapLabel: coverage.gapLabel,
       };
     }
     return null;
@@ -740,9 +897,7 @@
   // A night is covered when a stay's checkIn <= night < checkOut.
   function tripStayGaps(trip) {
     if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end) || trip.end <= trip.start) return [];
-    const stays = (Array.isArray(trip.stays) ? trip.stays : []).filter(
-      (stay) => stay && isValidIso(stay.checkIn) && isValidIso(stay.checkOut) && stay.checkOut > stay.checkIn
-    );
+    const stays = validTripStays(trip);
     const gaps = [];
     let gapStart = null;
     for (let night = trip.start; night < trip.end; night = addDays(night, 1)) {
@@ -842,23 +997,23 @@
     for (const trip of hub.trips || []) {
       if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end)) continue;
       if (trip.end < today || diffDays(today, trip.start) > 90) continue;
-      const gaps = tripStayGaps(trip);
-      if (!gaps.length) continue;
+      const coverage = tripCoverage(trip);
+      if (!coverage.gaps.length) continue;
       const place = tripPlace(trip);
-      const wholeTrip = gaps.length === 1 && gaps[0].from === trip.start && gaps[0].to === trip.end;
-      const gapText = gaps
-        .map((gap) => `${formatDayMonth(gap.from)}–${formatDayMonth(gap.to)}`)
-        .join(", ");
+      const wholeTrip = coverage.hotelStatus === "tbc";
       items.push({
         id: `trip-gap-${trip.id || trip.start}`,
-        title: wholeTrip ? `${place} trip: hotel to be confirmed` : `${place} trip: hotel gap`,
+        tripId: trip.id || "",
+        title: wholeTrip
+          ? `${place} trip: hotel to be confirmed`
+          : `${place} trip: hotel gap ${coverage.gapLabel}`,
         date: trip.start,
         kind: "trip",
         source: "trip",
         daysOverdue: Math.max(0, diffDays(trip.start, today)),
         subtitle: wholeTrip
           ? `${formatDayMonth(trip.start)}–${formatDayMonth(trip.end)} · no stay booked yet`
-          : `No stay ${gapText}`,
+          : `No stay ${coverage.gapLabel} · ${coverage.coveredNights} of ${coverage.nights} nights covered`,
       });
     }
 
@@ -1807,11 +1962,43 @@
       .sort((a, b) => String(a.start).localeCompare(String(b.start)))
       .map((trip) => {
         const prep = store[trip.id] && typeof store[trip.id] === "object" ? store[trip.id] : {};
-        const items = Array.isArray(prep.items)
+        const stored = Array.isArray(prep.items)
           ? prep.items.filter((item) => item && item.id && item.text).map((item) => ({ id: String(item.id), text: String(item.text), done: Boolean(item.done) }))
           : defaultTripItems();
         const stays = Array.isArray(trip.stays) ? trip.stays.filter((stay) => stay && typeof stay === "object") : [];
         const names = stays.map((stay) => stay.name).filter(Boolean);
+        const coverage = tripCoverage(trip);
+        // Derived rows reflect the trip details themselves and are
+        // never stored as manual ticks: flights on the trip tick the
+        // flights item, and the hotel row is done only when stays
+        // cover every night. Editing the trip updates them; unticking
+        // by hand cannot contradict the bookings.
+        const items = stored.map((item) => {
+          const isFlights = item.id === "d1" || /^flights and seats confirmed$/i.test(item.text.trim());
+          if (isFlights && coverage.hasFlights) return { ...item, done: true, derived: true };
+          return item;
+        });
+        if (coverage.hasFlights && !items.some((item) => item.derived)) {
+          items.unshift({ id: "derived-flights", text: "Flights and seats confirmed", done: true, derived: true });
+        }
+        items.push({
+          id: "derived-hotel",
+          text: coverage.fullyCovered
+            ? "Hotel booked for every night"
+            : coverage.hotelStatus === "gap"
+              ? `Hotel gap ${coverage.gapLabel}`
+              : "Hotel to be confirmed",
+          done: coverage.fullyCovered,
+          derived: true,
+        });
+        const hotel =
+          stays.length && coverage.stayCount === 0
+            ? names.join(" · ") || "Booked"
+            : coverage.hotelStatus === "tbc"
+              ? "Hotel to be confirmed"
+              : coverage.hotelStatus === "gap"
+                ? `${names.join(" · ") || "Booked"} · gap ${coverage.gapLabel}`
+                : names.join(" · ") || "Booked";
         return {
           id: trip.id,
           title: trip.title || "Trip",
@@ -1821,12 +2008,61 @@
           daysToGo: diffDays(today, trip.start),
           nights: diffDays(trip.start, trip.end),
           hotelBooked: stays.length > 0,
-          hotel: stays.length ? names.join(" · ") || "Booked" : "Hotel to be confirmed",
+          hotelStatus: coverage.hotelStatus,
+          gapLabel: coverage.gapLabel,
+          coverage,
+          hotel,
+          stays: stays
+            .map((stay) => ({
+              id: plainText(stay.id),
+              name: plainText(stay.name),
+              checkIn: isoOrEmpty(stay.checkIn),
+              checkOut: isoOrEmpty(stay.checkOut),
+            }))
+            .filter((stay) => stay.id && stay.name),
+          flights: validTripFlights(trip).map((flight) => ({
+            id: plainText(flight.id),
+            label: plainText(flight.label),
+            from: plainText(flight.from),
+            to: plainText(flight.to),
+            departDate: flight.departDate,
+          })).filter((flight) => flight.id),
           items,
           doneCount: items.filter((item) => item.done).length,
           packing: typeof prep.packing === "string" ? prep.packing : "",
           carSeat: typeof prep.carSeat === "string" ? prep.carSeat : "",
           notes: trip.notes || "",
+        };
+      });
+  }
+
+  // Current and upcoming trips for the Calendar editor list, soonest
+  // first. Past trips drop off; invalid dates are left out rather
+  // than guessed at.
+  function tripsView(state, today) {
+    return ((state && state.trips) || [])
+      .filter((trip) => trip && trip.id && isValidIso(trip.start) && isValidIso(trip.end) && trip.end >= today)
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((trip) => {
+        const coverage = tripCoverage(trip);
+        return {
+          id: trip.id,
+          title: trip.title || "Trip",
+          place: tripPlace(trip),
+          start: trip.start,
+          end: trip.end,
+          range: `${formatDayMonth(trip.start)} – ${formatDayMonthYear(trip.end)}`,
+          nights: coverage.nights,
+          hotelStatus: coverage.hotelStatus,
+          gapLabel: coverage.gapLabel,
+          stayCount: coverage.stayCount,
+          flightCount: coverage.flightCount,
+          subtitle:
+            coverage.hotelStatus === "tbc"
+              ? "Hotel to be confirmed"
+              : coverage.hotelStatus === "gap"
+                ? `Hotel gap ${coverage.gapLabel}`
+                : `${coverage.coveredNights} of ${coverage.nights} nights covered`,
         };
       });
   }
@@ -1923,6 +2159,9 @@
     featuredTrip,
     tripHero,
     tripCardView,
+    tripCoverage,
+    validateTrip,
+    tripsView,
     mapsLink,
     occursOn,
     effectiveKeyDate,
