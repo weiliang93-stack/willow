@@ -62,8 +62,8 @@ test("add and edit forms carry the One-off tick", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.match(html, /<input id="expense-one-off" type="checkbox">/);
-  assert.match(html, /budget-logic\.js\?v=20261206b/);
-  assert.match(html, /script\.js\?v=20261206b/);
+  assert.match(html, /budget-logic\.js\?v=20261208a/);
+  assert.match(html, /script\.js\?v=20261208a/);
   assert.match(script, /BudgetLogic\.withOneOff\([\s\S]*?expenseOneOffInput\.checked\s*\)/, "add form");
   assert.match(script, /oneOffInput\.checked = BudgetLogic\.isOneOff\(expense\);/, "edit form shows the current value");
   assert.match(script, /if \(oneOff\) expense\.scope = "one-off";\s*else if \(BudgetLogic\.isOneOff\(expense\)\) delete expense\.scope;/, "edit save");
