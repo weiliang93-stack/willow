@@ -680,7 +680,7 @@ without the user needing to re-explain anything — read this first.
   there through the usual pull-merge-push save. Neither is seeded, and
   the recheck countdown reads in weeks when it is 2–17 weeks out. Health
   sparklines show value labels (every point on sparse series; minimum, maximum
-  and latest on dense recovery lines). The Health links are the training app,
+  and latest on dense lines). The Health links are the training app,
   Workouts sheet (`health.sheetUrl`) and Lab Results sheet
   (`health.labSheetUrl`); `health.dashboardUrl` is kept in the row but not rendered.
   Notes:
