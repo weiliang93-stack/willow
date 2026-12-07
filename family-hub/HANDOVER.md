@@ -58,6 +58,7 @@ Shape, shortened:
   "trips": [{ "id": "japan-2026", "title": "Japan trip", "start": "2026-11-29", "end": "2026-12-11", "notes": "" }],
   "keyDates": [{ "id": "mcst-dec", "title": "MCST bill due", "date": "2026-12-01", "kind": "bill", "notes": "" }],
   "recurring": [{ "id": "clinic-mon-wed-2026", "title": "Clinic at Inspire Medical", "rruleNote": "Mondays and Wednesdays", "start": "2026-11-01", "end": "2027-01-31" }],
+  "roster": { "syncedAt": "2026-12-07T01:00:00.000Z", "source": "Inspire Medical Doctor calendar", "from": "2026-12-07", "to": "2027-04-06", "days": [{ "date": "2026-12-13", "kind": "cover" }, { "date": "2026-12-14", "kind": "clinic" }] },
   "lists": [{ "id": "shopping", "title": "Shopping list", "shared": true, "items": [{ "id": "s1", "text": "Birthday candles and cake", "done": false }] }],
   "anya": {
     "born": "2025-11-27",
@@ -154,6 +155,71 @@ When this rotation code first deploys, the live row's `recurring`
 must be updated to these items only after the new code is live: older
 code ignores `start`/`end` and would show clinic on every matching
 weekday of every period at once.
+
+### Clinic roster sync (Inspire Medical Doctor calendar)
+
+The rotation above is the fallback. The real roster lives on the
+**Inspire Medical Doctor** Google Calendar
+(`inspire.medical.clinics@gmail.com`), which has its own AI agent —
+**read it only, never write to it**. Event titles: `WL` = Wei
+Liang's clinic day, `WL COVER` = standby to cover the locum (not a
+worked clinic day), `WL OVERSEAS` = away; `CH`/`YZ` are the other
+partners and `JING ZHAN …` is the locum's actual shift — ignore all
+of those.
+
+A sync job copies the WL entries into `state.roster`:
+
+```json
+{ "syncedAt": "2026-12-07T01:00:00.000Z",
+  "source": "Inspire Medical Doctor calendar",
+  "from": "2026-12-07", "to": "2027-04-06",
+  "days": [{ "date": "2026-12-13", "kind": "cover" },
+           { "date": "2026-12-14", "kind": "clinic" }] }
+```
+
+`kind` is `clinic`, `cover` or `overseas`; only WL entries, deduped,
+sorted, every date inside `from`..`to`. The seed carries
+`roster: null` until the first sync.
+
+How the hub uses it (`rosterOn`/`rosterFresh`/`rosterView` in
+`logic.js`): a **fresh** roster — synced within three days and the
+date inside `from`..`to` — is authoritative for clinic/cover. The
+rotation recurring clinic items are suppressed, a clinic day shows
+"Clinic at Inspire Medical" (Lina taxi), a cover day shows the
+distinct "On cover standby (Inspire)" (standby only, never clinic),
+an overseas day and a day with no WL entry show neither. Absent,
+stale or out-of-range roster falls back to the rotation exactly.
+Mid-trip suppression still applies to clinic and cover; childcare
+is unaffected. Needs-you flags "Clinic roster sync is stale" when
+the roster was synced more than three days ago, and the Calendar
+tab carries a roster sync badge.
+
+Sync procedure (for the scheduled job; daily is plenty, the roster
+changes rarely and freshness allows three days):
+
+1. Read the Inspire Medical Doctor calendar for the next 120 days
+   through the Google Calendar connector (`events list` with
+   `calendarId` `inspire.medical.clinics@gmail.com`,
+   `singleEvents: true`, ordered by start; page through
+   `nextPageToken`). Read-only — no insert/patch/delete on that
+   calendar, ever.
+2. Keep all-day events whose title is exactly `WL`, `WL COVER` or
+   `WL OVERSEAS` (trimmed, case-sensitive); map to
+   clinic/cover/overseas. A multi-day all-day event covers each
+   date from its start up to but not including its exclusive end.
+   Ignore everything else.
+3. Build the roster JSON: `from` = today (Asia/Singapore), `to` =
+   today + 120 days, `syncedAt` = now (ISO), `source` as above.
+4. Write it with the Supabase helper, dry-run first:
+   `supabase.py familyhub-set-roster --roster-file <json> --dry-run`,
+   then without `--dry-run`. Only `state.roster` changes; the write
+   is conditional on `updated_at` and verified by read-back.
+5. If the calendar read fails, leave the roster untouched — the
+   staleness flag surfaces it within three days and the hub falls
+   back to the rotation meanwhile.
+6. First-sync verification (Dec 2026): clinic 14, 16, 21, 23, 28,
+   30; cover 12, 13, 17; **no clinic on Sun 13 Dec** (COVER), and
+   Mon 14 / Wed 16 Dec show clinic.
 
 ### Kids: renewals and trip checklist
 
@@ -317,9 +383,10 @@ centre closure days (`state.childcare.closures`, or a kid's own
 holiday — a clinic day that falls on one is still a clinic day.
 Bills, key dates and Family events are unchanged. The Home week
 agenda repeats weekday routines through the week (it used to hide
-childcare after today). Clinic items themselves are the rotation
-periods described under The data; COVER standby days never show as
-clinic.
+childcare after today). Clinic comes from the synced roster when it
+is fresh (cover shows as standby, never as clinic) and from the
+rotation periods described under The data otherwise; see "Clinic
+roster sync" above.
 
 The Money cards for fixed costs, insurance and net worth carry a
 sync-age badge (`syncAge` in `logic.js`: "synced today / yesterday /

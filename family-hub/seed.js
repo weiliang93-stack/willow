@@ -61,6 +61,11 @@ const FAMILY_HUB_SEED = {
     { id: "geneco-monthly", title: "Geneco electricity", rruleNote: "Monthly", kind: "bill" },
     { id: "simba-monthly", title: "Simba mobile", rruleNote: "Monthly", kind: "bill" },
   ],
+  // Clinic roster synced from the Inspire Medical Doctor calendar
+  // (WL clinic / WL COVER standby / WL OVERSEAS). Null until the
+  // first sync; the rotation recurring items above are the fallback
+  // whenever the roster is absent, stale or out of range.
+  roster: null,
   lists: [
     {
       id: "shopping",
