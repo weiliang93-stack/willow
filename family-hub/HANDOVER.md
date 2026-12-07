@@ -98,9 +98,16 @@ that list, she is copied from the older `state.anya` object (`born`
 becomes `bornDate`, and sleep, milestones, vaccines, and notes come
 across). Those arrays stay shared with `state.anya`, so an older reader
 still sees her. Nothing already stored on a child is overwritten.
-Anna is added if she is missing: due 10 May 2027, `bornDate` null, and
-`prep` empty. Her prep list is not the Docs "baby #2" list. Do not
-invent prep items for her.
+Anna is added if she is missing: due 10 May 2027, `bornDate` null.
+There is **one** Anna prep list, canonical on `kids[anna].prep`. The
+Docs "Anna & home" checklist used to be a second list on
+`baby2.prep`; on every load `mergeAnnaPrep` folds any `baby2.prep`
+items not already on Anna's list (by id, then normalised text) into
+hers and points `baby2.prep` at the same array, so both tabs render
+and edit one list and the next save persists the merge. Do not
+invent prep items for her. The Home member pills come from
+`familyMembers` in `logic.js`, which adds Anna (short "An", due date
+in the tooltip) when the stored `family.members` predates her.
 
 **Her name.** The second child was first stored under a placeholder name and
 the id `yuna`. Her name is Anna and her id is `anna`. A row saved before the
@@ -111,7 +118,11 @@ to the old name. The next save writes the new ids back. A key date's own `id`
 `docLinks: [{ "label", "url" }]`; the Kids page lists them under Links.
 
 While `bornDate` is null she shows a due-date countdown, antenatal
-appointments, and that prep checklist (add, tick, edit, delete). An
+appointments, and that prep checklist (add, tick, edit, delete).
+Past antenatal appointments drop off (`antenatalFor` with today);
+Family calendar events only cover the loaded 14-day window, so a
+calendar appointment further out appears once the window reaches it,
+while tagged key dates have no such limit. An
 appointment is hers when a key date has `child` or `person` set to
 `anna` or `Anna`, or when a Family calendar event title contains her
 name. Family calendar events with antenatal words in the title (antenatal,
@@ -154,7 +165,8 @@ real data.
   document, bill, subscription, task, professional or car that are tagged to
   the child (`child` or `person`) or name them in the title. Antenatal and
   other `family` dates are not renewals and stay in their own list.
-- **Trip checklist** (born children only): one card for each hub trip that
+- **Trip checklist** (both children, Anna included — family trip prep
+  is not hidden on her page): one card for each hub trip that
   starts after today and within 240 days. It shows dates, nights, days to go,
   and the stay name, or "Hotel to be confirmed" while the trip has no `stays`.
   Items start from `defaultTripItems()` in `logic.js` (flights and seats,
@@ -268,16 +280,41 @@ the `familyhub` row, Money and the Family calendar and re-renders, at
 most once per 30 seconds (`shouldRefresh` in `logic.js`). It is skipped
 while signed out, while the editor dialog is open, while an inline-add
 input holds unsaved text, or while a save is in flight, and a failed
-pull keeps the copy already on screen with no toast. This refreshes
-data only — new app code after a deploy still needs a page reload.
+pull keeps the copy already on screen with no toast. The same return
+also checks for new code: it fetches `index.html` with
+`cache: "no-store"`, parses the deployed `script.js?v=` version
+(`parseScriptVersion` / `compareVersions` in `logic.js`) and reloads
+only when that version is strictly newer than `APP_VERSION` in
+`script.js` and nothing is being edited, typed or saved. Offline or
+unparseable means silent. **`APP_VERSION` and the `?v=` cache-bust
+in `index.html` must move together on every deploy**, or phones will
+either reload-loop (index newer than APP_VERSION forever) or never
+pick up new code.
 
-Place-bound recurring items (title matching childcare or clinic) are
-suppressed while the family is away: after a trip's departure day
-through its return day inclusive (`awayOnTrip` in `logic.js`), so no
-childcare drop-off or clinic day shows mid-trip. Departure day keeps
-them, and bills, key dates and Family events are unchanged. Clinic
-items themselves are the rotation periods described under The data;
-COVER standby days never show as clinic.
+Place-bound recurring items are suppressed while the family is away.
+Clinic: after a trip's departure day through its return day
+inclusive (`awayOnTrip` in `logic.js`), so no clinic day shows
+mid-trip, and departure morning still counts. Childcare drop-off is
+off for the whole trip including departure day, on Singapore public
+holidays (`SG_PUBLIC_HOLIDAYS` in `logic.js`, MOM 2026–2027 lists
+including observed Mondays; Hari Raya dates are subject to
+moon-sighting confirmation — add 2028 when MOM publishes it), and on
+centre closure days (`state.childcare.closures`, or a kid's own
+`childcare.closures`); the closure itself still shows as a
+"Childcare closed" event. Clinic is **not** suppressed on a public
+holiday — a clinic day that falls on one is still a clinic day.
+Bills, key dates and Family events are unchanged. The Home week
+agenda repeats weekday routines through the week (it used to hide
+childcare after today). Clinic items themselves are the rotation
+periods described under The data; COVER standby days never show as
+clinic.
+
+The Money cards for fixed costs, insurance and net worth carry a
+sync-age badge (`syncAge` in `logic.js`: "synced today / yesterday /
+Nd ago", highlighted when over two days old, matching the Needs-you
+staleness flag), and Home/Calendar show a "Family calendar
+connected" badge when that feed is ready instead of only warning
+when it is not.
 
 The trip card carries its own padding (`.trip-card` in `style.css`);
 `.card` itself is unpadded, which used to clip the trip title at the
@@ -1148,8 +1185,10 @@ Merge the pull request. Do not commit straight to `main`.
 
 After the workflow is green, open the live URL on the phone while signed
 in. If the phone shows an old page, the `?v=` on the stylesheet and
-scripts in `index.html` was not bumped. Bump it to today's date and merge
-again.
+scripts in `index.html` was not bumped. Bump it (and `APP_VERSION` in
+`script.js`, to the same value) and merge again. With both bumped, an
+open phone picks the new code up by itself on its next return to the
+page.
 
 ## Troubleshooting
 

@@ -557,6 +557,17 @@ main {
   box-shadow: var(--shadow);
 }
 .family-note { margin: 0 2px 12px; color: var(--soft); font-size: 13px; }
+.sync-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e5f2e4;
+  color: #3d6848;
+  font-size: 12px;
+  font-weight: 650;
+  vertical-align: 1px;
+}
+.sync-badge.is-stale { background: #f8e8c4; color: #6d5016; }
 .footnote { margin: 14px 4px 0; }
 .quiet-card { margin-top: 12px; }
 .plain, .trip-lines { list-style: none; margin: 8px 0 0; padding: 0; }

@@ -41,7 +41,7 @@ test("baby #2 is week 16 with 24 weeks to go on 23 Nov 2026", () => {
   assert.equal(pregnancy.trimester, "Second");
 });
 
-test("home week follows the Mon/Wed clinic rotation and does not repeat childcare", () => {
+test("home week follows the Mon/Wed clinic rotation and repeats childcare on weekdays", () => {
   const titlesOn = (iso) => logic.eventsOn(seed, iso).map((event) => event.title);
   // Nov 2026–Jan 2027 rotation is Mon/Wed: Mon 23 and Wed 25 Nov are
   // clinic days; Thu 26 Nov is not, and neither is Sun 29 Nov (Japan
@@ -56,8 +56,9 @@ test("home week follows the Mon/Wed clinic rotation and does not repeat childcar
 
   const home = logic.homeAgenda(seed, TODAY);
   const childcare = home.filter((event) => event.sourceId === "childcare-dropoff");
-  assert.equal(childcare.length, 1);
-  assert.equal(childcare[0].date, TODAY);
+  // Mon 23 to Fri 27 Nov: drop-off every weekday, not just today.
+  assert.deepEqual(childcare.map((event) => event.date),
+    ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]);
   assert.equal(childcare[0].subtitle, "Morning");
   assert.ok(home.some((event) => event.date === "2026-11-23" && event.kind === "clinic"));
   assert.ok(home.some((event) => event.date === "2026-11-25" && event.kind === "clinic"));
@@ -198,7 +199,7 @@ test("family calendar events join this week without replacing hub items", () => 
   assert.equal(swim.kind, "family");
   assert.equal(swim.subtitle, "16:00–17:00");
   assert.equal(home.some((event) => event.title === "Too far"), false);
-  assert.equal(home.filter((event) => event.sourceId === "childcare-dropoff").length, 1);
+  assert.equal(home.filter((event) => event.sourceId === "childcare-dropoff").length, 5);
 });
 
 test("doc links only allow http(s)", () => {
@@ -354,7 +355,7 @@ test("the app script only pulls expense rows and only pushes familyhub", () => {
   assert.equal(/pushState(?:Now)?\(\s*["']expenses_automation/.test(src), false);
 });
 
-test("legacy Anya fields migrate into kids and Anna starts with an empty prep list", () => {
+test("legacy Anya fields migrate into kids and Anna prep absorbs the Docs list", () => {
   const raw = {
     anya: {
       born: "2025-11-27",
@@ -377,8 +378,11 @@ test("legacy Anya fields migrate into kids and Anna starts with an empty prep li
   assert.equal(anna.name, "Anna");
   assert.equal(anna.dueDate, "2027-05-10");
   assert.equal(anna.bornDate, null);
-  assert.deepEqual(anna.prep, []);
-  assert.equal(state.baby2.prep.length, 1);
+  // One prep list: the Docs baby2 item lands on Anna, and baby2.prep
+  // points at the same array so both tabs edit the same list.
+  assert.equal(anna.prep.length, 1);
+  assert.equal(anna.prep[0].text, "Move crib to Bedroom 3");
+  assert.equal(state.baby2.prep, anna.prep);
 
   anya.milestones.push({ id: "m2", text: "Added later", done: false });
   assert.equal(state.anya.milestones.length, 2);
@@ -441,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207d/);
+  assert.match(html, /script\.js\?v=20261207e/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -808,7 +812,7 @@ test("auto-refresh throttle: once per interval, first refresh always", () => {
   assert.equal(logic.shouldRefresh(100000, 131000), true, "default interval is 30s");
 });
 
-test("place-bound recurring is suppressed mid-trip, kept on departure and after return", () => {
+test("place-bound recurring is suppressed mid-trip; childcare also off on departure day", () => {
   const recurring = [
     { id: "childcare", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
     { id: "clinic", title: "Clinic at Inspire Medical", rruleNote: "Weekdays" },
@@ -821,8 +825,9 @@ test("place-bound recurring is suppressed mid-trip, kept on departure and after 
   };
   const titles = (iso, extras) => logic.eventsOn(state, iso, extras).map((event) => event.title);
 
-  // Departure day (Mon 30 Nov): the morning routine can still happen.
-  assert.ok(titles("2026-11-30").includes("Childcare drop-off"));
+  // Departure day (Mon 30 Nov): no childcare (family travelling),
+  // but a clinic day that morning still counts.
+  assert.equal(titles("2026-11-30").includes("Childcare drop-off"), false);
   assert.ok(titles("2026-11-30").includes("Clinic at Inspire Medical"));
 
   // Mid-trip (Wed 2 Dec): childcare and clinic are suppressed, bills,
@@ -1034,4 +1039,131 @@ test("bills: insurance and MCST snapshot included, deduped, monthly dayOfMonth d
   assert.equal(dated.date, "2026-12-31");
   assert.equal(logic.occursOn({ title: "Example monthly bill", dayOfMonth: 31 }, "2027-02-28"), true);
   assert.equal(logic.occursOn({ title: "Example monthly bill", dayOfMonth: 31 }, "2027-02-27"), false);
+});
+
+// ---- PR #5: childcare PH/closures, Anna prep merge, sync badges,
+// code freshness, antenatal expiry, member pill ----
+
+test("childcare is off on public holidays and closures; clinic still runs on a PH", () => {
+  const state = {
+    recurring: [
+      { id: "childcare-dropoff", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
+      { id: "clinic", title: "Clinic at Inspire Medical", rruleNote: "Weekdays" },
+    ],
+    trips: [],
+    childcare: { centre: "Example centre", closures: [{ id: "c1", date: "2026-12-04", reason: "Staff training" }] },
+  };
+  const titles = (iso) => logic.eventsOn(state, iso).map((event) => event.title);
+  // Fri 25 Dec 2026 is Christmas Day: no drop-off, clinic unaffected.
+  assert.equal(logic.publicHolidayOn("2026-12-25"), "Christmas Day");
+  assert.equal(titles("2026-12-25").includes("Childcare drop-off"), false);
+  assert.ok(titles("2026-12-25").includes("Clinic at Inspire Medical"));
+  // Observed Mondays count: Deepavali Sun 8 Nov 2026, observed Mon 9th;
+  // Chinese New Year Sun 7 Feb 2027, observed Mon 8th.
+  assert.equal(logic.publicHolidayOn("2026-11-09"), "Deepavali (observed)");
+  assert.equal(titles("2026-11-09").includes("Childcare drop-off"), false);
+  assert.equal(logic.publicHolidayOn("2027-02-08"), "Chinese New Year (observed)");
+  assert.equal(titles("2027-02-08").includes("Childcare drop-off"), false);
+  assert.equal(logic.publicHolidayOn("2027-03-10"), "Hari Raya Puasa");
+  assert.equal(logic.publicHolidayOn("2027-10-28"), "Deepavali");
+  assert.equal(logic.publicHolidayOn("2026-12-24"), null);
+  // Closure day Fri 4 Dec: no drop-off, but the closure itself shows.
+  assert.equal(logic.childcareClosedOn(state, "2026-12-04"), true);
+  assert.equal(titles("2026-12-04").includes("Childcare drop-off"), false);
+  assert.ok(titles("2026-12-04").some((title) => title.startsWith("Childcare closed")));
+  // A normal weekday has drop-off; the weekend never does.
+  assert.ok(titles("2026-12-24").includes("Childcare drop-off"));
+  assert.equal(titles("2026-12-26").includes("Childcare drop-off"), false);
+});
+
+test("Anna prep merge dedupes by id and text and is idempotent", () => {
+  const state = {
+    kids: [
+      { id: "anya", name: "Anya", bornDate: "2025-11-27", prep: [] },
+      { id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null,
+        prep: [{ id: "p1", text: "Move crib", done: true }] },
+    ],
+    baby2: { due: "2027-05-10", prep: [
+      { id: "p1", text: "Move crib", done: false },
+      { id: "p2", text: "  move crib ", done: false },
+      { id: "p3", text: "Pack a hospital bag", done: false },
+    ] },
+  };
+  logic.normalizeKids(state);
+  const anna = state.kids.find((kid) => kid.id === "anna");
+  assert.deepEqual(anna.prep.map((item) => item.id), ["p1", "p3"]);
+  assert.equal(anna.prep[0].done, true, "Anna's ticked version wins");
+  assert.equal(state.baby2.prep, anna.prep);
+  logic.normalizeKids(state);
+  assert.equal(anna.prep.length, 2, "second load adds nothing");
+});
+
+test("family members include Anna even when the stored list predates her", () => {
+  const members = logic.familyMembers({
+    family: { members: [
+      { id: "wl", name: "Wei Liang", short: "WL" },
+      { id: "zl", name: "Zhen Ling", short: "ZL" },
+      { id: "anya", name: "Anya", short: "A" },
+    ] },
+    kids: [{ id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null }],
+  });
+  assert.deepEqual(members.map((member) => member.id), ["wl", "zl", "anya", "anna"]);
+  assert.equal(members[3].short, "An");
+  assert.equal(members[3].dueDate, "2027-05-10");
+  // Already stored: no duplicate. Seed carries her too.
+  const again = logic.familyMembers({ family: { members }, kids: [{ id: "anna" }] });
+  assert.equal(again.filter((member) => member.id === "anna").length, 1);
+  assert.ok(seed.family.members.some((member) => member.id === "anna"));
+});
+
+test("antenatal appointments expire once past, when today is given", () => {
+  const kid = { id: "anna", name: "Anna", dueDate: "2027-05-10", bornDate: null };
+  const state = { keyDates: [
+    { id: "past", title: "O&G visit", date: "2026-12-01", child: "anna" },
+    { id: "today", title: "Anomaly scan", date: "2026-12-07", child: "anna" },
+    { id: "next", title: "O&G visit", date: "2026-12-17", child: "anna" },
+  ] };
+  const events = [
+    { title: "Antenatal class", date: "2026-12-05" },
+    { title: "Antenatal class", date: "2027-02-01" },
+  ];
+  const rows = logic.antenatalFor(state, kid, events, "2026-12-07");
+  assert.deepEqual(rows.map((row) => row.date), ["2026-12-07", "2026-12-17", "2027-02-01"]);
+  // Without today the legacy unfiltered list is kept.
+  assert.equal(logic.antenatalFor(state, kid, events).length, 5);
+});
+
+test("sync age badge labels and staleness threshold", () => {
+  assert.deepEqual(logic.syncAge("2026-12-07", "2026-12-07"),
+    { date: "2026-12-07", days: 0, label: "synced today", stale: false });
+  assert.equal(logic.syncAge("2026-12-06T21:00:00Z", "2026-12-07").label, "synced yesterday");
+  assert.equal(logic.syncAge("2026-12-05", "2026-12-07").stale, false, "two days is not stale");
+  const stale = logic.syncAge("2026-12-04", "2026-12-07");
+  assert.equal(stale.label, "synced 3d ago");
+  assert.equal(stale.stale, true);
+  assert.equal(logic.syncAge("", "2026-12-07"), null);
+  assert.equal(logic.syncAge("soon", "2026-12-07"), null);
+  assert.equal(logic.syncAge("2026-12-08", "2026-12-07").label, "synced today", "clock skew");
+  // Views carry the badge data.
+  assert.equal(logic.fixedCostView({ asOf: "2026-12-04", items: [] }, "2026-12-07").sync.stale, true);
+  assert.equal(logic.netWorthView({ syncedAt: "2026-12-07" }, "2026-12-07").sync.label, "synced today");
+  assert.equal(logic.insuranceView({ asOf: "2026-12-07", policies: [] }, "2026-12-07", false).sync.days, 0);
+});
+
+test("code freshness version compare and index parsing", () => {
+  assert.equal(logic.compareVersions("20261207e", "20261207d"), 1);
+  assert.equal(logic.compareVersions("20261207d", "20261207e"), -1);
+  assert.equal(logic.compareVersions("20261207e", "20261207e"), 0);
+  assert.equal(logic.compareVersions("20261208", "20261207z"), 1);
+  assert.equal(logic.compareVersions("20261207a", "20261207"), 1);
+  assert.equal(logic.compareVersions("garbage", "20261207e"), 0, "never reload on a parse miss");
+  assert.equal(logic.parseScriptVersion('<script src="script.js?v=20261207e"></script>'), "20261207e");
+  assert.equal(logic.parseScriptVersion("<html>no script</html>"), null);
+  // APP_VERSION and the index cache-bust move together.
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const appVersion = /APP_VERSION = "([0-9a-z]+)"/.exec(src)[1];
+  assert.equal(logic.parseScriptVersion(html), appVersion);
+  assert.match(src, /checkForNewCode/);
+  assert.match(src, /cache: "no-store"/);
 });
