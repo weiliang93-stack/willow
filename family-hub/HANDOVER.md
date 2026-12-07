@@ -57,7 +57,7 @@ Shape, shortened:
   "family": { "name": "Loh Family Hub", "members": [] },
   "trips": [{ "id": "japan-2026", "title": "Japan trip", "start": "2026-11-29", "end": "2026-12-11", "notes": "" }],
   "keyDates": [{ "id": "mcst-dec", "title": "MCST bill due", "date": "2026-12-01", "kind": "bill", "notes": "" }],
-  "recurring": [{ "id": "clinic-sun", "title": "Clinic at Inspire Medical", "rruleNote": "Sundays", "skipDates": ["2026-11-29"] }],
+  "recurring": [{ "id": "clinic-mon-wed-2026", "title": "Clinic at Inspire Medical", "rruleNote": "Mondays and Wednesdays", "start": "2026-11-01", "end": "2027-01-31" }],
   "lists": [{ "id": "shopping", "title": "Shopping list", "shared": true, "items": [{ "id": "s1", "text": "Birthday candles and cake", "done": false }] }],
   "anya": {
     "born": "2025-11-27",
@@ -130,9 +130,19 @@ The seed file stays on the older `anya` shape. The migration runs in
 the page, so a phone that already has data does not lose it, and the
 repo does not gain a second copy of her lists.
 
-The Sunday clinic item has `skipDates: ["2026-11-29"]` because that
-Sunday is the Japan departure. The words in `notes` say the same thing.
-Add another date to `skipDates` if a later Sunday should be skipped too.
+Clinic recurring items follow Wei Liang's Inspire rotation, one item
+per period, each with an inclusive `start`/`end` window (`occursOn` in
+`logic.js`; a present-but-invalid bound fails closed, an absent bound
+is unbounded, `skipDates` still wins): Mon/Wed Nov 2026–Jan 2027,
+Tue/Fri Feb–Apr 2027, Thu/Sun May–Jul 2027, Mon/Wed Aug–Oct 2027,
+Tue/Fri Nov 2027–Jan 2028. Add the next period's item before Jan 2028
+ends or clinic stops showing. **COVER standby is not a clinic day**
+(the partner on call if the locum cannot work) and is deliberately
+not shown as clinic in the hub at all — there are no COVER items.
+When this rotation code first deploys, the live row's `recurring`
+must be updated to these items only after the new code is live: older
+code ignores `start`/`end` and would show clinic on every matching
+weekday of every period at once.
 
 ### Kids: renewals and trip checklist
 
@@ -214,7 +224,9 @@ Place-bound recurring items (title matching childcare or clinic) are
 suppressed while the family is away: after a trip's departure day
 through its return day inclusive (`awayOnTrip` in `logic.js`), so no
 childcare drop-off or clinic day shows mid-trip. Departure day keeps
-them, and bills, key dates and Family events are unchanged.
+them, and bills, key dates and Family events are unchanged. Clinic
+items themselves are the rotation periods described under The data;
+COVER standby days never show as clinic.
 
 The trip card carries its own padding (`.trip-card` in `style.css`);
 `.card` itself is unpadded, which used to clip the trip title at the
@@ -434,21 +446,49 @@ select 'USER_ID_HERE', 'familyhub', $hub$
       "rruleNote": "Weekday mornings (typical school day)"
     },
     {
-      "id": "clinic-thu",
+      "id": "clinic-mon-wed-2026",
       "title": "Clinic at Inspire Medical",
       "where": "Inspire Medical",
-      "rruleNote": "Thursdays",
-      "notes": "Lina taxi"
+      "rruleNote": "Mondays and Wednesdays",
+      "notes": "Lina taxi",
+      "start": "2026-11-01",
+      "end": "2027-01-31"
     },
     {
-      "id": "clinic-sun",
+      "id": "clinic-tue-fri-2027",
       "title": "Clinic at Inspire Medical",
       "where": "Inspire Medical",
-      "rruleNote": "Sundays",
-      "notes": "Lina taxi. Skip 29 Nov 2026 — Japan departure.",
-      "skipDates": [
-        "2026-11-29"
-      ]
+      "rruleNote": "Tuesdays and Fridays",
+      "notes": "Lina taxi",
+      "start": "2027-02-01",
+      "end": "2027-04-30"
+    },
+    {
+      "id": "clinic-thu-sun-2027",
+      "title": "Clinic at Inspire Medical",
+      "where": "Inspire Medical",
+      "rruleNote": "Thursdays and Sundays",
+      "notes": "Lina taxi",
+      "start": "2027-05-01",
+      "end": "2027-07-31"
+    },
+    {
+      "id": "clinic-mon-wed-2027b",
+      "title": "Clinic at Inspire Medical",
+      "where": "Inspire Medical",
+      "rruleNote": "Mondays and Wednesdays",
+      "notes": "Lina taxi",
+      "start": "2027-08-01",
+      "end": "2027-10-31"
+    },
+    {
+      "id": "clinic-tue-fri-2027b",
+      "title": "Clinic at Inspire Medical",
+      "where": "Inspire Medical",
+      "rruleNote": "Tuesdays and Fridays",
+      "notes": "Lina taxi",
+      "start": "2027-11-01",
+      "end": "2028-01-31"
     },
     {
       "id": "geneco-monthly",

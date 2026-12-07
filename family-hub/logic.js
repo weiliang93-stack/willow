@@ -367,9 +367,22 @@
     return null;
   }
 
+  // A recurring item may carry an optional start/end window
+  // (YYYY-MM-DD, both inclusive) — the clinic rotation uses one item
+  // per rotation period. A present-but-invalid start/end fails closed
+  // (never occurs) rather than showing, say, clinic every matching
+  // weekday forever; an absent/empty bound is simply unbounded.
   function occursOn(item, iso) {
     if (!item) return false;
     if (Array.isArray(item.skipDates) && item.skipDates.includes(iso)) return false;
+    if (item.start != null && item.start !== "") {
+      const start = isoOrEmpty(item.start);
+      if (!start || iso < start) return false;
+    }
+    if (item.end != null && item.end !== "") {
+      const end = isoOrEmpty(item.end);
+      if (!end || iso > end) return false;
+    }
     const note = `${item.rruleNote || ""}`.toLowerCase();
     const wd = parseISO(iso).getUTCDay(); // 0 Sun
     if (/\bweekdays?\b/.test(note) && wd >= 1 && wd <= 5) return true;
