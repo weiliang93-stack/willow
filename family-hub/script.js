@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261207f";
+const APP_VERSION = "20261207g";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -428,6 +428,7 @@ function dotColor(kind) {
     routine: "#e0a15a",
     family: "#6d88a8",
     clinic: "#7f8cc4",
+    cover: "#b8a6c9",
     birthday: "#e0a15a",
     trip: "#6e9a78",
     home: "#d2a24e",
@@ -443,7 +444,7 @@ function dotColor(kind) {
   return colors[kind] || "#c4b8a8";
 }
 
-function weekStrip(start, selected) {
+function weekStrip(start, selected, today) {
   const days = [];
   for (let i = 0; i < 7; i += 1) {
     const iso = L.addDays(start, i);
@@ -451,7 +452,7 @@ function weekStrip(start, selected) {
     const label = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i];
     const dots = [];
     const seen = new Set();
-    for (const event of L.eventsOn(state, iso, familyEvents)) {
+    for (const event of L.eventsOn(state, iso, familyEvents, today)) {
       const color = dotColor(event.kind);
       if (seen.has(color)) continue;
       seen.add(color);
@@ -716,7 +717,7 @@ function tripCardHtml(day) {
 function renderHome(day) {
   const week = L.weekStart(day);
   const selected = ui.homeDay || day;
-  const events = ui.homeDay ? L.eventsOn(state, ui.homeDay, familyEvents) : L.homeAgenda(state, day, familyEvents);
+  const events = ui.homeDay ? L.eventsOn(state, ui.homeDay, familyEvents, day) : L.homeAgenda(state, day, familyEvents);
   const hero = L.tripHero(L.featuredTrip(state, day), day);
   const dates = L.upcomingKeyDates(state, day, 6);
   const overdue = L.needsAttention(state, day, 8);
@@ -771,6 +772,7 @@ function renderHome(day) {
     ${tripCardHtml(day)}
     ${weekStrip(week, selected)}
     ${familyNote()}
+    ${rosterNote(day)}
     ${overdueHtml}
     ${sectionHead(ui.homeDay ? L.formatWeekdayDayMonth(ui.homeDay) : "Today & coming up", filterNote)}
     ${agendaCard(events, day)}
@@ -810,7 +812,7 @@ function renderCalendar(day) {
   for (let i = 0; i < 7; i += 1) {
     const iso = L.addDays(start, i);
     if (selected && iso !== selected) continue;
-    events.push(...L.eventsOn(state, iso, familyEvents));
+    events.push(...L.eventsOn(state, iso, familyEvents, day));
   }
   const weekEnd = L.addDays(start, 6);
   const later = L.remindersAfter(state, weekEnd);
@@ -834,7 +836,7 @@ function renderCalendar(day) {
       <button type="button" class="text-btn" data-week="0">${esc(L.formatWeekSpan(start))}</button>
       <button type="button" class="nav-arrow" data-week="1" aria-label="Next week">›</button>
     </div>
-    ${weekStrip(start, selected || (day >= start && day <= weekEnd ? day : ""))}
+    ${weekStrip(start, selected || (day >= start && day <= weekEnd ? day : ""), day)}
     <a class="calendar-link" href="${CALENDAR_URL}" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
     ${familyNote()}
     ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? '<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>' : "")}
@@ -849,6 +851,15 @@ function renderCalendar(day) {
 function familyWindowCovers(from, start, end) {
   if (!from) return false;
   return start >= from && end <= L.addDays(from, 13);
+}
+
+function rosterNote(day) {
+  const view = L.rosterView(state, day);
+  if (!view || !view.sync) return "";
+  const label = view.fresh
+    ? `Clinic roster ${view.sync.label}`
+    : `Clinic roster stale — ${view.sync.label}`;
+  return `<p class="family-note"><span class="sync-badge${view.sync.stale ? " is-stale" : ""}">${esc(label)}</span></p>`;
 }
 
 function familyNote() {

@@ -735,7 +735,76 @@
     );
   }
 
-  function eventsOn(state, iso, extras) {
+
+  // Clinic roster synced from the Inspire Medical Doctor calendar
+  // (read-only there; it has its own agent). Shape:
+  //   state.roster = { syncedAt: ISO, source: "Inspire Medical
+  //     Doctor calendar", from: "YYYY-MM-DD", to: "YYYY-MM-DD",
+  //     days: [{ date, kind: "clinic" | "cover" | "overseas" }] }
+  // Only WL entries: WL = clinic day, WL COVER = standby to cover
+  // the locum (not a worked clinic day), WL OVERSEAS = away. When a
+  // fresh roster covers a date it is authoritative for clinic/cover
+  // and the rotation recurring items are suppressed; absent, stale
+  // or out-of-range roster falls back to the rotation exactly.
+  const ROSTER_KINDS = new Set(["clinic", "cover", "overseas"]);
+
+  function rosterDays(state) {
+    const roster = state && state.roster;
+    if (!roster || typeof roster !== "object" || !Array.isArray(roster.days)) return [];
+    const seen = new Set();
+    return roster.days
+      .filter((day) => day && isValidIso(day.date) && ROSTER_KINDS.has(day.kind))
+      .filter((day) => {
+        const key = `${day.date}|${day.kind}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function rosterOn(state, iso) {
+    return rosterDays(state).find((day) => day.date === iso) || null;
+  }
+
+  // Fresh: synced within three days of today (a future stamp from
+  // clock skew counts as today) and, when iso is given, iso inside
+  // the synced from..to window.
+  function rosterFresh(state, today, iso) {
+    const roster = state && state.roster;
+    if (!roster || typeof roster !== "object") return false;
+    const synced = String(roster.syncedAt || "").slice(0, 10);
+    if (!isValidIso(synced) || !isValidIso(today)) return false;
+    if (diffDays(synced, today) > 3) return false;
+    if (iso != null) {
+      if (!isValidIso(roster.from) || !isValidIso(roster.to)) return false;
+      if (iso < roster.from || iso > roster.to) return false;
+    }
+    return true;
+  }
+
+  function rosterView(state, today) {
+    const roster = state && state.roster;
+    if (!roster || typeof roster !== "object") return null;
+    const days = rosterDays(state);
+    const sync = syncAge(roster.syncedAt, today);
+    return {
+      source: roster.source || "Inspire Medical Doctor calendar",
+      from: isValidIso(roster.from) ? roster.from : "",
+      to: isValidIso(roster.to) ? roster.to : "",
+      syncedAt: roster.syncedAt || "",
+      // Roster staleness is three days, not the sheet syncs' two.
+      sync: sync ? { ...sync, stale: sync.days > 3 } : null,
+      fresh: rosterFresh(state, today),
+      counts: {
+        clinic: days.filter((day) => day.kind === "clinic").length,
+        cover: days.filter((day) => day.kind === "cover").length,
+        overseas: days.filter((day) => day.kind === "overseas").length,
+      },
+    };
+  }
+
+  function eventsOn(state, iso, extras, today) {
     const events = [];
     const away = awayOnTrip(state, iso);
     // Childcare is also off on the departure day itself (the family
@@ -752,12 +821,18 @@
     );
     const childcareOff =
       tripDay || Boolean(publicHolidayOn(iso)) || childcareClosedOn(state, iso);
+    // A fresh roster covering this date replaces the rotation
+    // recurring clinic items (including on days with no roster
+    // entry: no WL entry means not clinic, not cover).
+    const rosterActive = rosterFresh(state, today || sgToday(), iso);
+    const rosterDay = rosterActive ? rosterOn(state, iso) : null;
     for (const item of state.recurring || []) {
       if (!occursOn(item, iso)) continue;
       // Place-bound routines do not happen while the family is away:
       // no childcare drop-off or clinic day mid-trip. Bills and other
       // recurring items, key dates and Family events are unchanged.
       if (/childcare/i.test(item.title || "") && childcareOff) continue;
+      if (rosterActive && /clinic/i.test(item.title || "")) continue;
       if (away && /clinic/i.test(item.title || "")) continue;
       const clinic = /clinic/i.test(item.title || "");
       events.push({
@@ -769,6 +844,32 @@
         kind: item.kind || (clinic ? "clinic" : "routine"),
         date: iso,
       });
+    }
+    // Roster clinic/cover for the day. Overseas shows nothing: the
+    // trip card already covers being away. Mid-trip suppression
+    // applies to clinic and cover alike.
+    if (rosterDay && !away && rosterDay.kind !== "overseas") {
+      events.push(
+        rosterDay.kind === "clinic"
+          ? {
+              id: `roster:${iso}`,
+              source: "roster",
+              sourceId: "roster",
+              title: "Clinic at Inspire Medical",
+              subtitle: "Lina taxi",
+              kind: "clinic",
+              date: iso,
+            }
+          : {
+              id: `roster:${iso}`,
+              source: "roster",
+              sourceId: "roster",
+              title: "On cover standby (Inspire)",
+              subtitle: "Standby only — not a clinic day",
+              kind: "cover",
+              date: iso,
+            }
+      );
     }
     for (const item of state.keyDates || []) {
       if (!keyDateOccursOn(item, iso)) continue;
@@ -842,7 +943,7 @@
     const end = addDays(weekStart(today), 6);
     const out = [];
     for (let iso = today; iso <= end; iso = addDays(iso, 1)) {
-      out.push(...eventsOn(state, iso, extras));
+      out.push(...eventsOn(state, iso, extras, today));
     }
     return out;
   }
@@ -935,6 +1036,24 @@
         daysOverdue: age - 2,
         subtitle: `Last synced ${formatDayMonth(stamp)} · ${age} days ago`,
       });
+    }
+    const roster = state && state.roster;
+    if (roster && typeof roster === "object") {
+      const stamp = String(roster.syncedAt || "").slice(0, 10);
+      if (isValidIso(stamp)) {
+        const age = diffDays(stamp, today);
+        if (age > 3) {
+          out.push({
+            id: "sync-stale-roster",
+            title: "Clinic roster sync is stale",
+            date: stamp,
+            kind: "task",
+            source: "sync",
+            daysOverdue: age - 3,
+            subtitle: `Last synced ${formatDayMonth(stamp)} · ${age} days ago`,
+          });
+        }
+      }
     }
     return out;
   }
@@ -2174,6 +2293,9 @@
     hasOpenListItem,
     shouldRefresh,
     awayOnTrip,
+    rosterOn,
+    rosterFresh,
+    rosterView,
     SG_PUBLIC_HOLIDAYS,
     publicHolidayOn,
     childcareClosedOn,

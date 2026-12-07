@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207f/);
+  assert.match(html, /script\.js\?v=20261207g/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -1295,4 +1295,112 @@ test("trip editor is wired with no booking-ref field in the stay/flight forms", 
   assert.match(src, /validateTrip\(candidate\)/);
   const editor = src.slice(src.indexOf('mode === "tripstay" || mode === "tripflight"'), src.indexOf('mode === "doc"'));
   assert.equal(editor.includes('field("bookingRef"'), false, "refs are not typed into the editor");
+});
+
+const ROSTER_STATE = {
+  recurring: [
+    { id: "childcare-dropoff", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
+    { id: "clinic-mon-wed-2026", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Mondays and Wednesdays", notes: "Lina taxi", start: "2026-11-01", end: "2027-01-31" },
+  ],
+  roster: {
+    syncedAt: "2026-12-07T01:00:00.000Z",
+    source: "Inspire Medical Doctor calendar",
+    from: "2026-12-07",
+    to: "2027-04-06",
+    days: [
+      { date: "2026-12-12", kind: "cover" },
+      { date: "2026-12-13", kind: "cover" },
+      { date: "2026-12-14", kind: "clinic" },
+      { date: "2026-12-16", kind: "clinic" },
+      { date: "2026-12-17", kind: "cover" },
+      { date: "2026-12-21", kind: "clinic" },
+      { date: "2026-12-23", kind: "overseas" },
+    ],
+  },
+  trips: [],
+};
+const rosterTitles = (state, iso, today) =>
+  logic.eventsOn(state, iso, [], today || "2026-12-07").map((e) => e.title);
+
+test("roster clinic replaces rotation recurring, no double clinic", () => {
+  const titles = rosterTitles(ROSTER_STATE, "2026-12-14");
+  assert.equal(titles.filter((t) => /clinic/i.test(t)).length, 1);
+  assert.ok(titles.includes("Clinic at Inspire Medical"));
+  const [clinic] = logic.eventsOn(ROSTER_STATE, "2026-12-14", [], "2026-12-07").filter((e) => e.kind === "clinic");
+  assert.equal(clinic.source, "roster");
+  assert.equal(clinic.subtitle, "Lina taxi");
+});
+
+test("roster cover shows standby, never clinic; no-entry day shows neither", () => {
+  // Sun 13 Dec 2026 is WL COVER, and Mon 14/Wed 16 are clinic.
+  assert.deepEqual(rosterTitles(ROSTER_STATE, "2026-12-13"), ["On cover standby (Inspire)"]);
+  assert.ok(rosterTitles(ROSTER_STATE, "2026-12-17").includes("On cover standby (Inspire)"));
+  assert.equal(rosterTitles(ROSTER_STATE, "2026-12-17").some((t) => /clinic at/i.test(t)), false);
+  // Wed 9 Dec: rotation would say clinic, fresh roster with no WL
+  // entry is authoritative — no clinic.
+  assert.equal(rosterTitles(ROSTER_STATE, "2026-12-09").some((t) => /clinic|cover/i.test(t)), false);
+});
+
+test("roster overseas shows no clinic or cover event", () => {
+  assert.equal(rosterTitles(ROSTER_STATE, "2026-12-23").some((t) => /clinic|cover|overseas/i.test(t)), false);
+});
+
+test("stale or out-of-range roster falls back to rotation recurring", () => {
+  // Synced 7 Dec, viewed 11 Dec: four days old, stale.
+  assert.equal(logic.rosterFresh(ROSTER_STATE, "2026-12-11", "2026-12-14"), false);
+  assert.ok(rosterTitles(ROSTER_STATE, "2026-12-14", "2026-12-11").includes("Clinic at Inspire Medical"));
+  const [fallback] = logic.eventsOn(ROSTER_STATE, "2026-12-14", [], "2026-12-11").filter((e) => e.kind === "clinic");
+  assert.equal(fallback.source, "recurring");
+  // Cover day under stale roster: rotation has no Sunday clinic.
+  assert.deepEqual(rosterTitles(ROSTER_STATE, "2026-12-13", "2026-12-11"), []);
+  // Out of range (before from): rotation applies.
+  assert.equal(logic.rosterFresh(ROSTER_STATE, "2026-12-07", "2026-12-02"), false);
+  assert.ok(rosterTitles(ROSTER_STATE, "2026-12-02").includes("Clinic at Inspire Medical"));
+  // Absent roster: rotation exactly as before.
+  const noRoster = { recurring: ROSTER_STATE.recurring, trips: [] };
+  assert.ok(rosterTitles(noRoster, "2026-12-14").includes("Clinic at Inspire Medical"));
+  assert.deepEqual(rosterTitles(noRoster, "2026-12-13"), []);
+});
+
+test("mid-trip suppression applies to roster clinic and cover", () => {
+  const away = {
+    ...ROSTER_STATE,
+    trips: [{ id: "t", title: "Trip", start: "2026-12-13", end: "2026-12-17" }],
+  };
+  // 14 Dec clinic and 17 Dec cover are mid-trip: neither shows.
+  assert.equal(rosterTitles(away, "2026-12-14").some((t) => /clinic|cover/i.test(t)), false);
+  assert.equal(rosterTitles(away, "2026-12-17").some((t) => /clinic|cover/i.test(t)), false);
+});
+
+test("needs you flags a stale clinic roster sync once", () => {
+  const fresh = logic.needsAttention(ROSTER_STATE, "2026-12-10");
+  assert.equal(fresh.some((i) => i.id === "sync-stale-roster"), false);
+  const stale = logic.needsAttention(ROSTER_STATE, "2026-12-12");
+  const rows = stale.filter((i) => i.id === "sync-stale-roster");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, "Clinic roster sync is stale");
+  assert.equal(rows[0].daysOverdue, 2);
+});
+
+test("roster helpers validate kinds, dedupe and count", () => {
+  const messy = {
+    roster: {
+      syncedAt: "2026-12-07T01:00:00.000Z",
+      from: "2026-12-07",
+      to: "2027-04-06",
+      days: [
+        { date: "2026-12-14", kind: "clinic" },
+        { date: "2026-12-14", kind: "clinic" },
+        { date: "2026-12-15", kind: "locum" },
+        { date: "not-a-date", kind: "clinic" },
+        { date: "2026-12-13", kind: "cover" },
+      ],
+    },
+  };
+  assert.deepEqual(logic.rosterOn(messy, "2026-12-14"), { date: "2026-12-14", kind: "clinic" });
+  assert.equal(logic.rosterOn(messy, "2026-12-15"), null);
+  const view = logic.rosterView(messy, "2026-12-07");
+  assert.deepEqual(view.counts, { clinic: 1, cover: 1, overseas: 0 });
+  assert.equal(view.fresh, true);
+  assert.equal(logic.rosterView({ roster: null }, "2026-12-07"), null);
 });
