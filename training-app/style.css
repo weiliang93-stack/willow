@@ -1,15 +1,19 @@
+/* Palette mirrors the Personal Hub (family-hub/style.css tokens) so the
+   Workout tab reads as part of the same app: linen stage, card surface,
+   ink/soft text, sage accent. */
 :root {
-  --bg: #15161A;
-  --surface: #1F2126;
-  --surface-alt: #2A2D33;
-  --border: #34373E;
-  --chalk: #EEEAE1;
-  --chalk-dim: #9AA0A8;
-  --accent: #4B7A9E;
-  --accent-dim: #365A73;
-  --warn: #E3A344;
-  --success: #7BA383;
-  --rest: #8A8478;
+  color-scheme: light;
+  --bg: #f4f0e8;
+  --surface: #fffcf8;
+  --surface-alt: #efe8dc;
+  --border: #e4ddd2;
+  --chalk: #1c1915;
+  --chalk-dim: #5e574e;
+  --accent: #3f6b4f;
+  --accent-dim: #e7f0e9;
+  --warn: #a33b24;
+  --success: #3f6b4f;
+  --rest: #8a8278;
 }
 
 * {
@@ -131,7 +135,7 @@ button {
   padding: 0.3rem 0.4rem;
   font-family: 'IBM Plex Mono', monospace;
   font-size: 0.72rem;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 .export-sep {
@@ -145,7 +149,7 @@ button {
   gap: 0.3rem;
   margin-left: auto;
   background: var(--accent);
-  color: var(--chalk);
+  color: #f7f3ec;
   border: 1px solid var(--accent);
   border-radius: 0.375rem;
   padding: 0.35rem 0.65rem;
@@ -196,7 +200,7 @@ button {
   border-radius: 0.375rem;
   padding: 0.35rem 0.5rem;
   font-size: 0.8rem;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 .history-date-input {
@@ -207,7 +211,7 @@ button {
   padding: 0.3rem 0.4rem;
   font-family: 'IBM Plex Mono', monospace;
   font-size: 0.72rem;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 .history-clear-btn {
@@ -295,7 +299,7 @@ button {
 
 .day-tab.active {
   background: var(--accent);
-  color: var(--chalk);
+  color: #f7f3ec;
   border-color: var(--accent);
 }
 
@@ -525,7 +529,7 @@ button {
 
 .edit-save-btn {
   background: var(--accent);
-  color: var(--chalk);
+  color: #f7f3ec;
   border: 1px solid var(--accent);
   border-radius: 0.375rem;
   padding: 0.4rem 0.8rem;
@@ -794,7 +798,7 @@ button {
 
 .auth-actions button {
   background: var(--accent);
-  color: var(--chalk);
+  color: #f7f3ec;
   border: 1px solid var(--accent);
   border-radius: 0.375rem;
   padding: 0.5rem 0.9rem;
