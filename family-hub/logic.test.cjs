@@ -164,7 +164,7 @@ test("money uses the combined household budget and keeps trip spend separate", (
   );
 
   const byTitle = Object.fromEntries(summary.bills.map((bill) => [bill.id, bill]));
-  assert.equal(byTitle["empress-renew"].charge.amount, 383);
+  assert.equal(byTitle["empress-renew"], undefined, "settled seed bill removed");
   assert.equal(byTitle["mcst-dec"].charge.amount, 70);
   assert.equal(byTitle["grok-renew"].charge.amount, 31.98);
   assert.equal(byTitle["anya-cancer-renew"].charge, null);
@@ -441,7 +441,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207c/);
+  assert.match(html, /script\.js\?v=20261207d/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -779,8 +779,8 @@ test("needs you: capped, oldest kept", () => {
     kind: "task",
   }));
   const rows = logic.needsAttention({ keyDates }, "2026-12-07");
-  assert.equal(rows.length, 6);
-  assert.deepEqual(rows.map((row) => row.id), ["k0", "k1", "k2", "k3", "k4", "k5"]);
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows.map((row) => row.id), ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"]);
   assert.equal(logic.needsAttention({ keyDates }, "2026-12-07", 2).length, 2);
   assert.deepEqual(logic.needsAttention({}, "2026-12-07"), []);
 });
@@ -844,4 +844,194 @@ test("place-bound recurring is suppressed mid-trip, kept on departure and after 
   assert.ok(logic.eventsOn(noTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
   const badTrip = { recurring, trips: [{ id: "x", title: "Someday", start: "soon", end: "later" }] };
   assert.ok(logic.eventsOn(badTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
+});
+
+test("money owed auto-nets repayments and ignores her own card", () => {
+  const auto = {
+    excludedExpenses: [
+      { id: "onui", type: "wife_personal", date: "2026-11-22", amount: 442.43, category: "Shopping", cardId: "loh-card" },
+      { id: "taka", type: "wife_personal", date: "2026-11-30", amount: 970.82, category: "Shopping", cardId: "loh-card" },
+      { id: "ticket", type: "wife_personal", date: "2026-12-02", amount: 1741.7, category: "Travel", cardId: "loh-card" },
+      { id: "circles", type: "wife_personal", date: "2026-12-03", amount: 35.7, category: "Bills", cardId: "wife-card" },
+      { id: "repay", type: "wife_personal", date: "2026-12-06", amount: -2712.52, category: "Repayment", cardId: "cash" },
+    ],
+  };
+  const cards = [{ id: "loh-card" }];
+  const beforeTick = logic.moneyChecklistView(auto, {}, "2026-12-07", "current", cards);
+  assert.equal(beforeTick.owed.total, 442.43);
+  assert.equal(beforeTick.owed.count, 1);
+  assert.deepEqual(beforeTick.receivables.map((row) => row.id), ["onui", "taka", "ticket"]);
+  // FIFO: the repayment settles the oldest rows first, leaving the
+  // same total as a remainder on the newest row until ONUI is ticked
+  // as settled separately, after which it covers Taka + ticket exactly.
+  assert.equal(beforeTick.receivables.find((row) => row.id === "onui").autoSettled, true);
+  assert.equal(beforeTick.receivables.find((row) => row.id === "taka").autoSettled, true);
+  assert.equal(beforeTick.receivables.find((row) => row.id === "ticket").remaining, 442.43);
+
+  const hub = { moneyChecklist: { settledIds: ["onui"] } };
+  const afterTick = logic.moneyChecklistView(auto, hub, "2026-12-07", "current", cards);
+  assert.deepEqual(afterTick.owed, { total: 0, count: 0 });
+
+  // Unknown card list: owed is unknown, never guessed.
+  const unknown = logic.moneyChecklistView(auto, hub, "2026-12-07", "current", null);
+  assert.equal(unknown.owed, null);
+  assert.deepEqual(unknown.receivables, []);
+});
+
+test("money owed: partial repayment leaves a remainder, overpayment floors at zero", () => {
+  const cards = [{ id: "loh-card" }];
+  const partial = logic.moneyChecklistView(
+    {
+      excludedExpenses: [
+        { id: "a", type: "wife_personal", date: "2026-12-01", amount: 100, category: "A", cardId: "loh-card" },
+        { id: "b", type: "wife_personal", date: "2026-12-02", amount: 50, category: "B", cardId: "loh-card" },
+        { id: "r", type: "wife_personal", date: "2026-12-03", amount: -120, category: "Repayment", cardId: "cash" },
+      ],
+    },
+    {},
+    "2026-12-07",
+    "current",
+    cards
+  );
+  assert.deepEqual(partial.owed, { total: 30, count: 1 });
+  assert.equal(partial.receivables[0].autoSettled, true);
+  assert.equal(partial.receivables[1].remaining, 30);
+  assert.equal(partial.receivables[1].settled, false);
+
+  const over = logic.moneyChecklistView(
+    {
+      excludedExpenses: [
+        { id: "a", type: "wife_personal", date: "2026-12-01", amount: 100, category: "A", cardId: "loh-card" },
+        { id: "r", type: "wife_personal", date: "2026-12-03", amount: -150, category: "Repayment", cardId: "cash" },
+      ],
+    },
+    {},
+    "2026-12-07",
+    "current",
+    cards
+  );
+  assert.deepEqual(over.owed, { total: 0, count: 0 });
+});
+
+test("key-date lifecycle: annual rolls, endsOn expires, no permanent overdue nag", () => {
+  const icloud = { id: "icloud", title: "iCloud+ renews", date: "2026-12-07", kind: "subscription", recur: "annual" };
+  assert.equal(logic.effectiveKeyDate(icloud, "2026-12-07").date, "2026-12-07");
+  assert.equal(logic.effectiveKeyDate(icloud, "2026-12-08").date, "2027-12-07");
+  assert.deepEqual(logic.needsAttention({ keyDates: [icloud] }, "2026-12-08"), []);
+  assert.equal(logic.keyDateOccursOn(icloud, "2027-12-07"), true);
+  assert.equal(logic.keyDateOccursOn(icloud, "2027-12-08"), false);
+
+  const grok = { id: "grok", title: "Grok ends (cancelled)", date: "2026-12-13", kind: "subscription", endsOn: "2026-12-13" };
+  assert.equal(logic.effectiveKeyDate(grok, "2026-12-13").date, "2026-12-13");
+  assert.equal(logic.effectiveKeyDate(grok, "2026-12-14"), null);
+  assert.deepEqual(logic.needsAttention({ keyDates: [grok] }, "2026-12-14"), []);
+
+  // No recur/endsOn: unchanged behaviour.
+  const plain = { id: "p", title: "Plain task", date: "2026-12-01", kind: "task" };
+  assert.equal(logic.effectiveKeyDate(plain, "2026-12-07").date, "2026-12-01");
+  assert.equal(logic.needsAttention({ keyDates: [plain] }, "2026-12-07")[0].daysOverdue, 6);
+});
+
+test("key-date lifecycle: monthly and quarterly clamp to short months, leap annual", () => {
+  const monthly = { id: "m", title: "Monthly", date: "2027-01-31", kind: "bill", recur: "monthly" };
+  assert.equal(logic.effectiveKeyDate(monthly, "2027-02-01").date, "2027-02-28");
+  assert.equal(logic.effectiveKeyDate(monthly, "2027-03-01").date, "2027-03-31");
+  assert.equal(logic.keyDateOccursOn(monthly, "2027-02-28"), true);
+  assert.equal(logic.keyDateOccursOn(monthly, "2027-03-28"), false);
+
+  const quarterly = { id: "q", title: "MCST bill due", date: "2026-12-01", kind: "bill", recur: "quarterly" };
+  assert.equal(logic.effectiveKeyDate(quarterly, "2026-12-02").date, "2027-03-01");
+  assert.equal(logic.effectiveKeyDate(quarterly, "2027-03-01").date, "2027-03-01");
+
+  const leap = { id: "l", title: "Leap day", date: "2024-02-29", kind: "family", recur: "annual" };
+  assert.equal(logic.effectiveKeyDate(leap, "2025-03-01").date, "2026-02-28");
+  assert.equal(logic.effectiveKeyDate(leap, "2028-01-01").date, "2028-02-29");
+});
+
+test("needs you v2: insurance, snapshot, sync staleness and trip gaps, deduped", () => {
+  const state = {
+    keyDates: [
+      { id: "shield-kd", title: "Anya's Singlife Shield + Health Plus renewal", date: "2026-12-04", kind: "renewal" },
+    ],
+    insurance: {
+      asOf: "2026-12-01",
+      policies: [
+        { person: "Anya", name: "Singlife Shield + Health Plus", category: "Health", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
+        { person: "Wei Liang", name: "Example life", category: "Life", frequency: "yearly", nextDue: "2026-11-30", status: "cancelled" },
+      ],
+    },
+    fixedCosts: { asOf: "2026-12-07", items: [] },
+    netWorth: { asOf: "2026-12-06", total: 1, byPerson: [] },
+    car: { model: "Example", roadTax: { end: "2026-10-27" }, insurance: { end: "2027-10-27" } },
+    home: {
+      mcst: { nextDue: "2026-12-01", agent: "Example agent" },
+      warranties: [{ item: "Example fridge", until: "2026-11-15" }, { item: "Example washer", until: null }],
+    },
+    trips: [
+      {
+        id: "bangkok",
+        title: "Bangkok trip",
+        start: "2027-01-14",
+        end: "2027-01-19",
+        stays: [{ id: "s1", name: "Hotel Example", checkIn: "2027-01-14", checkOut: "2027-01-16" }],
+      },
+      { id: "korea", title: "Korea trip", start: "2027-02-26", end: "2027-03-04", stays: [] },
+      {
+        id: "japan",
+        title: "Japan trip",
+        start: "2026-11-29",
+        end: "2026-12-11",
+        stays: [{ id: "s2", name: "Hotel Full", checkIn: "2026-11-29", checkOut: "2026-12-11" }],
+      },
+    ],
+  };
+  const rows = logic.needsAttention(state, "2026-12-07");
+  const titles = rows.map((row) => row.title);
+  // Key date and insurance describe the same renewal: one row only.
+  assert.equal(titles.filter((title) => /Shield/.test(title)).length, 1);
+  assert.ok(titles.includes("Road tax ends"));
+  assert.ok(titles.includes("MCST bill due"));
+  assert.ok(titles.includes("Warranty ended: Example fridge"));
+  assert.ok(titles.includes("Insurance sync is stale"));
+  assert.equal(titles.includes("Fixed costs sync is stale"), false, "fresh sync does not flag");
+  assert.equal(titles.includes("Net worth sync is stale"), false, "one day old is fresh");
+  const bangkok = rows.find((row) => /Bangkok/.test(row.title));
+  assert.match(bangkok.subtitle, /16 Jan–19 Jan/);
+  const korea = rows.find((row) => /Korea/.test(row.title));
+  assert.match(korea.title, /hotel to be confirmed/);
+  assert.equal(titles.some((title) => /Japan/.test(title)), false, "complete current trip does not flag");
+  assert.equal(titles.some((title) => /Example life/.test(title)), false, "cancelled policy does not flag");
+});
+
+test("bills: insurance and MCST snapshot included, deduped, monthly dayOfMonth dated", () => {
+  const hub = {
+    keyDates: [
+      { id: "shield-kd", title: "Anya's Singlife Shield + Health Plus renewal", date: "2026-12-29", kind: "renewal", recur: "annual" },
+      { id: "mcst-kd", title: "MCST bill due", date: "2027-03-01", kind: "bill", recur: "quarterly" },
+    ],
+    insurance: {
+      asOf: "2026-12-07",
+      policies: [
+        { person: "Anya", name: "Singlife Shield + Health Plus", category: "Health", frequency: "yearly", nextDue: "2026-12-29", status: "active" },
+        { person: "Zhen Ling", name: "Example health", category: "Health", frequency: "monthly", nextDue: "2026-12-20", status: "active" },
+      ],
+    },
+    home: { mcst: { nextDue: "2027-02-01", agent: "Example agent" } },
+    recurring: [
+      { id: "geneco-monthly", title: "Geneco electricity", rruleNote: "Monthly", kind: "bill" },
+      { id: "dated-monthly", title: "Example monthly bill", rruleNote: "Monthly", kind: "bill", dayOfMonth: 31 },
+    ],
+    trips: [],
+  };
+  const summary = logic.summarizeMoney({ expenses: [] }, { excludedExpenses: [] }, "2026-12-07", hub);
+  const titles = summary.bills.map((bill) => bill.title);
+  assert.equal(titles.filter((title) => /Shield/.test(title)).length, 1, "insurance duplicate deduped");
+  assert.ok(titles.includes("Zhen Ling · Example health"));
+  assert.equal(titles.filter((title) => /MCST/.test(title)).length, 1, "MCST snapshot deduped against key date");
+  const geneco = summary.bills.find((bill) => bill.id === "geneco-monthly");
+  assert.equal(geneco.date, null, "no due day invented");
+  const dated = summary.bills.find((bill) => bill.id === "dated-monthly");
+  assert.equal(dated.date, "2026-12-31");
+  assert.equal(logic.occursOn({ title: "Example monthly bill", dayOfMonth: 31 }, "2027-02-28"), true);
+  assert.equal(logic.occursOn({ title: "Example monthly bill", dayOfMonth: 31 }, "2027-02-27"), false);
 });
