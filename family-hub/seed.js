@@ -57,15 +57,13 @@ const FAMILY_HUB_SEED = {
   ],
   recurring: [
     { id: "childcare-dropoff", title: "Childcare drop-off", where: "Skool4Kidz", rruleNote: "Weekday mornings (typical school day)" },
-    { id: "clinic-thu", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Thursdays", notes: "Lina taxi" },
-    {
-      id: "clinic-sun",
-      title: "Clinic at Inspire Medical",
-      where: "Inspire Medical",
-      rruleNote: "Sundays",
-      notes: "Lina taxi. Skip 29 Nov 2026 — Japan departure.",
-      skipDates: ["2026-11-29"],
-    },
+    // Inspire clinic rotation, one item per period. COVER standby days
+    // are not clinic days and are deliberately not listed here.
+    { id: "clinic-mon-wed-2026", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Mondays and Wednesdays", notes: "Lina taxi", start: "2026-11-01", end: "2027-01-31" },
+    { id: "clinic-tue-fri-2027", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Tuesdays and Fridays", notes: "Lina taxi", start: "2027-02-01", end: "2027-04-30" },
+    { id: "clinic-thu-sun-2027", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Thursdays and Sundays", notes: "Lina taxi", start: "2027-05-01", end: "2027-07-31" },
+    { id: "clinic-mon-wed-2027b", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Mondays and Wednesdays", notes: "Lina taxi", start: "2027-08-01", end: "2027-10-31" },
+    { id: "clinic-tue-fri-2027b", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Tuesdays and Fridays", notes: "Lina taxi", start: "2027-11-01", end: "2028-01-31" },
     { id: "geneco-monthly", title: "Geneco electricity", rruleNote: "Monthly", kind: "bill" },
     { id: "simba-monthly", title: "Simba mobile", rruleNote: "Monthly", kind: "bill" },
   ],

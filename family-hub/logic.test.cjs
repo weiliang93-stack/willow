@@ -41,24 +41,71 @@ test("baby #2 is week 16 with 24 weeks to go on 23 Nov 2026", () => {
   assert.equal(pregnancy.trimester, "Second");
 });
 
-test("home week skips Sunday clinic on the Japan departure and does not repeat childcare", () => {
-  const sunday = logic.eventsOn(seed, "2026-11-29").map((event) => event.title);
-  assert.ok(sunday.includes("Fly to Japan"));
-  assert.equal(sunday.includes("Clinic at Inspire Medical"), false);
-
-  const thursday = logic.eventsOn(seed, "2026-11-26").map((event) => event.title);
-  assert.ok(thursday.includes("Childcare drop-off"));
-  assert.ok(thursday.includes("Clinic at Inspire Medical"));
+test("home week follows the Mon/Wed clinic rotation and does not repeat childcare", () => {
+  const titlesOn = (iso) => logic.eventsOn(seed, iso).map((event) => event.title);
+  // Nov 2026–Jan 2027 rotation is Mon/Wed: Mon 23 and Wed 25 Nov are
+  // clinic days; Thu 26 Nov is not, and neither is Sun 29 Nov (Japan
+  // departure) or Sun 13 Dec 2026, which is a COVER standby day.
+  assert.ok(titlesOn("2026-11-23").includes("Clinic at Inspire Medical"));
+  assert.ok(titlesOn("2026-11-25").includes("Clinic at Inspire Medical"));
+  assert.equal(titlesOn("2026-11-26").includes("Clinic at Inspire Medical"), false);
+  assert.ok(titlesOn("2026-11-26").includes("Childcare drop-off"));
+  assert.ok(titlesOn("2026-11-29").includes("Fly to Japan"));
+  assert.equal(titlesOn("2026-11-29").includes("Clinic at Inspire Medical"), false);
+  assert.equal(titlesOn("2026-12-13").includes("Clinic at Inspire Medical"), false);
 
   const home = logic.homeAgenda(seed, TODAY);
   const childcare = home.filter((event) => event.sourceId === "childcare-dropoff");
   assert.equal(childcare.length, 1);
   assert.equal(childcare[0].date, TODAY);
   assert.equal(childcare[0].subtitle, "Morning");
-  assert.ok(home.some((event) => event.date === "2026-11-26" && event.kind === "clinic"));
+  assert.ok(home.some((event) => event.date === "2026-11-23" && event.kind === "clinic"));
+  assert.ok(home.some((event) => event.date === "2026-11-25" && event.kind === "clinic"));
+  assert.equal(home.some((event) => event.date === "2026-11-26" && event.kind === "clinic"), false);
   assert.ok(home.some((event) => event.date === "2026-11-27" && event.kind === "birthday"));
   assert.ok(home.some((event) => event.id === "japan-2026:start"));
   assert.equal(home.some((event) => event.date === "2026-11-29" && event.kind === "clinic"), false);
+});
+
+test("clinic rotation periods bound the recurring items, COVER never shows", () => {
+  const clinicOn = (iso) =>
+    logic.eventsOn({ recurring: seed.recurring, trips: [] }, iso)
+      .some((event) => event.title === "Clinic at Inspire Medical");
+  // Mon/Wed to 31 Jan 2027 (a Sunday): last clinic days Wed 27 Jan,
+  // and Mon 1 Feb is already the Tue/Fri rotation, so no clinic.
+  assert.equal(clinicOn("2027-01-27"), true);
+  assert.equal(clinicOn("2027-01-31"), false);
+  assert.equal(clinicOn("2027-02-01"), false);
+  assert.equal(clinicOn("2027-02-02"), true, "Tue/Fri rotation starts");
+  assert.equal(clinicOn("2027-02-03"), false);
+  assert.equal(clinicOn("2027-02-05"), true);
+  // Thu/Sun May–Jul 2027.
+  assert.equal(clinicOn("2027-05-02"), true, "Sunday clinic in Thu/Sun period");
+  assert.equal(clinicOn("2027-05-06"), true);
+  assert.equal(clinicOn("2027-05-03"), false);
+  // Mon/Wed Aug–Oct 2027, then Tue/Fri Nov 2027–Jan 2028, then done.
+  assert.equal(clinicOn("2027-08-02"), true);
+  assert.equal(clinicOn("2027-11-02"), true);
+  assert.equal(clinicOn("2028-01-28"), true, "last Friday of the seeded rotation");
+  assert.equal(clinicOn("2028-02-01"), false, "no clinic after 31 Jan 2028");
+  assert.equal(seed.recurring.some((item) => /cover/i.test(item.title)), false);
+});
+
+test("recurring start/end window is inclusive and invalid bounds fail closed", () => {
+  const item = { id: "x", title: "Clinic at Inspire Medical", rruleNote: "Mondays and Wednesdays", start: "2026-11-23", end: "2026-11-25" };
+  assert.equal(logic.occursOn(item, "2026-11-23"), true, "start day included");
+  assert.equal(logic.occursOn(item, "2026-11-24"), false, "Tuesday never matches");
+  assert.equal(logic.occursOn(item, "2026-11-25"), true, "end day included");
+  assert.equal(logic.occursOn(item, "2026-11-30"), false, "after end");
+  assert.equal(logic.occursOn({ ...item, start: "2026-11-24" }, "2026-11-23"), false, "before start");
+  // Absent/empty bounds are unbounded; present-but-invalid fails closed.
+  assert.equal(logic.occursOn({ id: "x", rruleNote: "Mondays" }, "2026-11-23"), true);
+  assert.equal(logic.occursOn({ id: "x", rruleNote: "Mondays", start: "", end: null }, "2026-11-23"), true);
+  assert.equal(logic.occursOn({ ...item, start: "soon" }, "2026-11-23"), false);
+  assert.equal(logic.occursOn({ ...item, end: "2026/11/25" }, "2026-11-23"), false);
+  assert.equal(logic.occursOn({ ...item, start: "2026-11-25", end: "2026-11-23" }, "2026-11-23"), false);
+  // skipDates still wins inside the window.
+  assert.equal(logic.occursOn({ ...item, skipDates: ["2026-11-23"] }, "2026-11-23"), false);
 });
 
 test("Japan hero counts six days on the mockup week", () => {
@@ -394,7 +441,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207b/);
+  assert.match(html, /script\.js\?v=20261207c/);
 });
 
 test("hub copy does not name Penny", () => {
