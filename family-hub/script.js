@@ -15,15 +15,14 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261207g";
+const APP_VERSION = "20261207h";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
-const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, showCancelled: false, moneyMonth: "last" };
+const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, showCancelled: false, moneyMonth: "last", restockMore: false };
 let state = null;
 let currentUser = null;
 let editsPaused = false;
-let seededThisSession = false;
 let saveChain = Promise.resolve();
 let savePending = 0;
 let lastRefreshMs = 0;
@@ -148,25 +147,40 @@ function readAccessToken() {
   }
 }
 
-// A failed pullState looks the same as "no row". Confirm with a read
-// before writing the seed, so a blip cannot replace a real hub.
-async function confirmNoFamilyHubRow() {
-  const token = readAccessToken();
-  if (!token || typeof SUPABASE_URL !== "string" || typeof SUPABASE_ANON_KEY !== "string") return false;
-  try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/app_state?app=eq.familyhub&select=app`, {
-      method: "GET",
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-      },
-    });
-    if (!response.ok) return false;
-    const rows = await response.json();
-    return Array.isArray(rows) && rows.length === 0;
-  } catch (err) {
-    return false;
+// Signed in, but no familyhub row is visible to this account. That
+// is either a read failure or a second family member who has not
+// been added yet (RLS only shows her own rows until the allow-list
+// in shared/familyhub-members.sql is applied). Never seed a blank
+// hub for her — that was the sign-up trap. Show the ask-to-be-added
+// state instead; the owner's row already exists, so first-time
+// seeding is a one-off SQL insert in HANDOVER, not app behaviour.
+function showNotAddedGate() {
+  const app = document.getElementById("app-content");
+  app.hidden = true;
+  app.style.display = "none";
+  const main = document.getElementById("main");
+  if (main) main.replaceChildren();
+  const brand = document.getElementById("gateBrand");
+  if (brand) brand.hidden = false;
+  const gate = document.getElementById("authGate");
+  if (gate) {
+    gate.hidden = false;
+    gate.innerHTML =
+      '<div class="auth-box"><h2>Not added yet</h2>' +
+      '<p class="auth-hint">This account can\'t see the family hub yet. Ask Wei Liang to add you, then sign in again. ' +
+      "Please don't sign up for a new account — that creates an empty hub, not this one.</p>" +
+      '<button type="button" id="not-added-reload">Try again</button>' +
+      '<button type="button" id="not-added-signout" class="secondary">Sign out</button></div>';
+    const btn = gate.querySelector("#not-added-reload");
+    if (btn) btn.addEventListener("click", () => location.reload());
+    const out = gate.querySelector("#not-added-signout");
+    if (out) {
+      out.addEventListener("click", async () => {
+        clearLocalHub();
+        if (window.SupaSync) await SupaSync.signOut();
+        location.reload();
+      });
+    }
   }
 }
 
@@ -241,17 +255,12 @@ async function boot(user) {
     state = normalize(loadLocal());
     editsPaused = true;
     flash("Couldn't refresh the hub. Showing the last copy on this phone. Edits are paused until a reload succeeds.");
-  } else if (await confirmNoFamilyHubRow()) {
-    state = normalize(clone(SEED));
-    const ok = await SupaSync.pushStateNow("familyhub", state);
-    seededThisSession = Boolean(ok);
-    editsPaused = !ok;
-    if (ok) persistLocal();
-    else flash("Couldn't save the starting list yet. Edits are paused.");
   } else {
-    state = normalize(clone(SEED));
-    editsPaused = true;
-    flash("Couldn't read the hub, so nothing was saved. Reload to try again.");
+    // No row visible and no cached copy: not added yet, or the read
+    // failed. Either way, never seed a blank hub (see
+    // showNotAddedGate). Nothing is written.
+    showNotAddedGate();
+    return;
   }
   render();
   loadMoney();
@@ -304,6 +313,36 @@ function commit(mutator) {
   return saveChain;
 }
 
+// Conditional write: update the familyhub row only if its
+// updated_at is still the one just pulled, so a concurrent edit
+// (other phone, a sync RPC landing mid-save) is detected instead
+// of silently clobbered. Returns "ok", "conflict" (row moved), or
+// "error". Updating by app (not upserting by user) also means a
+// second family member on the allow-list writes the shared row,
+// not a private copy of her own.
+async function pushFamilyHub(next, expectedUpdatedAt) {
+  const client = window.SupaSync && SupaSync.getClient ? SupaSync.getClient() : null;
+  if (!client || !expectedUpdatedAt) {
+    return (await SupaSync.pushStateNow("familyhub", next)) ? "ok" : "error";
+  }
+  try {
+    const { data, error } = await client
+      .from("app_state")
+      .update({ state: next, updated_at: new Date().toISOString() })
+      .eq("app", "familyhub")
+      .eq("updated_at", expectedUpdatedAt)
+      .select("updated_at");
+    if (error) {
+      console.error("Family Hub save failed:", error.message);
+      return "error";
+    }
+    return Array.isArray(data) && data.length ? "ok" : "conflict";
+  } catch (err) {
+    console.error("Family Hub save failed:", err);
+    return "error";
+  }
+}
+
 async function commitNow(mutator) {
   if (!state) return;
   if (editsPaused) {
@@ -318,23 +357,40 @@ async function commitNow(mutator) {
     render();
     return;
   }
-  const remote = await SupaSync.pullState("familyhub");
-  if ((!remote || !remote.state) && !seededThisSession) {
-    flash("Couldn't read the latest copy, so this change was not saved.");
-    render();
-    return;
+  // Pull, apply the one change, conditional-push. On conflict,
+  // re-pull and re-apply once — mutators are single small edits,
+  // so re-applying on the fresh copy is safe. A second conflict
+  // stops with a toast and shows the fresh copy; nothing is
+  // silently overwritten either way.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remote = await SupaSync.pullState("familyhub");
+    if (!remote || !remote.state) {
+      flash("Couldn't read the latest copy, so this change was not saved.");
+      render();
+      return;
+    }
+    const next = normalize(clone(remote.state));
+    mutator(next);
+    const result = await pushFamilyHub(next, remote.updatedAt);
+    if (result === "ok") {
+      state = normalize(next);
+      persistLocal();
+      render();
+      return;
+    }
+    if (result === "error") {
+      flash("Couldn't save. Check your connection and try again.");
+      render();
+      return;
+    }
+    if (attempt === 1) {
+      state = normalize(remote.state);
+      persistLocal();
+      flash("The hub changed on another device just now, so this edit wasn't saved. Please try again.");
+      render();
+      return;
+    }
   }
-  const next = normalize(remote && remote.state ? clone(remote.state) : clone(state));
-  mutator(next);
-  const ok = await SupaSync.pushStateNow("familyhub", next);
-  if (!ok) {
-    flash("Couldn't save. Check your connection and try again.");
-    render();
-    return;
-  }
-  state = normalize(next);
-  persistLocal();
-  render();
 }
 
 // New code after a deploy used to need a manual reload. On return,
@@ -749,16 +805,19 @@ function renderHome(day) {
       )
       .join("")}</div>`
     : "";
+  const visibleItems = list ? L.visibleListItems(list.items || [], day) : [];
+  const clearedCount = list ? (list.items || []).length - visibleItems.length : 0;
   const listHtml = list
-    ? `<div class="card list-card">${checkRows(list.items || [], "list", list.id)}${inlineAdd("list", list.id, "Add to the list")}</div>`
+    ? `<div class="card list-card">${checkRows(visibleItems, "list", list.id)}${clearedCount ? `<p class="empty-line">${clearedCount} bought item${clearedCount === 1 ? "" : "s"} cleared</p>` : ""}${inlineAdd("list", list.id, "Add to the list")}</div>`
     : '<div class="card empty-card">No list yet.</div>';
+  const restockShown = ui.restockMore ? L.RESTOCK_ITEMS : L.RESTOCK_ITEMS.slice(0, 3);
   const restockHtml = list
-    ? `<div class="restock-chips" aria-label="Household restock quick add">${["Tissue carton", "Baby wipes", "Diapers — Anya M"]
+    ? `<div class="restock-chips" aria-label="Household restock quick add">${restockShown
         .map(
           (text) =>
             `<button type="button" class="restock-chip" data-action="restock" data-list="${esc(list.id)}" data-text="${esc(text)}">+ ${esc(text)}</button>`
         )
-        .join("")}</div>`
+        .join("")}<button type="button" class="restock-chip restock-more" data-action="restock-more" aria-expanded="${ui.restockMore}">${ui.restockMore ? "Fewer" : "More restock"}</button></div>`
     : "";
   const filterNote = ui.homeDay
     ? `<button type="button" class="text-btn" data-action="clear-home">Full week</button>`
@@ -1023,7 +1082,8 @@ function moneyChecklistHtml(day) {
     state,
     day,
     ui.moneyMonth,
-    expensesState ? expensesState.cards || [] : null
+    expensesState ? expensesState.cards || [] : null,
+    expensesState
   );
   const switcher = `<div class="kid-switch" role="tablist" aria-label="Month">
       <button type="button" data-action="money-month" data-value="last" role="tab" aria-selected="${view.which === "last"}" class="${view.which === "last" ? "is-on" : ""}">Last month</button>
@@ -1036,8 +1096,8 @@ function moneyChecklistHtml(day) {
   const steps = view.steps
     .map((step) => {
       const amount = step.amount === null ? "" : `<b>${esc(L.formatMoney(step.amount))}</b>`;
-      return `<div class="check-row${step.done ? " is-done" : ""}">
-        <input type="checkbox" data-check="moneystep" data-id="${esc(`${view.month}|${step.id}`)}" ${step.done ? "checked" : ""} aria-label="${esc(step.label)}">
+      return `<div class="check-row${step.done ? " is-done" : ""}${step.autoDone ? " is-derived" : ""}">
+        <input type="checkbox" data-check="moneystep" data-id="${esc(`${view.month}|${step.id}`)}" ${step.done ? "checked" : ""} ${step.autoDone ? "disabled" : ""} aria-label="${esc(step.label)}">
         <span>${esc(step.label)}<small class="aside">${esc(step.detail)}</small></span>
         ${amount}
       </div>`;
@@ -1551,6 +1611,11 @@ function onClick(event) {
     render();
     return;
   }
+  if (actionEl.dataset.action === "restock-more") {
+    ui.restockMore = !ui.restockMore;
+    render();
+    return;
+  }
   if (actionEl.dataset.action === "restock") {
     const text = actionEl.dataset.text || "";
     const listId = actionEl.dataset.list || "";
@@ -1637,7 +1702,13 @@ function onChange(event) {
     if (kind === "list") {
       const list = draft.lists.find((row) => row.id === listId);
       const item = list && (list.items || []).find((row) => row.id === id);
-      if (item) item.done = done;
+      if (item) {
+        item.done = done;
+        // Stamp for the bought-items auto-clear (visibleListItems);
+        // unticking removes it so the item stays on display.
+        if (done) item.doneAt = today();
+        else delete item.doneAt;
+      }
     } else if (kind === "milestone") {
       writeKid(draft, (kid) => {
         const item = (kid.milestones || []).find((row) => row.id === id);

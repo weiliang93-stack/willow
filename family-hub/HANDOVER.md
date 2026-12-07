@@ -13,9 +13,10 @@ After this branch is merged to `main`, the live page is:
 
 https://weiliang93-stack.github.io/willow/family-hub/
 
-Sign in with the existing willow Supabase account (the same email and
-password as the expense tracker and the other apps). Zhen Ling does not
-have her own login yet. See the end of this note before adding her.
+Sign in with the family Supabase account. Zhen Ling does not have
+her own login yet; the code is ready for it and the live steps are
+at the end of this note. An account that cannot see the shared row
+gets "Not added yet", never a blank seeded hub.
 
 ## Files
 
@@ -38,6 +39,8 @@ have her own login yet. See the end of this note before adding her.
   two keys. `node --experimental-strip-types --test supabase/functions/sync-fixed-costs/parse.test.ts supabase/functions/sync-fixed-costs/insurance.test.ts`
 - `shared/sync-fixed-costs.sql` — one-time `jsonb_set` helpers for those
   two keys. No cron and no secrets.
+- `shared/familyhub-members.sql` — Zhen Ling login allow-list,
+  documentation only until run by hand (see Adding Zhen Ling).
 
 Shared code, unchanged by this app: `shared/supabase-config.js` and
 `shared/supabase-sync.js`. The public anon key in the config file is
@@ -263,7 +266,23 @@ A card on the Money tab with a Last month / This month switch. It reads the same
 `expenses_automation.excludedExpenses` rows as the cards above and never writes
 them. Steps: pay the card bills from your own account, then reclaim combined
 plus trip for that month from the joint account in one transfer. The reclaim
-amount is combined + trip rows dated in that Singapore month. Below it,
+amount is combined + trip rows dated in that Singapore month.
+
+Auto-tick is deliberately narrow, because the expense sync skips
+self-transfers and bill payments to tracked cards — most months the
+log holds no evidence either step happened. The **pay** step never
+auto-ticks and says so; there is no reliable bill-payment row to
+derive it from, and guessing would be worse than a hand tick. The
+**reclaim** step auto-ticks (derived, disabled, "from the log",
+never stored) only when exactly one row in either log is labelled
+as the joint-account reclaim (note/category containing both
+"joint" and "reclaim", or "household settlement"), matches the
+computed amount within S$1, and is dated from the last week of the
+month to 45 days after it ends. Combined/trip/wife_personal rows
+never count as evidence, and two matching rows tick nothing. So the
+convention that makes this fire: when the reclaim transfer is
+logged, its note must say "joint account reclaim". A hand tick
+always wins. Below it,
 **Money owed by Zhen Ling** auto-nets (`moneyChecklistView` in
 `logic.js`, called with `expensesState.cards`). Only positive
 `type === "wife_personal"` charges whose `cardId` is in the expense
@@ -339,12 +358,25 @@ bills, Needs you. A recurring item whose final occurrence has passed
 but whose `endsOn` has not keeps that final date until it expires.
 Without `recur`/`endsOn`, behaviour is exactly as before.
 
-Under the Shopping list card are restock quick-add chips: Tissue
-carton, Baby wipes, Diapers — Anya M. A tap adds that exact text to
-the shopping list through the usual save path, unless an unchecked
-item with the same text (trimmed, case-insensitive) is already there,
-in which case a toast says so (`hasOpenListItem` in `logic.js`). A
-ticked-off item does not block re-adding. No state shape changed.
+Under the Shopping list card are restock quick-add chips for the
+household top movers (`RESTOCK_ITEMS` in `logic.js`): Tissue
+carton, Baby wipes (blue anti-bacterial), Diapers — Anya M, then
+Kitchen towel, Bin liners, Baby laundry detergent, Dishwasher
+packs and Toothpaste behind a "More restock" toggle. A tap adds
+that exact text to the shopping list through the usual save path,
+unless an unchecked item with the same text (trimmed,
+case-insensitive) is already there, in which case a toast says so
+(`hasOpenListItem`). A ticked-off item does not block re-adding.
+A chip tap only adds to the list — it never orders anything.
+Muse checks the shopping list in the morning briefing and the
+household re-check, price-checks across stores, and confirms the
+total with Wei Liang before any buy; that confirm-before-buying
+rule stands. Bought items clear themselves: ticking a shopping
+item stamps `doneAt` (Singapore date), and `visibleListItems`
+hides done items older than seven days, plus legacy done items
+with no stamp (the ones that used to linger forever). Display
+only — stored items are not deleted, and a "n bought items
+cleared" line says what was hidden.
 
 The Docs tab heading is "Anna & home" and the seed key date is "Anna
 due". The `baby2` object key and the `baby2-due` id stay as they are
@@ -496,11 +528,14 @@ any refs supplied by file at run time, never committed):
 
 ### First save
 
-On the first signed-in open, the app reads `familyhub`. If the row is
-there, it uses it and does not re-seed. If the read fails, it does not
-guess: edits pause rather than overwrite a row it could not see. Only
-when a direct read confirms there is no `familyhub` row does it write
-`seed.js` once.
+The app never seeds. On a signed-in open it reads `familyhub`; if
+the row is visible it uses it. If no row is visible and the phone
+has no cached copy, it shows "Not added yet — ask Wei Liang to add
+you" and writes nothing. That covers both a read failure and a
+second family member whose account cannot see the shared row yet
+(see Adding Zhen Ling below): signing up must never create a blank
+hub of her own. The owner's row already exists; recreating it from
+scratch is the one-off SQL insert below, not app behaviour.
 
 You can also insert that seed yourself. Replace `USER_ID_HERE` with
 Wei Liang's Supabase user id (the `WILLOW_USER_ID` secret). This insert
@@ -856,9 +891,16 @@ That JSON is the object in `seed.js`. If you change the seed, change this statem
   There is no Google Calendar login in this app. The week list is the
   hub's own trips, key dates, and recurring items.
 
-Every save reads `familyhub` again, applies that one change to the fresh
-copy, then writes it back with `pushStateNow`. A tab left open does not
-push a stale copy over an edit made on the other phone.
+Every save reads `familyhub` again, applies that one change to the
+fresh copy, then writes it back conditionally: the update only
+lands if the row's `updated_at` is still the one just pulled
+(`pushFamilyHub` in `script.js`). If another phone — or a sync RPC
+— wrote in between, the save re-pulls and re-applies the one small
+edit once; a second conflict stops with a toast and shows the
+fresh copy. Nothing is silently clobbered either way. Writing by
+`app = 'familyhub'` update (not upsert by user) is also what lets
+a second family member on the allow-list edit the shared row
+instead of a private copy.
 
 ### In SQL
 
@@ -1315,12 +1357,19 @@ page.
 
 ## Troubleshooting
 
-- **Sign-in card.** Expected until he signs in. Use the existing willow
-  account. Sign up would create a different empty user; don't.
-- **Edits are paused.** The app could not read `familyhub` and refused
-  to write the seed over a row it might have missed. Reload on a working
-  connection. If it keeps happening, read the row in SQL before doing
-  anything else.
+- **Sign-in card.** Expected until signed in. Use the family
+  account. Signing up creates a different empty user; don't — the
+  gate copy says so, and a new account that signs in anyway gets
+  "Not added yet", never a seeded blank hub.
+- **"Not added yet".** Signed in, but no `familyhub` row is visible
+  to this account and the phone has no cached copy. Either the read
+  failed (reload on a working connection) or this is Zhen Ling's
+  account before the allow-list below is applied. Nothing was
+  written either way.
+- **Edits are paused.** The app could not refresh `familyhub` and is
+  showing the phone's cached copy read-only. Reload on a working
+  connection. If it keeps happening, read the row in SQL before
+  doing anything else.
 - **Money has no figures.** He is signed out, the automation row could
   not be read, or this month has no combined expenses. If the card says
   no combined budget is set, `combinedMonthlyBudget` is null. Do not
@@ -1333,22 +1382,51 @@ page.
 - **A SQL edit vanished.** An open phone saved afterwards. It does pull
   first, so this only happens if that save started from an older read.
   Edit again, or edit in the app.
-- **RLS.** A signed-in user only sees their own `app_state` rows. A second
-  account would see no hub and the app would seed a separate row for
-  them. That is why Zhen Ling should not get a new user until the policy
-  below is actually built.
+- **RLS.** A signed-in user only sees their own `app_state` rows,
+  plus the shared `familyhub` row once the allow-list below is
+  applied. A second account before that sees no hub and gets "Not
+  added yet" — it is never seeded a separate row.
 
-## Adding Zhen Ling later
+## Adding Zhen Ling
 
-Not part of the current app. Two options when you do it:
+Code is ready; the live steps are Wei Liang's and Zhen Ling's to do
+together. Nothing below has been run: no account created, no Auth
+or RLS change made, no SQL executed.
 
-1. She uses the existing login. One row, no database change. Simplest.
-   Share the password only if you are both comfortable with that.
-2. Give her a second Supabase Auth user, then change the `app_state`
-   policy so both user ids can read and write the same `familyhub` row
-   (a small allow-list, or a shared family id). Do that for `familyhub`
-   only, and decide separately whether she should also see `expenses`.
-   Test with both accounts before relying on it. Until that policy
-   exists, a second user gets a blank hub of her own.
+Already in code: a signed-in account that cannot see the shared
+row gets "Not added yet" instead of a seeded blank hub; saves
+update the shared row by `app = 'familyhub'` (conditional on
+`updated_at`), so her edits land on the same row; the
+`family-calendar` Edge Function accepts a comma-separated
+`FAMILYHUB_USER_IDS` allow-list secret when set.
 
-Either way, do not put her NRIC or policy numbers into the hub.
+Live steps, in order:
+
+1. Create her Supabase Auth user (dashboard invite, or she signs up
+   in the hub and confirms the email — she will see "Not added
+   yet", which is correct at that point). Note her user id from
+   Authentication → Users. Never commit either user id.
+2. Run `shared/familyhub-members.sql` in the SQL editor, then the
+   commented insert with both user ids. That adds the allow-list
+   table and select/update policies for `app = 'familyhub'` only.
+3. Set the Edge Function secret `FAMILYHUB_USER_IDS` to both user
+   ids, comma-separated, and redeploy `family-calendar` — otherwise
+   her Family calendar shows not connected (the function currently
+   allows only Wei Liang's id).
+4. She signs in on her phone and reloads: Home, Calendar, Kids and
+   Docs are the shared hub; a shopping tick from her phone appears
+   on Wei Liang's after the usual return-refresh, and vice versa.
+   Test both accounts before relying on it.
+
+Decision still open — expenses visibility: the allow-list grants
+**no** access to `expenses` / `expenses_automation`, so her Money
+tab shows fixed costs, insurance and net worth (they live on the
+familyhub row) but the expense-log cards and month-end checklist
+say the log could not be read. Granting those rows is a separate
+policy change and a separate decision; do not bundle it in
+silently.
+
+Rollback: drop the two policies and the members table (see the SQL
+file) and unset `FAMILYHUB_USER_IDS`; the hub returns to Wei
+Liang's login only, data untouched. Either way, do not put her
+NRIC or policy numbers into the hub.

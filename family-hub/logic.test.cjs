@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207g/);
+  assert.match(html, /script\.js\?v=20261207h/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -1403,4 +1403,100 @@ test("roster helpers validate kinds, dedupe and count", () => {
   assert.deepEqual(view.counts, { clinic: 1, cover: 1, overseas: 0 });
   assert.equal(view.fresh, true);
   assert.equal(logic.rosterView({ roster: null }, "2026-12-07"), null);
+});
+
+
+// ---- PR #8: month-end auto-tick, restock loop, login readiness -----------
+
+test("reclaim auto-ticks only on one unambiguous labelled transfer in the window", () => {
+  const evidence = {
+    id: "r1", date: "2026-12-03", amount: 350.35, category: "Transfer",
+    note: "Joint account reclaim for November, auto-logged from email",
+  };
+  const withEvidence = { excludedExpenses: [...AUTO.excludedExpenses, evidence] };
+  const view = logic.moneyChecklistView(withEvidence, {}, "2026-12-06", "last");
+  assert.equal(view.steps[1].done, true);
+  assert.equal(view.steps[1].autoDone, true);
+  assert.match(view.steps[1].detail, /from the log/);
+  assert.equal(view.steps[0].done, false, "pay never auto-ticks: bill payments are not in the log");
+  assert.equal(view.steps[0].autoDone, false);
+
+  // Evidence in the personal rows counts too (no exclusion rule case).
+  const personal = logic.moneyChecklistView(AUTO, {}, "2026-12-06", "last", undefined, { expenses: [evidence] });
+  assert.equal(personal.steps[1].autoDone, true);
+
+  // Near-miss amount, unlabelled transfer, and wrong-month date do not tick.
+  for (const row of [
+    { ...evidence, id: "x1", amount: 340 },
+    { ...evidence, id: "x2", note: "Funds transfer, auto-logged from email" },
+    { ...evidence, id: "x3", date: "2026-11-10" },
+    { ...evidence, id: "x4", date: "2027-03-01" },
+    { ...evidence, id: "x5", type: "combined" },
+  ]) {
+    const miss = logic.moneyChecklistView({ excludedExpenses: [...AUTO.excludedExpenses, row] }, {}, "2026-12-06", "last");
+    assert.equal(miss.steps[1].done, false, row.id);
+    assert.equal(miss.steps[1].autoDone, false, row.id);
+  }
+
+  // Two matching rows is ambiguity, not proof.
+  const ambiguous = logic.moneyChecklistView(
+    { excludedExpenses: [...AUTO.excludedExpenses, evidence, { ...evidence, id: "r2", date: "2026-12-04" }] },
+    {}, "2026-12-06", "last"
+  );
+  assert.equal(ambiguous.steps[1].done, false);
+
+  // A hand tick wins and is not marked derived.
+  const hub = { moneyChecklist: { months: { "2026-11": { reclaim: true } }, settledIds: [] } };
+  const hand = logic.moneyChecklistView(withEvidence, hub, "2026-12-06", "last");
+  assert.equal(hand.steps[1].done, true);
+  assert.equal(hand.steps[1].autoDone, false);
+});
+
+test("restock chips are the household top movers and dedupe against open items", () => {
+  assert.deepEqual(logic.RESTOCK_ITEMS, [
+    "Tissue carton",
+    "Baby wipes (blue anti-bacterial)",
+    "Diapers — Anya M",
+    "Kitchen towel",
+    "Bin liners",
+    "Baby laundry detergent",
+    "Dishwasher packs",
+    "Toothpaste",
+  ]);
+  const items = [{ id: "a", text: "kitchen towel", done: false }];
+  assert.equal(logic.hasOpenListItem(items, "Kitchen towel"), true);
+  assert.equal(logic.hasOpenListItem(items, "Bin liners"), false);
+});
+
+test("bought shopping items clear from display after a week; legacy done items clear too", () => {
+  const items = [
+    { id: "open", text: "Milk", done: false },
+    { id: "recent", text: "Eggs", done: true, doneAt: "2026-12-05" },
+    { id: "edge", text: "Rice", done: true, doneAt: "2026-11-30" },
+    { id: "old", text: "Soap", done: true, doneAt: "2026-11-29" },
+    { id: "legacy", text: "Household restock before Japan", done: true },
+  ];
+  assert.deepEqual(
+    logic.visibleListItems(items, "2026-12-07").map((item) => item.id),
+    ["open", "recent", "edge"]
+  );
+  assert.deepEqual(logic.visibleListItems(null, "2026-12-07"), []);
+});
+
+test("a new account is never seeded a blank hub", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.equal(src.includes("confirmNoFamilyHubRow"), false);
+  assert.match(src, /showNotAddedGate/);
+  assert.match(src, /Not added yet/);
+  assert.equal(/pushStateNow\("familyhub", state\)/.test(src), false, "no seed write on boot");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /Ask Wei Liang to add you/);
+});
+
+test("saves are conditional on updated_at with one re-apply retry", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(src, /pushFamilyHub/);
+  assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
+  assert.match(src, /attempt < 2/);
+  assert.match(src, /changed on another device/);
 });
