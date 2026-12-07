@@ -509,6 +509,61 @@
     return item.where || item.rruleNote || "";
   }
 
+  // Singapore gazetted public holidays, 2026–2027 (MOM lists; the
+  // 2027 list was published 18 Jun 2026). Observed Mondays are
+  // included when the holiday falls on a Sunday. Hari Raya Puasa and
+  // Hari Raya Haji are subject to moon-sighting confirmation and may
+  // shift by a day; update here if MOM revises them. Add 2028 when
+  // MOM publishes it, or childcare will show on those holidays.
+  const SG_PUBLIC_HOLIDAYS = {
+    "2026-01-01": "New Year's Day",
+    "2026-02-17": "Chinese New Year",
+    "2026-02-18": "Chinese New Year",
+    "2026-03-21": "Hari Raya Puasa",
+    "2026-04-03": "Good Friday",
+    "2026-05-01": "Labour Day",
+    "2026-05-27": "Hari Raya Haji",
+    "2026-05-31": "Vesak Day",
+    "2026-06-01": "Vesak Day (observed)",
+    "2026-08-09": "National Day",
+    "2026-08-10": "National Day (observed)",
+    "2026-11-08": "Deepavali",
+    "2026-11-09": "Deepavali (observed)",
+    "2026-12-25": "Christmas Day",
+    "2027-01-01": "New Year's Day",
+    "2027-02-06": "Chinese New Year",
+    "2027-02-07": "Chinese New Year",
+    "2027-02-08": "Chinese New Year (observed)",
+    "2027-03-10": "Hari Raya Puasa",
+    "2027-03-26": "Good Friday",
+    "2027-05-01": "Labour Day",
+    "2027-05-17": "Hari Raya Haji",
+    "2027-05-20": "Vesak Day",
+    "2027-08-09": "National Day",
+    "2027-10-28": "Deepavali",
+    "2027-12-25": "Christmas Day",
+  };
+
+  function publicHolidayOn(iso) {
+    return SG_PUBLIC_HOLIDAYS[iso] || null;
+  }
+
+  // Childcare closure dates live on state.childcare.closures (and,
+  // for another child, kid.childcare.closures). Either closes the
+  // drop-off routine; the closure itself still shows as an event.
+  function childcareClosedOn(state, iso) {
+    const sources = [state && state.childcare];
+    for (const kid of (state && state.kids) || []) {
+      if (kid && kid.childcare) sources.push(kid.childcare);
+    }
+    return sources.some(
+      (source) =>
+        source &&
+        Array.isArray(source.closures) &&
+        source.closures.some((closure) => closure && closure.date === iso)
+    );
+  }
+
   // Away mid-trip: after departure day, through the return day. The
   // departure morning's routine can still happen, so trip.start itself
   // is kept; the return day is still travel, so trip.end is away.
@@ -526,12 +581,27 @@
   function eventsOn(state, iso, extras) {
     const events = [];
     const away = awayOnTrip(state, iso);
+    // Childcare is also off on the departure day itself (the family
+    // is travelling), on Singapore public holidays, and on centre
+    // closure days. Clinic is not suppressed on a public holiday:
+    // a clinic day that falls on one is still a clinic day.
+    const tripDay = (state.trips || []).some(
+      (trip) =>
+        trip &&
+        isoOrEmpty(trip.start) &&
+        isoOrEmpty(trip.end) &&
+        trip.start <= iso &&
+        iso <= trip.end
+    );
+    const childcareOff =
+      tripDay || Boolean(publicHolidayOn(iso)) || childcareClosedOn(state, iso);
     for (const item of state.recurring || []) {
       if (!occursOn(item, iso)) continue;
       // Place-bound routines do not happen while the family is away:
       // no childcare drop-off or clinic day mid-trip. Bills and other
       // recurring items, key dates and Family events are unchanged.
-      if (away && /childcare|clinic/i.test(item.title || "")) continue;
+      if (/childcare/i.test(item.title || "") && childcareOff) continue;
+      if (away && /clinic/i.test(item.title || "")) continue;
       const clinic = /clinic/i.test(item.title || "");
       events.push({
         id: `${item.id}:${iso}`,
@@ -606,15 +676,16 @@
     return events;
   }
 
+  // Today through Sunday, every event on each day. Weekday routines
+  // (childcare drop-off) repeat through the week: hiding them after
+  // today made the week view under-report the days ahead. Public
+  // holidays, closures and trip days already suppress childcare in
+  // eventsOn, so what repeats here is real.
   function homeAgenda(state, today, extras) {
     const end = addDays(weekStart(today), 6);
     const out = [];
     for (let iso = today; iso <= end; iso = addDays(iso, 1)) {
-      for (const ev of eventsOn(state, iso, extras)) {
-        const rec = (state.recurring || []).find((r) => r.id === ev.sourceId);
-        if (ev.source === "recurring" && rec && /\bweekdays?\b/i.test(rec.rruleNote || "") && iso !== today) continue;
-        out.push(ev);
-      }
+      out.push(...eventsOn(state, iso, extras));
     }
     return out;
   }
@@ -1209,7 +1280,20 @@
     return [];
   }
 
-  function fixedCostView(raw) {
+  // Age of a daily sync stamp for the Money card badges. Stale is
+  // more than two days, matching the Needs-you sync flag. A stamp in
+  // the future (clock skew) reads as today; an unusable stamp is
+  // null so no badge is invented.
+  function syncAge(stamp, today) {
+    const date = String(stamp || "").slice(0, 10);
+    if (!isValidIso(date) || !isValidIso(today)) return null;
+    const days = Math.max(0, diffDays(date, today));
+    const label =
+      days === 0 ? "synced today" : days === 1 ? "synced yesterday" : `synced ${days}d ago`;
+    return { date, days, label, stale: days > 2 };
+  }
+
+  function fixedCostView(raw, today) {
     if (!raw || typeof raw !== "object") return null;
     const items = (Array.isArray(raw.items) ? raw.items : []).map((item, index) => ({
       id: item && item.id ? String(item.id) : `fc${index}`,
@@ -1222,6 +1306,7 @@
     return {
       source: raw.source || "TeoLoh Financial Planning",
       asOf: raw.asOf || "",
+      sync: syncAge(raw.asOf || raw.syncedAt, today),
       items,
       total: stored === null ? summed : stored,
       monthlyContribution: moneyOrNull(raw.monthlyContribution),
@@ -1280,6 +1365,7 @@
     }
     return {
       asOf: raw.asOf || "",
+      sync: syncAge(raw.asOf || raw.syncedAt, today),
       groups,
       renewals: insuranceReminders(raw, today, 60),
       cancelledCount: policies.filter((policy) => policy.status === "cancelled").length,
@@ -1352,13 +1438,14 @@
     };
   }
 
-  function netWorthView(raw) {
+  function netWorthView(raw, today) {
     if (!raw || typeof raw !== "object") return null;
     const people = (Array.isArray(raw.byPerson) ? raw.byPerson : [])
       .filter((person) => person && person.name)
       .map((person) => ({ name: String(person.name), amount: moneyOrNull(person.amount) }));
     return {
       asOf: raw.asOf || "",
+      sync: syncAge(raw.asOf || raw.syncedAt, today),
       total: moneyOrNull(raw.total),
       byPerson: people,
       sourceUrl: safeUrl(raw.sourceUrl),
@@ -1419,9 +1506,55 @@
     }
   }
 
+  // One Anna prep list. Kids (kids[anna].prep) is canonical; the Docs
+  // "Anna & home" checklist used to be a second list on baby2.prep.
+  // Merge any baby2 items not already on Anna's list (by id, then by
+  // normalised text) into hers, then point baby2.prep at the same
+  // array so both tabs render and edit one list and the next save
+  // persists the merge. Nothing is dropped.
+  function mergeAnnaPrep(state, anna) {
+    if (!state.baby2 || typeof state.baby2 !== "object") state.baby2 = { prep: [] };
+    if (!Array.isArray(anna.prep)) anna.prep = [];
+    const legacy = Array.isArray(state.baby2.prep) ? state.baby2.prep : [];
+    const ids = new Set(anna.prep.map((item) => item && item.id).filter(Boolean));
+    const texts = new Set(
+      anna.prep.map((item) => String((item && item.text) || "").trim().toLowerCase()).filter(Boolean)
+    );
+    for (const item of legacy) {
+      if (!item || typeof item !== "object" || !item.text) continue;
+      const text = String(item.text).trim().toLowerCase();
+      if ((item.id && ids.has(item.id)) || texts.has(text)) continue;
+      anna.prep.push(item);
+      if (item.id) ids.add(item.id);
+      texts.add(text);
+    }
+    state.baby2.prep = anna.prep;
+    return anna.prep;
+  }
+
+  // Member pills for Home. family.members may predate Anna; add her
+  // from state.kids (unborn, with her due date) when she is missing,
+  // without mutating the stored list.
+  function familyMembers(state) {
+    const members = ((state && state.family && state.family.members) || []).filter(
+      (member) => member && member.id
+    );
+    const anna = ((state && state.kids) || []).find((kid) => kid && kid.id === "anna");
+    if (anna && !members.some((member) => member.id === "anna")) {
+      members.push({
+        id: "anna",
+        name: anna.name || "Anna",
+        short: "An",
+        dueDate: anna.dueDate || null,
+        bornDate: anna.bornDate || null,
+      });
+    }
+    return members;
+  }
+
   // Copies the legacy anya object into state.kids without dropping fields
-  // that are already stored on a child. Anna is added with an empty prep
-  // list. baby2.prep is a different list and is not copied across.
+  // that are already stored on a child. Anna is added if missing, and
+  // her prep list absorbs the old Docs baby2.prep list (mergeAnnaPrep).
   function normalizeKids(state) {
     if (!state || typeof state !== "object") return state;
     if (!Array.isArray(state.kids)) state.kids = [];
@@ -1481,6 +1614,7 @@
       if (!Array.isArray(kid.prep)) kid.prep = [];
       if (typeof kid.notes !== "string") kid.notes = "";
     }
+    mergeAnnaPrep(state, anna);
     return state;
   }
 
@@ -1497,8 +1631,15 @@
 
   const ANTENATAL_TITLE = /\b(antenatal|o&g|ob-?gyn|gynae|gynaecolog|obstetric|anomaly scan|ogtt|glucose tolerance)\b/i;
 
-  function antenatalFor(state, kid, events) {
+  // Antenatal appointments still to come. With `today` given, past
+  // appointments drop off (they used to linger forever); without it
+  // the old unfiltered behaviour is kept for other callers. Family
+  // calendar events only cover the loaded 14-day window, so a
+  // calendar appointment further out appears once the window reaches
+  // it; tagged key dates have no such limit.
+  function antenatalFor(state, kid, events, today) {
     if (!kid) return [];
+    const from = isValidIso(today) ? today : "";
     const id = String(kid.id || "").toLowerCase();
     const name = String(kid.name || "").toLowerCase();
     const rows = [];
@@ -1507,6 +1648,7 @@
       const tag = String(item.child || "").toLowerCase();
       const person = String(item.person || "").toLowerCase();
       if (!tag && !person) continue;
+      if (from && item.date < from) continue;
       if (tag === id || tag === name || person === id || person === name) {
         rows.push({
           title: item.title || "Appointment",
@@ -1522,6 +1664,7 @@
       const named = name && title.toLowerCase().includes(name);
       const antenatal = Boolean(kid.dueDate) && !kid.bornDate && ANTENATAL_TITLE.test(title);
       if (!named && !antenatal) continue;
+      if (from && event.date && event.date < from) continue;
       const key = `${event.date || ""}|${title.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1726,6 +1869,30 @@
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   }
 
+  // Cache-bust versions look like 20261207e: a date plus an optional
+  // letter suffix for same-day deploys. Compare date first, then
+  // suffix (no suffix sorts before "a"). Unparseable versions compare
+  // equal, so a weird deploy never triggers a reload loop.
+  function compareVersions(a, b) {
+    const parse = (value) => {
+      const match = /^(\d{8})([a-z]*)$/.exec(String(value || "").trim());
+      return match ? { date: Number(match[1]), suffix: match[2] } : null;
+    };
+    const left = parse(a);
+    const right = parse(b);
+    if (!left || !right) return 0;
+    if (left.date !== right.date) return left.date < right.date ? -1 : 1;
+    if (left.suffix === right.suffix) return 0;
+    return left.suffix < right.suffix ? -1 : 1;
+  }
+
+  // The deployed script.js cache-bust version inside index.html, for
+  // the code-freshness check. Null when it cannot be found.
+  function parseScriptVersion(html) {
+    const match = /script\.js\?v=([0-9a-z]+)/i.exec(String(html || ""));
+    return match ? match[1] : null;
+  }
+
   function shoppingList(state) {
     const lists = state.lists || [];
     return lists.find((list) => list.id === "shopping") || lists.find((list) => list.shared) || lists[0] || null;
@@ -1768,6 +1935,14 @@
     hasOpenListItem,
     shouldRefresh,
     awayOnTrip,
+    SG_PUBLIC_HOLIDAYS,
+    publicHolidayOn,
+    childcareClosedOn,
+    syncAge,
+    mergeAnnaPrep,
+    familyMembers,
+    compareVersions,
+    parseScriptVersion,
     upcomingKeyDates,
     round2,
     formatMoney,

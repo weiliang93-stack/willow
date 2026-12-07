@@ -12,7 +12,10 @@ const MONEY_URL = "https://weiliang93-stack.github.io/willow/money/";
 const HOUSEHOLD_SHEET_URL = "https://docs.google.com/spreadsheets/d/13JBXgENPoin92lAHq7BAHTcvV2YMqEY9a-_wtywoLY0/edit";
 const TEOLOH_SHEET_URL = "https://docs.google.com/spreadsheets/d/1JboHp21d8kCjBpLLxrCV0Q1Ok5hgbrSLYlxK3yb4tkY/edit";
 const CALENDAR_URL = "https://calendar.google.com";
-const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e" };
+const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
+// Must move together with the ?v= cache-bust in index.html: the
+// code-freshness check compares this against the deployed index.
+const APP_VERSION = "20261207e";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -334,8 +337,27 @@ async function commitNow(mutator) {
   render();
 }
 
-// Quiet data refresh when the phone comes back to the hub. This pulls
-// fresh data only — new app code still needs a page reload. Skipped
+// New code after a deploy used to need a manual reload. On return,
+// fetch the deployed index.html (no-store) and compare its script.js
+// cache-bust version with APP_VERSION; reload only when the deployed
+// version is strictly newer and nothing is being edited, typed or
+// saved. Any failure (offline, parse miss) is silent. APP_VERSION
+// and the ?v= in index.html must move together on every deploy.
+async function checkForNewCode() {
+  try {
+    const response = await fetch("index.html", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) return false;
+    const deployed = L.parseScriptVersion(await response.text());
+    if (!deployed || L.compareVersions(deployed, APP_VERSION) <= 0) return false;
+    if (savePending > 0 || hasUnsavedInput()) return false;
+    location.reload();
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+// Quiet data refresh when the phone comes back to the hub. Skipped
 // while editing, typing, or saving, so a re-render never clobbers
 // unsaved text; throttled to once per 30 seconds because
 // visibilitychange and focus usually fire together on return.
@@ -366,6 +388,7 @@ async function refreshOnReturn() {
   refreshInFlight = true;
   lastRefreshMs = Date.now();
   try {
+    if (await checkForNewCode()) return;
     const remote = await SupaSync.pullState("familyhub");
     if (!remote || !remote.state) return; // keep showing current copy, silently
     if (savePending > 0 || hasUnsavedInput()) return;
@@ -500,12 +523,23 @@ function inlineAdd(kind, listId, placeholder) {
 }
 
 function membersHtml() {
-  return `<div class="pills">${(state.family.members || [])
+  return `<div class="pills">${L.familyMembers(state)
     .map((member) => {
       const color = MEMBER_COLOR[member.id] || "#6f675f";
-      return `<span class="person" style="background:${color}" title="${esc(member.name)}">${esc(member.short || member.name.slice(0, 1))}</span>`;
+      const title = member.dueDate && !member.bornDate
+        ? `${member.name} · due ${L.formatDayMonthYear(member.dueDate)}`
+        : member.name;
+      return `<span class="person" style="background:${color}" title="${esc(title)}">${esc(member.short || member.name.slice(0, 1))}</span>`;
     })
     .join("")}</div>`;
+}
+
+// "synced today / yesterday / Nd ago" badge for the daily sheet
+// syncs; stale (over two days) is highlighted. Needs you already
+// flags staleness, so this is the at-a-glance version only.
+function syncBadgeHtml(sync) {
+  if (!sync) return "";
+  return ` <span class="sync-badge${sync.stale ? " is-stale" : ""}">${esc(sync.label)}</span>`;
 }
 
 function moneyLine(label, amount) {
@@ -580,12 +614,12 @@ function childcareHtml(day, kid) {
   </section>`;
 }
 
-function netWorthHtml() {
-  const view = L.netWorthView(state.netWorth);
+function netWorthHtml(day) {
+  const view = L.netWorthView(state.netWorth, day);
   if (!view) return `<section class="card budget-card"><h2>Household net worth</h2><p class="empty-copy">Net worth not loaded yet.</p></section>`;
   return `<section class="card budget-card">
     <div class="section-head"><h2>Household net worth</h2>${view.sourceUrl ? sheetLink(view.sourceUrl, "Open Balances sheet") : ""}</div>
-    ${view.asOf ? `<p class="lede">As of ${esc(L.formatDayMonthYear(view.asOf))}</p>` : ""}
+    ${view.asOf ? `<p class="lede">As of ${esc(L.formatDayMonthYear(view.asOf))}${syncBadgeHtml(view.sync)}</p>` : ""}
     ${view.total === null ? "" : `<div class="figure">${esc(L.formatMoney(view.total))}</div>`}
     ${view.byPerson.map((person) => moneyLine(person.name, person.amount)).join("")}
   </section>`;
@@ -788,7 +822,7 @@ function familyWindowCovers(from, start, end) {
 }
 
 function familyNote() {
-  if (familyStatus === "ready") return "";
+  if (familyStatus === "ready") return '<p class="family-note"><span class="sync-badge">Family calendar connected</span></p>';
   const text =
     familyStatus === "loading"
       ? "Checking the Family calendar…"
@@ -854,8 +888,8 @@ function moneyMessage() {
   return "Couldn't read the household expense log just now. Nothing here is estimated.";
 }
 
-function fixedCostsHtml() {
-  const view = L.fixedCostView(state.fixedCosts);
+function fixedCostsHtml(day) {
+  const view = L.fixedCostView(state.fixedCosts, day);
   const link = sheetLink(TEOLOH_SHEET_URL, "Open TeoLoh Financial Planning");
   if (!view) {
     return `<section class="card budget-card">
@@ -871,7 +905,7 @@ function fixedCostsHtml() {
   const synced = view.asOf ? `Synced from sheet ${L.formatDayMonthYear(view.asOf)}` : "Synced from sheet";
   return `<section class="card budget-card">
     <div class="section-head"><h2>Fixed monthly costs</h2>${link}</div>
-    <p class="lede">${esc(synced)}</p>
+    <p class="lede">${esc(synced)}${syncBadgeHtml(view.sync)}</p>
     <div class="list-card">${view.items
       .map(
         (item) => `<div class="check-row">
@@ -934,7 +968,7 @@ function insuranceHtml(day) {
     .join("");
   return `<section class="card budget-card">
     <div class="section-head"><h2>Insurance</h2>${link}</div>
-    <p class="lede">${view.asOf ? `Synced from sheet ${esc(L.formatDayMonthYear(view.asOf))}` : "Synced from sheet"}</p>
+    <p class="lede">${view.asOf ? `Synced from sheet ${esc(L.formatDayMonthYear(view.asOf))}` : "Synced from sheet"}${syncBadgeHtml(view.sync)}</p>
     ${view.cancelledCount ? `<button type="button" class="text-btn" data-action="toggle-cancelled">${ui.showCancelled ? "Hide cancelled" : "Show cancelled"}</button>` : ""}
     ${renewals}
     ${groups}
@@ -1104,11 +1138,11 @@ function renderMoney(day) {
         <button type="button" class="text-btn" data-action="refresh-money">Refresh</button>
       </div>
     </header>
-    ${netWorthHtml()}
+    ${netWorthHtml(day)}
     ${budgetHtml}
     ${bars}
     ${moneyChecklistHtml(day)}
-    ${fixedCostsHtml()}
+    ${fixedCostsHtml(day)}
     ${insuranceHtml(day)}
     ${tripHtml}
     ${others}
@@ -1209,7 +1243,7 @@ function pregnancyCardHtml(day, kid) {
 
 function unbornChildHtml(day, kid) {
   const countdown = L.dueCountdown(kid.dueDate, day) || "Due date not set";
-  const appointments = L.antenatalFor(state, kid, familyEvents);
+  const appointments = L.antenatalFor(state, kid, familyEvents, day);
   const letter = (kid.name || "?").slice(0, 1);
   const appointmentHtml = appointments.length
     ? appointments
@@ -1306,15 +1340,16 @@ function renewalsTripsHtml(day, kid) {
         )
         .join("")
     : '<p class="empty-line">No renewals in the next 13 months.</p>';
-  const trips = kid.bornDate ? L.tripPrepView(state, day) : [];
+  // Family trip prep shows for Anna too: Bangkok and Korea prep is
+  // family prep, and hiding it on her page hid it from the parent
+  // most likely to be packing for her.
+  const trips = L.tripPrepView(state, day);
   const tripsHtml = trips.length
     ? trips.map(tripPrepCardHtml).join("")
-    : kid.bornDate
-      ? '<div class="card empty-card">No upcoming trips on the hub.</div>'
-      : "";
+    : '<div class="card empty-card">No upcoming trips on the hub.</div>';
   return `${sectionHead("Renewals", '<span class="aside">Next 13 months</span>')}
     <div class="card list-card">${renewalHtml}</div>
-    ${kid.bornDate ? sectionHead("Trip checklist", "") : ""}
+    ${sectionHead("Trip checklist", "")}
     ${tripsHtml}
     ${kidLinksHtml(kid)}`;
 }

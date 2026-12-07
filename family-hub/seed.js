@@ -9,6 +9,7 @@ const FAMILY_HUB_SEED = {
       { id: "wl", name: "Wei Liang", short: "WL" },
       { id: "zl", name: "Zhen Ling", short: "ZL" },
       { id: "anya", name: "Anya", short: "A", born: "2025-11-27" },
+      { id: "anna", name: "Anna", short: "An", dueDate: "2027-05-10" },
     ],
   },
   trips: [
