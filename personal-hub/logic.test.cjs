@@ -172,9 +172,10 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261207a/);
-  assert.match(html, /script\.js\?v=20261209/);
-  assert.match(html, /logic\.js\?v=20261209/);
-  assert.match(html, /style\.css\?v=20261208/);
+  assert.match(html, /script\.js\?v=20261210/);
+  assert.match(html, /logic\.js\?v=20261210/);
+  assert.match(html, /style\.css\?v=20261210/);
+  assert.match(html, /seed\.js\?v=20261210/);
 });
 
 test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
@@ -195,6 +196,8 @@ test("recovery view: latest, 7 and 30 day windows, nothing invented", () => {
   assert.equal(v.anyData, true);
   assert.equal(v.newest, "2026-11-25");
   assert.equal(by.sleepHours.latest.value, 7);
+  assert.equal(by.sleepHours.digits, 1, "sleep labels use one decimal place");
+  assert.equal(by.sleepScore.digits, 0, "score labels are whole numbers");
   assert.equal(by.sleepHours.latest.daysAgo, 0);
   assert.equal(by.sleepHours.w7.n, 3);
   assert.equal(by.sleepHours.w7.avg, 7);
@@ -369,17 +372,55 @@ test("blood pressure: latest, average, one reading per date, sane ranges only", 
   assert.equal(L.validateBp(TODAY, "", "").ok, false);
 });
 
-test("Health wiring: body-fat and lean sparks, blood pressure, ankle streak", () => {
+test("spark labels: sparse series label every point, dense series label extrema and latest", () => {
+  assert.deepEqual(L.sparkLabelPoints([42], "all"), [
+    { index: 0, value: 42, x: 50, y: 0.5, side: "below" },
+  ], "a single point is labelled in the middle");
+
+  const two = L.sparkLabelPoints([10, 14], "all");
+  assert.deepEqual(two.map((p) => [p.index, p.value, p.x, p.y]), [[0, 10, 0, 0], [1, 14, 100, 1]]);
+  assert.deepEqual(two.map((p) => p.side), ["above", "below"], "labels sit toward the middle of the chart");
+
+  const four = L.sparkLabelPoints([3, 5, 4, 6], "all");
+  assert.deepEqual(four.map((p) => p.index), [0, 1, 2, 3], "all four sparse points are labelled");
+  assert.ok(four.every((p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 1));
+
+  const twelve = L.sparkLabelPoints([8, 7, 9, 6, 10, 11, 9, 8, 7, 9, 10, 9], "extrema");
+  assert.deepEqual(twelve.map((p) => [p.index, p.value]), [[3, 6], [5, 11], [11, 9]], "dense series label min, max and latest only");
+
+  const clustered = L.sparkLabelPoints([5, 9, 8, 7, 6, 6, 6, 6, 6, 6, 6, 6], "extrema");
+  assert.deepEqual(clustered.map((p) => p.index), [0, 1, 11]);
+  assert.notEqual(clustered[0].side, clustered[1].side, "adjacent extrema alternate sides instead of overlapping");
+
+  assert.deepEqual(L.sparkLabelPoints([], "all"), []);
+  assert.deepEqual(L.sparkLabelPoints([1, 2], "sometimes"), []);
+});
+
+test("Health wiring: labelled sparks, blood pressure, ankle streak and lab sheet link", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
-  assert.match(script, /spark\(scan\.series, "bodyFatPct"\)/);
-  assert.match(script, /spark\(scan\.series, "leanKg"\)/);
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.match(script, /spark\(scan\.series, "weightKg", \{ labels: "all", format: \(v\) => v\.toFixed\(1\) \}\)/);
+  assert.match(script, /spark\(scan\.series, "bodyFatPct", \{ labels: "all", format: \(v\) => v\.toFixed\(1\) \}\)/);
+  assert.match(script, /spark\(scan\.series, "leanKg", \{ labels: "all", format: \(v\) => v\.toFixed\(1\) \}\)/);
+  assert.match(script, /spark\(m\.series, "value", \{ labels: "extrema", format: \(v\) => v\.toFixed\(m\.digits\) \}\)/, "recovery labels min, max and latest");
+  assert.match(script, /date-row lift-row lab-row/, "lab charts wrap full width so every value can be read");
+  assert.match(script, /spark\(m\.series, "value", \{ labels: "all" \}\)/, "lab markers label every result");
+  assert.match(script, /spark\(lift\.history, "kg"\)/, "strength spark stays unlabelled");
+  assert.match(css, /\.spark-label\.is-first/);
+  assert.match(css, /\.spark-label\.is-last/);
   assert.match(script, /sectionHead\("Blood pressure"/);
   assert.match(script, /plusButton\("bp"\)/);
   assert.match(script, /L\.bpView\(state\.health\.bp, day\)/);
+  assert.match(script, /labels: view\.series\.length <= 6 \? "all" : "extrema"/);
+  assert.match(script, /Synced from Apple Health each morning\. One reading per date; the \+ button adds one by hand\./);
+  assert.doesNotMatch(script, /mmHg, entered by hand/);
   assert.match(script, /No blood pressure readings yet\./);
   assert.match(script, /sectionHead\("Ankle routine"/);
   assert.match(script, /data-ankle-toggle/);
   assert.match(script, /L\.toggleAnkleDay\(draft\.health\.ankle, day\)/);
+  assert.match(script, /link\(state\.health\.labSheetUrl, "Lab Results sheet"\)/);
+  assert.doesNotMatch(script, /dashboardUrl|Health Dashboard/, "the retired dashboard link is no longer rendered");
   const seedText = fs.readFileSync(path.join(__dirname, "seed.js"), "utf8");
+  assert.match(seedText, /labSheetUrl: ""/, "the seed carries the empty lab sheet link key");
   assert.doesNotMatch(seedText, /"bp"|ankle/i, "no seeded readings or streak days in the public repo");
 });

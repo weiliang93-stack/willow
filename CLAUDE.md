@@ -674,10 +674,15 @@ without the user needing to re-explain anything — read this first.
   `set_personalhub_labs` (service_role only, same grants): whole-array replace of
   `state.health.labs.markers` as `{name, unit, results: [{date, value}]}`;
   `recheck` is left unchanged unless `p_recheck_note` or `p_recheck_date` is passed.
-  Blood pressure (`state.health.bp`, `[{date, systolic, diastolic}]` mmHg) and the
-  ankle-routine streak (`state.health.ankle.days`, Singapore dates) are hand-entered
-  on the Health tab through the usual pull-merge-push save; neither is seeded, and
-  the recheck countdown reads in weeks when it is 2–17 weeks out.
+  Blood pressure (`state.health.bp`, `[{date, systolic, diastolic}]` mmHg) syncs
+  from Apple Health each morning and can also be hand-entered on the Health tab;
+  the ankle-routine streak (`state.health.ankle.days`, Singapore dates) is tapped
+  there through the usual pull-merge-push save. Neither is seeded, and
+  the recheck countdown reads in weeks when it is 2–17 weeks out. Health
+  sparklines show value labels (every point on sparse series; minimum, maximum
+  and latest on dense recovery lines). The Health links are the training app,
+  Workouts sheet (`health.sheetUrl`) and Lab Results sheet
+  (`health.labSheetUrl`); `health.dashboardUrl` is kept in the row but not rendered.
   Notes:
   `personal-hub/README.md`.
 

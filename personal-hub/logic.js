@@ -231,6 +231,49 @@
     return Math.round(n * f) / f;
   }
 
+  // Chooses which sparkline points get value labels. Sparse series can label
+  // every point; dense series label only the minimum, maximum and latest.
+  // x is a percentage across the chart and y is normalised (0 = lowest,
+  // 1 = highest). Labels sit toward the middle of the chart so they stay
+  // inside it; clustered extrema alternate sides instead of overlapping.
+  function sparkLabelPoints(values, mode) {
+    if (!Array.isArray(values) || (mode !== "all" && mode !== "extrema")) return [];
+    const valid = values
+      .map((value, index) => ({ index, value: Number(value) }))
+      .filter((p) => Number.isFinite(p.value));
+    if (!valid.length) return [];
+
+    let chosen = valid;
+    if (mode === "extrema") {
+      const min = valid.reduce((a, p) => (p.value < a.value ? p : a), valid[0]);
+      const max = valid.reduce((a, p) => (p.value > a.value ? p : a), valid[0]);
+      const latest = valid[valid.length - 1];
+      chosen = [...new Map([min, max, latest].map((p) => [p.index, p])).values()].sort((a, b) => a.index - b.index);
+    }
+
+    const min = Math.min(...valid.map((p) => p.value));
+    const max = Math.max(...valid.map((p) => p.value));
+    const span = max - min || 1;
+    const points = chosen.map((p) => {
+      const y = max === min ? 0.5 : (p.value - min) / span;
+      return {
+        index: p.index,
+        value: p.value,
+        x: values.length === 1 ? 50 : (p.index / (values.length - 1)) * 100,
+        y,
+        side: y >= 0.5 ? "below" : "above",
+      };
+    });
+    if (mode === "extrema") {
+      for (let i = 1; i < points.length; i += 1) {
+        if (points[i].index - points[i - 1].index <= 1 && points[i].side === points[i - 1].side) {
+          points[i].side = points[i].side === "below" ? "above" : "below";
+        }
+      }
+    }
+    return points;
+  }
+
   function recoveryPoints(recovery, metric) {
     const list = recovery && Array.isArray(recovery[metric.list]) ? recovery[metric.list] : [];
     const byDate = new Map();
@@ -263,6 +306,7 @@
         key: m.key,
         label: m.label,
         unit: m.unit,
+        digits: m.digits,
         available: !!last,
         latest: last ? { date: last.date, value: last.value, daysAgo: diffDays(last.date, today) } : null,
         w7,
@@ -398,8 +442,8 @@
   }
 
   // ---- Blood pressure ----------------------------------------------------
-  // health.bp = [{ date, systolic, diastolic }] in mmHg, entered by hand
-  // on the Health tab. One reading per date; a later entry for the same
+  // health.bp = [{ date, systolic, diastolic }] in mmHg, synced from Apple
+  // Health each morning or entered by hand. One reading per date; a later entry for the same
   // date replaces the earlier one. Nothing is estimated.
   const BP_LIMITS = { systolic: [60, 260], diastolic: [30, 180] };
 
@@ -475,6 +519,7 @@
     currentAway,
     realScans,
     scanSummary,
+    sparkLabelPoints,
     recoveryView,
     strengthView,
     trainingDays,
