@@ -18,6 +18,6 @@ test("in-app plan editing is off and the note points at the sheet", () => {
 
 test("set logging is untouched", () => {
   assert.match(script, /ChecklistLogic|checklistKey|migrateChecklistState/);
-  assert.match(html, /checklist-logic\.js\?v=20261206a/);
-  assert.match(html, /script\.js\?v=20261206a/);
+  assert.match(html, /checklist-logic\.js\?v=20261207a/);
+  assert.match(html, /script\.js\?v=20261207a/);
 });
