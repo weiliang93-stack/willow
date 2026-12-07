@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261207e";
+const APP_VERSION = "20261207f";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -698,9 +698,18 @@ function tripCardHtml(day) {
   const stays = view.stays.length ? `<h3 class="subhead">Stay</h3>${view.stays.map((stay) => tripStayHtml(view, stay)).join("")}` : "";
   const flights = view.flights.length ? `<h3 class="subhead">Flights</h3>${view.flights.map((flight) => tripFlightHtml(view, flight)).join("")}` : "";
   const cars = view.cars.length ? `<h3 class="subhead">Car</h3>${view.cars.map((car) => tripCarHtml(view, car)).join("")}` : "";
+  const gap =
+    view.hotelStatus === "gap"
+      ? `<p class="lede"><b>Hotel gap ${esc(view.gapLabel)}</b> · ${view.coverage.coveredNights} of ${view.coverage.nights} nights covered</p>`
+      : "";
   return `<section class="card trip-card">
     <div class="section-head"><h2>${esc(view.title)}</h2><span class="aside">${esc(view.range)}</span></div>
-    ${stays}${flights}${cars}
+    ${gap}${stays}${flights}${cars}
+    <div class="trip-actions">
+      <button type="button" class="text-btn" data-edit="trip" data-id="${esc(view.tripId)}">Edit trip</button>
+      <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(view.tripId)}">+ Stay</button>
+      <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(view.tripId)}">+ Flight</button>
+    </div>
   </section>`;
 }
 
@@ -773,6 +782,25 @@ function renderHome(day) {
     ${condoHtml(day)}`;
 }
 
+function tripsHtml(day) {
+  const trips = L.tripsView(state, day);
+  if (!trips.length) return '<div class="card empty-card">No upcoming trips. Tap + to add one.</div>';
+  return `<div class="card list-card">${trips
+    .map(
+      (trip) => `<div class="trip-row">
+        <button type="button" class="date-row" data-edit="trip" data-id="${esc(trip.id)}">
+          <i class="dot" style="background:${dotColor("trip")}"></i>
+          <span class="date-title">${esc(trip.title)}<small>${esc(trip.range)} · ${esc(trip.subtitle)} · ${trip.stayCount} stay${trip.stayCount === 1 ? "" : "s"} · ${trip.flightCount} flight${trip.flightCount === 1 ? "" : "s"}</small></span>
+        </button>
+        <div class="trip-actions">
+          <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(trip.id)}">+ Stay</button>
+          <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(trip.id)}">+ Flight</button>
+        </div>
+      </div>`
+    )
+    .join("")}</div>`;
+}
+
 function renderCalendar(day) {
   const start = ui.calWeek || L.weekStart(day);
   const weekEndForFetch = L.addDays(start, 6);
@@ -811,6 +839,8 @@ function renderCalendar(day) {
     ${familyNote()}
     ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? '<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>' : "")}
     ${agendaCard(events, day)}
+    ${sectionHead("Trips", '<span class="aside">Stays &amp; flights</span>', plusButton("trip"))}
+    ${tripsHtml(day)}
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
     ${dateCard(soon) || '<div class="card empty-card">Nothing further in the next year.</div>'}
     ${far.length ? `${sectionHead("Further ahead", "")}${dateCard(far)}` : ""}`;
@@ -878,6 +908,7 @@ function dateButton(item, long) {
   const inner = `<i class="dot" style="background:${dotColor(item.kind)}"></i>
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
+  if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-edit="trip" data-id="${esc(item.tripId)}">${inner}</button>`;
   if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
 }
@@ -1292,8 +1323,13 @@ function tripPrepCardHtml(trip) {
   const togo = trip.daysToGo === 1 ? "1 day to go" : `${trip.daysToGo} days to go`;
   const rows = trip.items.length
     ? trip.items
-        .map(
-          (item) => `<div class="check-row${item.done ? " is-done" : ""}">
+        .map((item) =>
+          item.derived
+            ? `<div class="check-row is-derived${item.done ? " is-done" : ""}">
+            <input type="checkbox" disabled ${item.done ? "checked" : ""} aria-label="${esc(item.text)}">
+            <span>${esc(item.text)}<small class="aside">From trip details</small></span>
+          </div>`
+            : `<div class="check-row${item.done ? " is-done" : ""}">
             <input type="checkbox" data-check="tripitem" data-id="${esc(`${trip.id}|${item.id}`)}" ${item.done ? "checked" : ""} aria-label="${esc(item.text)}">
             <span>${esc(item.text)}</span>
             ${pencilButton("tripitem", `${trip.id}|${item.id}`)}
@@ -1301,6 +1337,18 @@ function tripPrepCardHtml(trip) {
         )
         .join("")
     : '<p class="empty-line">Nothing here yet.</p>';
+  const stayRows = (trip.stays || [])
+    .map(
+      (stay) => `<div class="check-row"><span><b>${esc(stay.name)}</b>${stay.checkIn ? `<small class="aside">${esc(L.formatDayMonth(stay.checkIn))} – ${esc(L.formatDayMonth(stay.checkOut))}</small>` : ""}</span>${pencilButton("tripstay", `${trip.id}|${stay.id}`)}</div>`
+    )
+    .join("");
+  const flightRows = (trip.flights || [])
+    .map((flight) => {
+      const route = [flight.from, flight.to].filter(Boolean).join(" → ");
+      const label = [flight.label, route].filter(Boolean).join(" · ") || "Flight";
+      return `<div class="check-row"><span><b>${esc(label)}</b><small class="aside">${esc(L.formatDayMonthYear(flight.departDate))}</small></span>${pencilButton("tripflight", `${trip.id}|${flight.id}`)}</div>`;
+    })
+    .join("");
   const note = (kind, label, text) =>
     `<button type="button" class="note-card" data-edit="tripnote" data-id="${esc(`${trip.id}|${kind}`)}"><b>${esc(label)}</b><br>${esc(text || `Add ${label.toLowerCase()}`)}</button>`;
   const links = travelLinksHtml();
@@ -1309,6 +1357,12 @@ function tripPrepCardHtml(trip) {
     <h3>${esc(when)} · ${trip.nights} night${trip.nights === 1 ? "" : "s"}</h3>
     <p class="lede"><b>${esc(trip.hotelBooked ? "Stay" : "Hotel")}:</b> ${esc(trip.hotel)}</p>
     ${trip.notes ? `<p class="lede">${esc(trip.notes)}</p>` : ""}
+    ${stayRows || flightRows ? `<div class="list-card">${stayRows}${flightRows}</div>` : ""}
+    <div class="trip-actions">
+      <button type="button" class="text-btn" data-edit="trip" data-id="${esc(trip.id)}">Edit trip</button>
+      <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(trip.id)}">+ Stay</button>
+      <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(trip.id)}">+ Flight</button>
+    </div>
     <div class="list-card">${rows}${inlineAdd("tripitem", trip.id, "Add a trip item")}</div>
     <p class="track-meta">${trip.doneCount} of ${trip.items.length} done</p>
     ${note("packing", "Packing notes", trip.packing)}
@@ -1708,6 +1762,11 @@ function findItem(mode, id, listId) {
   if (mode === "keyDate") return state.keyDates.find((row) => row.id === id);
   if (mode === "doc") return state.docs.find((row) => row.id === id);
   if (mode === "tripref") return findTripPart(state, id);
+  if (mode === "trip") return (state.trips || []).find((row) => row.id === id) || null;
+  if (mode === "tripstay" || mode === "tripflight") {
+    const [tripId, partId] = String(id).split("|");
+    return findTripPart(state, `${tripId}|${mode === "tripstay" ? "stay" : "flight"}|${partId}`);
+  }
   if (mode === "tripitem") {
     const [tripId, itemId] = String(id).split("|");
     const view = L.tripPrepView(state, "0000-01-01", 100000).find((row) => row.id === tripId);
@@ -1791,6 +1850,41 @@ function openEditor(mode, id, listId) {
   } else if (mode === "tripref") {
     title.textContent = "Booking ref";
     fields.append(field("bookingRef", "text", "Booking ref", item ? item.bookingRef || "" : ""));
+  } else if (mode === "trip") {
+    title.textContent = id ? "Edit trip" : "Add a trip";
+    fields.append(field("title", "text", "Title", item ? item.title : ""));
+    fields.append(field("start", "date", "First day", item ? item.start : today()));
+    fields.append(field("end", "date", "Last day", item ? item.end : today()));
+    fields.append(area("notes", "Notes (optional)", item ? item.notes || "" : ""));
+  } else if (mode === "tripstay" || mode === "tripflight") {
+    // No booking-ref field here by design: refs stay live-row-only
+    // via the trip card's ref button / Muse helper, never typed
+    // into a form that could end up in a screenshot or the seed.
+    const tripId = id ? String(id).split("|")[0] : listId;
+    const trip = (state.trips || []).find((row) => row.id === tripId) || {};
+    if (mode === "tripstay") {
+      title.textContent = id ? "Edit stay" : "Add a stay";
+      fields.append(field("name", "text", "Hotel name", item ? item.name : ""));
+      fields.append(field("address", "text", "Address (optional)", item ? item.address || "" : ""));
+      fields.append(field("checkIn", "date", "Check-in", item ? item.checkIn : trip.start || today()));
+      fields.append(field("checkInTime", "time", "Check-in from (optional)", item ? item.checkInTime || "" : ""));
+      fields.append(field("checkOut", "date", "Check-out", item ? item.checkOut : trip.end || today()));
+      fields.append(field("checkOutTime", "time", "Check-out by (optional)", item ? item.checkOutTime || "" : ""));
+      fields.append(field("phone", "tel", "Phone (optional)", item ? item.phone || "" : ""));
+      fields.append(area("notes", "Notes (optional)", item ? item.notes || "" : ""));
+    } else {
+      title.textContent = id ? "Edit flight" : "Add a flight";
+      fields.append(field("label", "text", "Flight number", item ? item.label || "" : ""));
+      fields.append(field("from", "text", "From", item ? item.from || "" : ""));
+      fields.append(field("to", "text", "To", item ? item.to || "" : ""));
+      fields.append(field("departDate", "date", "Departs", item ? item.departDate : trip.start || today()));
+      fields.append(field("departTime", "time", "Departure time (optional)", item ? item.departTime || "" : ""));
+      fields.append(field("departNote", "text", "Departure note (optional)", item ? item.departNote || "" : ""));
+      fields.append(field("arriveDate", "date", "Arrives (optional)", item ? item.arriveDate || "" : ""));
+      fields.append(field("arriveTime", "time", "Arrival time (optional)", item ? item.arriveTime || "" : ""));
+      fields.append(field("arriveNote", "text", "Arrival note (optional)", item ? item.arriveNote || "" : ""));
+      fields.append(area("notes", "Notes (optional)", item ? item.notes || "" : ""));
+    }
   } else if (mode === "doc") {
     title.textContent = id ? "Edit document" : "Add a document";
     fields.append(field("title", "text", "Title", item ? item.title : ""));
@@ -1819,6 +1913,37 @@ function openEditor(mode, id, listId) {
   if (first) first.focus();
 }
 
+// Applies a trip/stay/flight editor save to a draft and returns the
+// affected trip (or null when it no longer exists). Existing fields
+// the form does not show — bookingRef, mapsUrl, cars — are preserved
+// because only the form's own fields are assigned.
+function applyTripEdit(draft, mode, id, listId, values) {
+  draft.trips = Array.isArray(draft.trips) ? draft.trips : [];
+  if (mode === "trip") {
+    if (id) {
+      const trip = draft.trips.find((row) => row.id === id);
+      if (trip) Object.assign(trip, values);
+      return trip || null;
+    }
+    const trip = { id: uid(), ...values, stays: [], flights: [], cars: [] };
+    draft.trips.push(trip);
+    return trip;
+  }
+  const tripId = id ? String(id).split("|")[0] : listId;
+  const partId = id ? String(id).split("|")[1] : "";
+  const trip = draft.trips.find((row) => row.id === tripId);
+  if (!trip) return null;
+  const key = mode === "tripstay" ? "stays" : "flights";
+  trip[key] = Array.isArray(trip[key]) ? trip[key] : [];
+  if (partId) {
+    const part = trip[key].find((row) => row.id === partId);
+    if (part) Object.assign(part, values);
+  } else {
+    trip[key].push({ id: uid(), ...values });
+  }
+  return trip;
+}
+
 function onEditorSubmit(event) {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
@@ -1827,6 +1952,45 @@ function onEditorSubmit(event) {
   const id = editor.id;
   const listId = editor.listId;
   if (mode === "fixedItem" || mode === "insurance") {
+    document.getElementById("editor").close();
+    return;
+  }
+  if (mode === "trip" || mode === "tripstay" || mode === "tripflight") {
+    const values =
+      mode === "trip"
+        ? { title: text("title"), start: text("start"), end: text("end"), notes: text("notes") }
+        : mode === "tripstay"
+          ? {
+              name: text("name"),
+              address: text("address"),
+              checkIn: text("checkIn"),
+              checkInTime: text("checkInTime"),
+              checkOut: text("checkOut"),
+              checkOutTime: text("checkOutTime"),
+              phone: text("phone"),
+              notes: text("notes"),
+            }
+          : {
+              label: text("label"),
+              from: text("from"),
+              to: text("to"),
+              departDate: text("departDate"),
+              departTime: text("departTime"),
+              departNote: text("departNote"),
+              arriveDate: text("arriveDate"),
+              arriveTime: text("arriveTime"),
+              arriveNote: text("arriveNote"),
+              notes: text("notes"),
+            };
+    const candidate = applyTripEdit(clone(state), mode, id, listId, values);
+    const check = candidate ? L.validateTrip(candidate) : { ok: false, errors: ["That trip no longer exists."] };
+    if (!check.ok) {
+      flash(check.errors[0]);
+      return; // keep the editor open so the fix is one field away
+    }
+    commit((draft) => {
+      applyTripEdit(draft, mode, id, listId, values);
+    });
     document.getElementById("editor").close();
     return;
   }
@@ -1961,6 +2125,14 @@ function onEditorDelete() {
       const [tripId, itemId] = String(id).split("|");
       const prep = tripPrepOf(draft, tripId);
       prep.items = prep.items.filter((row) => row.id !== itemId);
+    } else if (mode === "trip") {
+      draft.trips = (draft.trips || []).filter((row) => row.id !== id);
+      if (draft.tripPrep) delete draft.tripPrep[id];
+    } else if (mode === "tripstay" || mode === "tripflight") {
+      const [tripId, partId] = String(id).split("|");
+      const trip = (draft.trips || []).find((row) => row.id === tripId);
+      const key = mode === "tripstay" ? "stays" : "flights";
+      if (trip && Array.isArray(trip[key])) trip[key] = trip[key].filter((row) => row.id !== partId);
     }
   });
   document.getElementById("editor").close();

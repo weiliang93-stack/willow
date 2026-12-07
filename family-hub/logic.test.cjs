@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207e/);
+  assert.match(html, /script\.js\?v=20261207f/);
 });
 
 test("hub copy does not name Penny", () => {
@@ -700,14 +700,16 @@ test("trip prep lists upcoming trips only, with hotel TBD until a stay is on the
   assert.equal(soon.hotel, "Hotel to be confirmed");
   assert.equal(soon.nights, 6);
   assert.equal(soon.daysToGo, 82);
-  assert.equal(soon.items.length, 1, "stored items win over the defaults");
+  assert.equal(soon.items.length, 2, "stored items win over the defaults, plus the derived hotel row");
+  assert.equal(soon.items[0].text, "Custom item");
+  assert.equal(soon.items[1].derived, true);
   assert.equal(soon.doneCount, 1);
   assert.equal(soon.packing, "Example packing");
   assert.equal(soon.carSeat, "Example seat");
   const booked = trips.find((trip) => trip.id === "booked");
   assert.equal(booked.hotelBooked, true);
   assert.equal(booked.hotel, "Hotel Gamma");
-  assert.equal(booked.items.length, logic.defaultTripItems().length);
+  assert.equal(booked.items.length, logic.defaultTripItems().length + 1, "defaults plus derived hotel row");
   assert.equal(booked.items.every((item) => item.done === false), true);
 });
 
@@ -1166,4 +1168,131 @@ test("code freshness version compare and index parsing", () => {
   assert.equal(logic.parseScriptVersion(html), appVersion);
   assert.match(src, /checkForNewCode/);
   assert.match(src, /cache: "no-store"/);
+});
+
+// ---- PR #6: trip coverage, validation, derived checklist -----------------
+// Fictional stays/flights only, mirroring the Bangkok/Korea shapes.
+const PARTIAL_TRIP = {
+  id: "partial",
+  title: "Partial trip",
+  start: "2027-01-14",
+  end: "2027-01-19",
+  stays: [{ id: "s1", name: "Hotel Example", checkIn: "2027-01-14", checkOut: "2027-01-16" }],
+  flights: [
+    { id: "f1", label: "XX1", from: "AAA", to: "BBB", departDate: "2027-01-14" },
+    { id: "f2", label: "XX2", from: "BBB", to: "AAA", departDate: "2027-01-19" },
+  ],
+};
+
+test("trip coverage: partial stay leaves a named gap, flights counted", () => {
+  const cov = logic.tripCoverage(PARTIAL_TRIP);
+  assert.equal(cov.nights, 5);
+  assert.equal(cov.coveredNights, 2);
+  assert.equal(cov.gapNights, 3);
+  assert.deepEqual(cov.gaps, [{ from: "2027-01-16", to: "2027-01-19" }]);
+  assert.equal(cov.gapLabel, "16 Jan–19 Jan");
+  assert.equal(cov.hotelStatus, "gap");
+  assert.equal(cov.fullyCovered, false);
+  assert.equal(cov.hasFlights, true);
+  assert.equal(cov.flightCount, 2);
+});
+
+test("trip coverage: zero stays is hotel TBC, complete and overlapping stays cover", () => {
+  const tbc = logic.tripCoverage({ id: "k", title: "Korea trip", start: "2027-02-26", end: "2027-03-04", stays: [], flights: [{ id: "f", label: "XX1", departDate: "2027-02-26" }] });
+  assert.equal(tbc.hotelStatus, "tbc");
+  assert.equal(tbc.coveredNights, 0);
+  assert.equal(tbc.gapLabel, "26 Feb–4 Mar");
+  const full = logic.tripCoverage(TRIP_STATE.trips[0]);
+  assert.equal(full.fullyCovered, true);
+  assert.equal(full.hotelStatus, "booked");
+  assert.equal(full.coveredNights, full.nights);
+  const overlap = logic.tripCoverage({
+    id: "o", title: "Overlap trip", start: "2027-01-10", end: "2027-01-14",
+    stays: [
+      { id: "a", name: "A", checkIn: "2027-01-09", checkOut: "2027-01-12" },
+      { id: "b", name: "B", checkIn: "2027-01-11", checkOut: "2027-01-15" },
+    ],
+  });
+  assert.equal(overlap.fullyCovered, true, "overlapping stays count nights once");
+  assert.equal(overlap.coveredNights, 4);
+  const edges = logic.tripCoverage({
+    id: "e", title: "Edge trip", start: "2027-01-10", end: "2027-01-15",
+    stays: [{ id: "m", name: "Middle", checkIn: "2027-01-11", checkOut: "2027-01-14" }],
+  });
+  assert.deepEqual(edges.gaps, [
+    { from: "2027-01-10", to: "2027-01-11" },
+    { from: "2027-01-14", to: "2027-01-15" },
+  ], "gaps at both ends");
+  assert.equal(logic.tripCoverage(null).hotelStatus, "tbc");
+  assert.equal(logic.tripCoverage({ start: "soon", end: "later" }).nights, 0);
+});
+
+test("validateTrip accepts the demo shape and rejects broken trips", () => {
+  assert.deepEqual(logic.validateTrip(TRIP_STATE.trips[0]), { ok: true, errors: [] });
+  assert.equal(logic.validateTrip(PARTIAL_TRIP).ok, true, "a hotel gap is valid, just flagged");
+  assert.equal(logic.validateTrip({ id: "x", title: "X trip", start: "2027-01-10", end: "2027-01-09" }).ok, false);
+  assert.equal(logic.validateTrip({ title: "No id", start: "2027-01-10", end: "2027-01-12" }).ok, false);
+  const badStay = logic.validateTrip({ id: "x", title: "X trip", start: "2027-01-10", end: "2027-01-12", stays: [{ id: "s", name: "", checkIn: "2027-01-12", checkOut: "2027-01-10" }] });
+  assert.equal(badStay.ok, false);
+  assert.ok(badStay.errors.some((e) => /hotel name/.test(e)));
+  assert.ok(badStay.errors.some((e) => /check-out must be after/.test(e)));
+  const outside = logic.validateTrip({ id: "x", title: "X trip", start: "2027-01-10", end: "2027-01-12", stays: [{ id: "s", name: "H", checkIn: "2027-02-01", checkOut: "2027-02-03" }] });
+  assert.ok(outside.errors.some((e) => /does not overlap/.test(e)));
+  const badFlight = logic.validateTrip({ id: "x", title: "X trip", start: "2027-01-10", end: "2027-01-12", flights: [{ id: "f", departDate: "2027-03-01" }] });
+  assert.equal(badFlight.ok, false);
+  const dup = logic.validateTrip({ id: "x", title: "X trip", start: "2027-01-10", end: "2027-01-12", stays: [
+    { id: "s", name: "A", checkIn: "2027-01-10", checkOut: "2027-01-11" },
+    { id: "s", name: "B", checkIn: "2027-01-11", checkOut: "2027-01-12" },
+  ] });
+  assert.ok(dup.errors.some((e) => /Duplicate stay id/.test(e)));
+});
+
+test("trip prep derived rows follow flights and hotel coverage, never stored", () => {
+  const state = { trips: [PARTIAL_TRIP], tripPrep: {} };
+  const [view] = logic.tripPrepView(state, "2026-12-07");
+  assert.equal(view.hotelStatus, "gap");
+  assert.match(view.hotel, /Hotel Example · gap 16 Jan–19 Jan/);
+  const flights = view.items.find((item) => /Flights and seats/.test(item.text));
+  assert.equal(flights.done, true, "flights on the trip tick the item");
+  assert.equal(flights.derived, true);
+  const hotel = view.items.find((item) => item.id === "derived-hotel");
+  assert.equal(hotel.done, false);
+  assert.match(hotel.text, /Hotel gap 16 Jan–19 Jan/);
+  assert.deepEqual(view.stays.map((s) => s.name), ["Hotel Example"]);
+  assert.deepEqual(view.flights.map((f) => f.label), ["XX1", "XX2"]);
+  // Stored ticks cannot contradict the bookings, and derived rows are
+  // not written back into the stored list by the view.
+  const stored = { trips: [PARTIAL_TRIP], tripPrep: { partial: { items: [{ id: "d1", text: "Flights and seats confirmed", done: false }] } } };
+  const [storedView] = logic.tripPrepView(stored, "2026-12-07");
+  assert.equal(storedView.items[0].done, true);
+  assert.equal(stored.tripPrep.partial.items.length, 1, "view does not mutate stored items");
+  const complete = { trips: [TRIP_STATE.trips[0]], tripPrep: {} };
+  const [doneView] = logic.tripPrepView(complete, "2026-12-07");
+  assert.equal(doneView.items.find((item) => item.id === "derived-hotel").done, true);
+  assert.equal(doneView.hotelStatus, "booked");
+});
+
+test("needs you trip gap title names the gap and carries the trip id", () => {
+  const rows = logic.needsAttention({ trips: [PARTIAL_TRIP] }, "2026-12-07");
+  const row = rows.find((item) => item.source === "trip");
+  assert.equal(row.title, "Partial trip: hotel gap 16 Jan–19 Jan");
+  assert.equal(row.tripId, "partial");
+  assert.match(row.subtitle, /2 of 5 nights covered/);
+});
+
+test("tripsView lists current and upcoming trips with coverage subtitles", () => {
+  const rows = logic.tripsView({ trips: [PARTIAL_TRIP, { id: "past", title: "Past trip", start: "2026-11-01", end: "2026-11-05" }, TRIP_STATE.trips[0]] }, "2026-12-07");
+  assert.deepEqual(rows.map((row) => row.id), ["demo-trip", "partial"]);
+  assert.equal(rows[1].subtitle, "Hotel gap 16 Jan–19 Jan");
+  assert.equal(rows[0].subtitle, "6 of 6 nights covered");
+});
+
+test("trip editor is wired with no booking-ref field in the stay/flight forms", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(src, /data-add="tripstay"/);
+  assert.match(src, /data-add="tripflight"/);
+  assert.match(src, /applyTripEdit/);
+  assert.match(src, /validateTrip\(candidate\)/);
+  const editor = src.slice(src.indexOf('mode === "tripstay" || mode === "tripflight"'), src.indexOf('mode === "doc"'));
+  assert.equal(editor.includes('field("bookingRef"'), false, "refs are not typed into the editor");
 });

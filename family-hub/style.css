@@ -683,3 +683,8 @@ main {
 .trip-prep h3 { margin: 2px 0 6px; font-size: 1.05rem; }
 .trip-prep .note-card { display: block; width: 100%; margin-top: 8px; text-align: left; }
 .trip-prep .trip-actions { margin-top: 8px; }
+.check-row.is-derived { opacity: 0.75; }
+.check-row.is-derived input { cursor: default; }
+.trip-row { padding: 4px 0; }
+.trip-row .date-row { width: 100%; text-align: left; background: none; border: 0; font: inherit; }
+.trip-row .trip-actions { margin: 0 0 6px 28px; }

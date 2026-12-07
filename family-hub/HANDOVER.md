@@ -168,7 +168,9 @@ real data.
 - **Trip checklist** (both children, Anna included — family trip prep
   is not hidden on her page): one card for each hub trip that
   starts after today and within 240 days. It shows dates, nights, days to go,
-  and the stay name, or "Hotel to be confirmed" while the trip has no `stays`.
+  and the stay name, "Hotel to be confirmed" while the trip has no
+  stays, or the stay name plus "gap <dates>" when stays cover only
+  part of the trip (`tripCoverage` in `logic.js`).
   Items start from `defaultTripItems()` in `logic.js` (flights and seats,
   passports, insurance, car seat, packing list, airline rules for the
   pregnancy, what the hotel supplies). The default list says nothing about
@@ -176,11 +178,18 @@ real data.
   `state.tripPrep[tripId].items`; after that the stored list wins. Two free-text
   notes sit beside it, `state.tripPrep[tripId].packing` and `.carSeat`. Links in
   `state.docLinks` with group `Travel` show on each card (the packing sheet).
+- Two checklist rows are **derived from the trip details** and never
+  stored as manual ticks: flights on the trip tick "Flights and seats
+  confirmed", and a hotel row is done only when stays cover every
+  night (otherwise it reads "Hotel gap <dates>" or "Hotel to be
+  confirmed"). Derived rows render disabled, labelled "From trip
+  details"; editing the trip updates them, and a stored unticked
+  flights item cannot contradict booked flights.
 - Bangkok (14–19 Jan 2027) and Korea (26 Feb–4 Mar 2027) are in
   `state.trips` on the live row but are shells there: stays/flights are
   not populated yet, so Bangkok's hotel gap and Korea's hotel TBD are
   flagged by Needs you (below). Populate them in the live row only,
-  never in the seed.
+  never in the seed — see the population checklist under Trip card.
 
 ### Money: month-end checklist
 
@@ -242,11 +251,14 @@ past-due date cannot hide by living in a snapshot:
 - stale daily syncs: `fixedCosts`, `insurance` or `netWorth` whose
   `asOf` (or `syncedAt`) is more than two days old;
 - hotel gaps on trips starting within 90 days: nights not covered by
-  any stay (`tripStayGaps`), grouped, with a zero-stay trip flagged as
-  hotel to be confirmed. A fully covered trip never flags.
+  any stay (`tripCoverage` / `tripStayGaps`), grouped. A zero-stay
+  trip flags as "hotel to be confirmed"; a partial stay flags as
+  "hotel gap <dates>" with nights covered. A fully covered trip
+  never flags.
 
-Tapping a key-date row opens the usual editor; insurance, snapshot,
-sync and trip rows are plain (no editor fits them).
+Tapping a key-date row opens the usual editor, and a trip-gap row
+opens the trip editor; insurance, snapshot and sync rows are plain
+(no editor fits them).
 
 Key dates have a lifecycle. A key date may carry
 `recur: "monthly" | "quarterly" | "annual"` and `endsOn: "YYYY-MM-DD"`
@@ -335,9 +347,30 @@ A trip in `state.trips` can carry `stays`, `flights` and `cars`. The Home
 tab then shows a "<Place> trip" card from 7 days before the first day to
 the last day. Every field is optional and a blank field is not shown.
 Nothing is guessed. The seed has none of these arrays, and so must the repo:
-real hotels, flights and booking refs go into the live row only, with
-`jsonb_set` on `{trips}` (re-read the row first, change only that key, bump
-`updated_at`).
+real hotels, flights and booking refs go into the live row only.
+
+Trips are editable in the app (PR #6): Calendar has a Trips section
+(add/edit trip, + Stay, + Flight), the Kids trip-checklist cards and
+the Home trip card carry the same edit/add buttons, and a Needs-you
+hotel-gap row opens the trip editor. The editor covers trip
+title/dates/notes, stays (hotel name, address, check-in/out dates and
+times, phone, notes) and flights (flight number, from/to,
+departure/arrival dates, times and notes) — deliberately **no
+booking-ref field** and no cars editor. Saves go through the usual
+`commit()` pull-then-push, are validated by `validateTrip` in
+`logic.js` before saving (invalid input keeps the editor open with
+the first error), and preserve fields the form does not show
+(`bookingRef`, `mapsUrl`, `cars`). Deleting a trip also drops its
+`tripPrep` entry; deleting a stay/flight removes just that part.
+
+For Muse's travel workflow there is a narrow helper instead of raw
+`jsonb_set`: `familyhub-upsert-trip --trip-file <json> [--dry-run]`
+in the custom Supabase connector. It validates the same shape
+(Python mirror of `validateTrip`), replaces the trip with the same
+`id` in place or appends it, changes only `state.trips` under the
+guarded conditional-PATCH pattern, verifies by read-back, and prints
+titles/dates/counts only — booking refs in the input are stored on
+the live row and never echoed.
 
 ```json
 {
@@ -366,9 +399,32 @@ real hotels, flights and booking refs go into the live row only, with
 - Flights: the next three that have not departed yet. Cars: any rental whose
   return date has not passed.
 - Booking refs are tap-to-edit on the card (`data-edit="tripref"`, id
-  `tripId|stay|stayId`). They save into the same trip object.
+  `tripId|stay|stayId`). They save into the same trip object. That
+  button and the Muse helper are the only ways refs get in; the
+  stay/flight editor forms have no ref field.
+- `tripCoverage(trip)` is the one source for nights covered, gap
+  ranges, `hotelStatus` (`tbc` / `gap` / `booked`) and flight/stay/car
+  counts — Needs you, the trip card, the Kids checklist and the
+  Calendar Trips list all read it, so the copy cannot drift.
 - The Korea trip (26 Feb to 4 Mar 2027) reuses this shape. Nothing in the
   code is Japan-specific.
+
+Population checklist (live row only, after PR #6 merges — details and
+any refs supplied by file at run time, never committed):
+
+- Bangkok (`bangkok-2027`, 14–19 Jan 2027): upsert the trip with the
+  Aman stay 14–16 Jan and the outbound/return flights (14 and 19
+  Jan). Nights 16–19 Jan have no stay yet, so Needs you and the
+  checklist must keep flagging "hotel gap 16 Jan–19 Jan" until that
+  stay is booked and added the same way.
+- Korea (`korea-2027`, 26 Feb–4 Mar 2027): upsert the trip with the
+  outbound/return flights (26 Feb and 4 Mar) and no stays — hotel
+  is still to be confirmed, so the TBC flag stays until a hotel is
+  booked.
+- Verify after each upsert: helper read-back verified, then in the
+  hub the checklist flights row is derived-done, Bangkok shows the
+  16–19 Jan gap (not "hotel to be confirmed"), Korea shows hotel
+  TBC, and Japan is untouched.
 
 
 ### First save
