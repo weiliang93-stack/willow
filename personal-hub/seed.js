@@ -7,7 +7,7 @@ const PERSONAL_HUB_SEED = {
   version: 1,
   owner: { name: "Wei Liang" },
   workSnapshot: { syncedAt: null, source: "", events: [] },
-  health: { scans: [], dashboardUrl: "", sheetUrl: "" },
+  health: { scans: [], dashboardUrl: "", sheetUrl: "", labSheetUrl: "" },
   renewals: [
     { id: "r-passport", title: "Passport expiry", date: "", notes: "Expiry date only. Never the passport number." },
   ],

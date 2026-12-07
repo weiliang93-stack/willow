@@ -434,15 +434,34 @@ function renderWeek(day) {
     <p class="footnote">WhiteCoat TM and FHG TM side by side is normal and never counts as a clash.</p>`;
 }
 
-function spark(points, key) {
+function spark(points, key, options = {}) {
   const vals = points.map((p) => p[key]);
-  if (vals.length < 2) return "";
+  if (!vals.length || (vals.length < 2 && !options.labels)) return "";
   const min = Math.min(...vals);
   const max = Math.max(...vals);
   const span = max - min || 1;
-  const step = 100 / (vals.length - 1);
-  const d = vals.map((v, i) => `${i ? "L" : "M"}${(i * step).toFixed(1)},${(28 - ((v - min) / span) * 24).toFixed(1)}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  const step = vals.length > 1 ? 100 / (vals.length - 1) : 0;
+  const d = vals.length > 1
+    ? vals.map((v, i) => `${i ? "L" : "M"}${(i * step).toFixed(1)},${(28 - ((v - min) / span) * 24).toFixed(1)}`).join(" ")
+    : "";
+  const svg = `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">${d ? `<path d="${d}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>` : ""}</svg>`;
+  if (!options.labels) return svg;
+
+  const format = typeof options.format === "function" ? options.format : String;
+  const labels = L.sparkLabelPoints(vals, options.labels);
+  if (!labels.length) return vals.length > 1 ? svg : "";
+  // The labelled chart reserves room above and below the 34px line. Labels
+  // are HTML rather than SVG text so preserveAspectRatio="none" cannot
+  // stretch the type; first and last labels anchor inward at the edges.
+  const pointTop = (y) => 14 + ((28 - y * 24) / 30) * 34;
+  const marks = labels.map((p) => {
+    const edge = vals.length === 1 ? "" : p.index === 0 ? " is-first" : p.index === vals.length - 1 ? " is-last" : "";
+    const top = pointTop(p.y);
+    const labelTop = top + (p.side === "below" ? 11 : -11);
+    return `<span class="spark-dot" style="left:${p.x.toFixed(1)}%;top:${top.toFixed(1)}px"></span><span class="spark-label${edge}" style="left:${p.x.toFixed(1)}%;top:${labelTop.toFixed(1)}px">${esc(format(p.value))}</span>`;
+  }).join("");
+  const aria = labels.map((p) => format(p.value)).join(", ");
+  return `<div class="spark-wrap" role="img" aria-label="Values: ${esc(aria)}">${svg}${marks}</div>`;
 }
 
 function signed(n, unit) {
@@ -468,7 +487,7 @@ function renderRecovery(day) {
     .join("");
   const sparks = view.metrics
     .filter((m) => m.series.length > 1)
-    .map((m) => `<div class="card spark-card"><span>${esc(m.label)}, last ${m.series.length} readings</span>${spark(m.series, "value")}</div>`)
+    .map((m) => `<div class="card spark-card"><span>${esc(m.label)}, last ${m.series.length} readings</span>${spark(m.series, "value", { labels: "extrema", format: (v) => v.toFixed(m.digits) })}</div>`)
     .join("");
   const foot = view.anyData
     ? `Newest reading ${esc(L.formatDayMonthYear(view.newest))}${view.syncedAt ? `, snapshot refreshed ${esc(L.formatDayMonthYear(view.syncedAt.slice(0, 10)))}` : ""}${view.source ? ` from ${esc(view.source)}` : ""}. Averages cover the 7 and 30 days up to today, with the number of readings in brackets; "no readings" means nothing was recorded in that window.`
@@ -489,9 +508,9 @@ function renderLabs(day) {
         .map((m) => {
           const unit = m.unit ? ` ${m.unit}` : "";
           const change = m.prev ? `${signed(m.change, unit)} since ${L.formatDayMonth(m.prev.date)} · ${m.series.length} results` : "One result so far";
-          return `<div class="date-row lift-row">
+          return `<div class="date-row lift-row lab-row">
             <span class="date-title">${esc(m.name)}<small>${esc(change)}</small></span>
-            ${spark(m.series, "value")}
+            ${spark(m.series, "value", { labels: "all" })}
             <span class="date-when"><b>${esc(m.latest.value)}${esc(unit)}</b><small>${esc(L.formatDayMonthYear(m.latest.date))}</small></span>
           </div>`;
         })
@@ -517,9 +536,9 @@ function renderBp(day) {
       <div class="tile"><span>Average</span><b>${view.average.systolic}/${view.average.diastolic}</b><small>${view.count} reading${view.count === 1 ? "" : "s"}</small></div>
     </div>`;
   const chart = view.series.length > 1
-    ? `<div class="card spark-card"><span>Systolic, last ${view.series.length} readings</span>${spark(view.series, "systolic")}</div>`
+    ? `<div class="card spark-card"><span>Systolic, last ${view.series.length} readings</span>${spark(view.series, "systolic", { labels: view.series.length <= 6 ? "all" : "extrema", format: (v) => String(Math.round(v)) })}</div>`
     : "";
-  return `${tiles}${chart}<p class="footnote">mmHg, entered by hand. One reading per date; adding the same date again replaces it.</p>`;
+  return `${tiles}${chart}<p class="footnote">Synced from Apple Health each morning. One reading per date; the + button adds one by hand.</p>`;
 }
 
 function renderAnkle(day) {
@@ -568,16 +587,16 @@ function renderHealth(day) {
     strength = `<div class="card empty-card">${msg}</div>`;
   }
   const links = [
-    link(state.health.dashboardUrl, "Health Dashboard"),
     link(TRAINING_URL, "Training app"),
     link(state.health.sheetUrl, "Workouts sheet"),
+    link(state.health.labSheetUrl, "Lab Results sheet"),
   ].filter(Boolean).join("");
   return `${header("Health")}
     ${mealTallyCard(day)}
     ${sectionHead("Body composition", "", plusButton("scan"))}${tiles}
-    ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight (kg), last ${scan.series.length} scans</span>${spark(scan.series, "weightKg")}</div>
-    <div class="card spark-card"><span>Body fat %, last ${scan.series.length} scans</span>${spark(scan.series, "bodyFatPct")}</div>
-    <div class="card spark-card"><span>Lean mass (kg), last ${scan.series.length} scans</span>${spark(scan.series, "leanKg")}</div>` : ""}
+    ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight (kg), last ${scan.series.length} scans</span>${spark(scan.series, "weightKg", { labels: "all", format: (v) => v.toFixed(1) })}</div>
+    <div class="card spark-card"><span>Body fat %, last ${scan.series.length} scans</span>${spark(scan.series, "bodyFatPct", { labels: "all", format: (v) => v.toFixed(1) })}</div>
+    <div class="card spark-card"><span>Lean mass (kg), last ${scan.series.length} scans</span>${spark(scan.series, "leanKg", { labels: "all", format: (v) => v.toFixed(1) })}</div>` : ""}
     ${sectionHead("Blood pressure", '<span class="aside">mmHg</span>', plusButton("bp"))}${renderBp(day)}
     ${sectionHead("Recovery", '<span class="aside">Sleep, resting HR, HRV</span>')}${renderRecovery(day)}
     ${sectionHead("Ankle routine", '<span class="aside">Daily streak</span>')}${renderAnkle(day)}
