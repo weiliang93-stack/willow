@@ -555,25 +555,27 @@ cached copy and reloads. Keep the seed free of Drive links and document dates.
 
 ### Trip card
 
-A trip in `state.trips` can carry `stays`, `flights` and `cars`. The Home
+A trip in `state.trips` can carry `stays`, `flights`, `cars` and a
+day-by-day `itinerary`. The Home
 tab then shows a "<Place> trip" card from 7 days before the first day to
 the last day. Every field is optional and a blank field is not shown.
 Nothing is guessed. The seed has none of these arrays, and so must the repo:
 real hotels, flights and booking refs go into the live row only.
 
 Trips are editable in the app (PR #6): Calendar has a Trips section
-(add/edit trip, + Stay, + Flight), the Kids trip-checklist cards and
+(add/edit trip, + Stay, + Flight, + Plan), the Kids trip-checklist cards and
 the Home trip card carry the same edit/add buttons, and a Needs-you
 hotel-gap row opens the trip editor. The editor covers trip
 title/dates/notes, stays (hotel name, address, check-in/out dates and
-times, phone, notes) and flights (flight number, from/to,
-departure/arrival dates, times and notes) — deliberately **no
+times, phone, notes), flights (flight number, from/to,
+departure/arrival dates, times and notes) and itinerary items
+(date, optional time, title, notes, optional Maps link) — deliberately **no
 booking-ref field** and no cars editor. Saves go through the usual
 `commit()` pull-then-push, are validated by `validateTrip` in
 `logic.js` before saving (invalid input keeps the editor open with
 the first error), and preserve fields the form does not show
 (`bookingRef`, `mapsUrl`, `cars`). Deleting a trip also drops its
-`tripPrep` entry; deleting a stay/flight removes just that part.
+`tripPrep` entry; deleting a stay/flight/plan item removes just that part.
 
 For Muse's travel workflow there is a narrow helper instead of raw
 `jsonb_set`: `familyhub-upsert-trip --trip-file <json> [--dry-run]`
@@ -598,7 +600,9 @@ the live row and never echoed.
   "cars": [{ "id": "c1", "company": "Rental firm", "label": "Car class",
     "pickupDate": "2026-12-01", "pickupTime": "10:00", "pickupPlace": "Office",
     "pickupPhone": "", "returnDate": "2026-12-09", "returnTime": "16:00",
-    "returnPlace": "Office", "bookingRef": "", "notes": "" }]
+    "returnPlace": "Office", "bookingRef": "", "notes": "" }],
+  "itinerary": [{ "id": "p1", "date": "2026-11-29", "time": "15:30",
+    "title": "Land, train to hotel", "notes": "", "mapsUrl": "" }]
 }
 ```
 
@@ -610,6 +614,20 @@ the live row and never echoed.
   only). `phone` becomes a call link when it looks like a number.
 - Flights: the next three that have not departed yet. Cars: any rental whose
   return date has not passed.
+- Itinerary is the canonical day-by-day trip plan from the Bangkok
+  Jan 2027 trip onwards (decided 8 Dec 2026): restaurants,
+  activities, trains, who is on Anya duty. Muse populates it from
+  bookings and chat decisions via `familyhub-upsert-trip` (or the
+  in-app + Plan editor); artifact trip packs are no longer
+  maintained for new trips — the Japan Dec 2026 artifact finishes
+  its life with that trip. Items are `{id, date, time, title,
+  notes, mapsUrl}`; time is optional `HH:MM` local, untimed items
+  sort first that day, dates must fall inside the trip (validation
+  blocks outside dates with a clear error), and `mapsUrl` must be
+  http/https. The Home trip card shows the next three items before
+  the trip and today + tomorrow during it; the Calendar Trips
+  section shows the full itinerary grouped by day, past days
+  dimmed, today highlighted. An empty itinerary shows no section.
 - Booking refs are tap-to-edit on the card (`data-edit="tripref"`, id
   `tripId|stay|stayId`). They save into the same trip object. That
   button and the Muse helper are the only ways refs get in; the

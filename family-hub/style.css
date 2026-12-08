@@ -690,3 +690,16 @@ main {
 .trip-row { padding: 4px 0; }
 .trip-row .date-row { width: 100%; text-align: left; background: none; border: 0; font: inherit; }
 .trip-row .trip-actions { margin: 0 0 6px 28px; }
+
+/* Trip itinerary */
+.itinerary { margin: 2px 0 6px 28px; }
+.itinerary-day { margin: 10px 0 2px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.itinerary-day.is-today { color: var(--accent, #c4694f); font-weight: 700; }
+.itinerary-day.is-past, .itinerary-item.is-past { opacity: 0.45; }
+.itinerary-item { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; }
+.itinerary-item.is-today .itinerary-title { font-weight: 700; }
+.itinerary-main { flex: 1; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.itinerary-main small { display: block; color: var(--muted); }
+.itinerary-when { display: inline-block; min-width: 86px; color: var(--muted); font-size: 0.9rem; }
+.trip-card .itinerary-item { border-top: 1px solid rgba(60, 48, 34, 0.08); }
+.trip-card .subhead + .itinerary-item { border-top: 0; }

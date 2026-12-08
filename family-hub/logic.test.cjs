@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208c/);
+  assert.match(html, /script\.js\?v=20261208d/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1295,13 +1295,72 @@ test("tripsView lists current and upcoming trips with coverage subtitles", () =>
   assert.equal(rows[0].subtitle, "6 of 6 nights covered");
 });
 
+const ITINERARY_TRIP = {
+  id: "plan-trip", title: "Plan trip", start: "2027-01-14", end: "2027-01-19",
+  itinerary: [
+    { id: "p4", date: "2027-01-19", time: "12:00", title: "Flight home" },
+    { id: "p2", date: "2027-01-15", time: "", title: "Partner works, baby with me" },
+    { id: "p1", date: "2027-01-14", time: "8:25", title: "Arrive", mapsUrl: "https://maps.example.com/hotel" },
+    { id: "p3", date: "2027-01-16", time: "11:00", title: "Check out, next stay TBC" },
+    { id: "bad", date: "not-a-date", title: "Dropped" },
+    { id: "blank", date: "2027-01-17", title: "  " },
+  ],
+};
+
+test("itinerary sorts by date then time, untimed first, invalid rows dropped", () => {
+  const items = logic.tripItinerary(ITINERARY_TRIP, "2027-01-15");
+  assert.deepEqual(items.map((i) => i.id), ["p1", "p2", "p3", "p4"]);
+  assert.equal(items[0].time, "08:25");
+  assert.equal(items[0].past, true);
+  assert.equal(items[1].isToday, true);
+  assert.equal(items[1].time, "");
+  assert.deepEqual(logic.tripItinerary({}, "2027-01-15"), []);
+  assert.deepEqual(logic.itineraryByDay({}, "2027-01-15"), []);
+});
+
+test("itinerary card slice: next three before, today+tomorrow during, none after", () => {
+  assert.deepEqual(logic.itineraryCardItems(ITINERARY_TRIP, "2027-01-10").map((i) => i.id), ["p1", "p2", "p3"]);
+  assert.deepEqual(logic.itineraryCardItems(ITINERARY_TRIP, "2027-01-14").map((i) => i.id), ["p1", "p2"]);
+  assert.deepEqual(logic.itineraryCardItems(ITINERARY_TRIP, "2027-01-17"), []);
+  assert.deepEqual(logic.itineraryCardItems(ITINERARY_TRIP, "2027-01-20"), []);
+  const view = logic.tripCardView({ trips: [ITINERARY_TRIP] }, "2027-01-14");
+  assert.deepEqual(view.itinerary.map((i) => i.id), ["p1", "p2"], "itinerary alone shows the card");
+  const groups = logic.itineraryByDay(ITINERARY_TRIP, "2027-01-15");
+  assert.deepEqual(groups.map((g) => [g.date, g.past, g.isToday]), [
+    ["2027-01-14", true, false], ["2027-01-15", false, true], ["2027-01-16", false, false], ["2027-01-19", false, false],
+  ]);
+  const rows = logic.tripsView({ trips: [ITINERARY_TRIP] }, "2027-01-10");
+  assert.equal(rows[0].itineraryCount, 4);
+  assert.equal(rows[0].itinerary.length, 4);
+});
+
+test("validateTrip checks itinerary dates, times, links and duplicate ids", () => {
+  assert.equal(logic.validateTrip(ITINERARY_TRIP).ok, false, "fixture has invalid rows");
+  const clean = { ...ITINERARY_TRIP, itinerary: ITINERARY_TRIP.itinerary.slice(0, 4) };
+  assert.deepEqual(logic.validateTrip(clean), { ok: true, errors: [] });
+  const outside = logic.validateTrip({ ...clean, itinerary: [{ id: "x", date: "2027-01-20", title: "Too late" }] });
+  assert.ok(outside.errors.some((e) => /outside the trip dates/.test(e)));
+  const badTime = logic.validateTrip({ ...clean, itinerary: [{ id: "x", date: "2027-01-15", time: "25:00", title: "Nope" }] });
+  assert.ok(badTime.errors.some((e) => /time must be HH:MM/.test(e)));
+  const badLink = logic.validateTrip({ ...clean, itinerary: [{ id: "x", date: "2027-01-15", title: "Nope", mapsUrl: "javascript:alert(1)" }] });
+  assert.ok(badLink.errors.some((e) => /map link/.test(e)));
+  const dup = logic.validateTrip({ ...clean, itinerary: [
+    { id: "x", date: "2027-01-15", title: "A" }, { id: "x", date: "2027-01-16", title: "B" },
+  ] });
+  assert.ok(dup.errors.some((e) => /Duplicate itinerary id/.test(e)));
+  assert.equal(logic.validateTrip({ ...clean, itinerary: "soon" }).ok, false);
+});
+
 test("trip editor is wired with no booking-ref field in the stay/flight forms", () => {
   const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   assert.match(src, /data-add="tripstay"/);
   assert.match(src, /data-add="tripflight"/);
+  assert.match(src, /data-add="tripplan"/);
+  assert.match(src, /data-edit="tripplan"/);
+  assert.match(src, /"itinerary"/);
   assert.match(src, /applyTripEdit/);
   assert.match(src, /validateTrip\(candidate\)/);
-  const editor = src.slice(src.indexOf('mode === "tripstay" || mode === "tripflight"'), src.indexOf('mode === "doc"'));
+  const editor = src.slice(src.indexOf('} else if (mode === "tripstay"'), src.indexOf('mode === "doc"'));
   assert.equal(editor.includes('field("bookingRef"'), false, "refs are not typed into the editor");
 });
 

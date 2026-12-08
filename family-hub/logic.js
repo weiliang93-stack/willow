@@ -422,6 +422,55 @@
     };
   }
 
+  // Day-by-day itinerary: the canonical trip plan (restaurants,
+  // activities, trains, who is on Anya duty). Items are
+  // {id, date, time: "HH:MM"|"", title, notes, mapsUrl}; untimed
+  // items sort before timed ones on the same day. Invalid rows are
+  // dropped from views, never guessed at; validateTrip is what
+  // stops them being saved in the first place.
+  function isValidClock(value) {
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(clockText(value));
+  }
+
+  function tripItinerary(trip, today) {
+    return (Array.isArray(trip && trip.itinerary) ? trip.itinerary : [])
+      .filter((raw) => raw && typeof raw === "object" && plainText(raw.title) && isoOrEmpty(raw.date))
+      .map((raw, index) => ({
+        id: plainText(raw.id) || `plan-${index}`,
+        date: raw.date,
+        time: isValidClock(raw.time) ? clockText(raw.time) : "",
+        title: plainText(raw.title),
+        notes: plainText(raw.notes),
+        mapsUrl: safeUrl(raw.mapsUrl),
+        past: Boolean(today) && raw.date < today,
+        isToday: raw.date === today,
+        when: today ? relativeDay(today, raw.date) : "",
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title));
+  }
+
+  // Home trip card slice: before the trip the next three items,
+  // during the trip today + tomorrow, after it nothing.
+  function itineraryCardItems(trip, today) {
+    if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end) || !isValidIso(today)) return [];
+    const items = tripItinerary(trip, today);
+    if (today < trip.start) return items.filter((item) => item.date >= today).slice(0, 3);
+    if (today > trip.end) return [];
+    const tomorrow = addDays(today, 1);
+    return items.filter((item) => item.date === today || item.date === tomorrow);
+  }
+
+  // Full itinerary grouped by day for the Calendar Trips section.
+  function itineraryByDay(trip, today) {
+    const groups = [];
+    for (const item of tripItinerary(trip, today)) {
+      const last = groups[groups.length - 1];
+      if (last && last.date === item.date) last.items.push(item);
+      else groups.push({ date: item.date, label: formatWeekdayDayMonth(item.date), past: item.past, isToday: item.isToday, items: [item] });
+    }
+    return groups;
+  }
+
   // Shape check shared by the in-app trip editor and documented for
   // the Muse upsert helper (which mirrors it in Python). Returns
   // human-readable errors; empty means the trip is safe to save.
@@ -494,6 +543,24 @@
     cars.forEach((car, index) => {
       if (!car || typeof car !== "object") errors.push(`Car ${index + 1} must be an object.`);
     });
+    if (trip.itinerary != null && !Array.isArray(trip.itinerary)) errors.push("Itinerary must be a list.");
+    const itinerary = Array.isArray(trip.itinerary) ? trip.itinerary : [];
+    checkIds(itinerary, "itinerary");
+    itinerary.forEach((item, index) => {
+      const label = `Itinerary item ${index + 1}`;
+      if (!item || typeof item !== "object") {
+        errors.push(`${label} must be an object.`);
+        return;
+      }
+      if (!plainText(item.title)) errors.push(`${label} needs a title.`);
+      if (!isValidIso(item.date)) {
+        errors.push(`${label} date must be a YYYY-MM-DD date.`);
+      } else if (startOk && endOk && (item.date < trip.start || item.date > trip.end)) {
+        errors.push(`${label} is outside the trip dates (${trip.start} to ${trip.end}).`);
+      }
+      if (plainText(item.time) && !isValidClock(item.time)) errors.push(`${label} time must be HH:MM.`);
+      if (plainText(item.mapsUrl) && !safeUrl(item.mapsUrl)) errors.push(`${label} map link must be an http or https link.`);
+    });
     return { ok: errors.length === 0, errors };
   }
 
@@ -506,7 +573,8 @@
       const stays = tripStays(trip, today);
       const flights = tripFlights(trip, today);
       const cars = tripCars(trip, today);
-      if (!stays.length && !flights.length && !cars.length) continue;
+      const itinerary = itineraryCardItems(trip, today);
+      if (!stays.length && !flights.length && !cars.length && !itinerary.length) continue;
       const coverage = tripCoverage(trip);
       return {
         tripId: trip.id,
@@ -516,6 +584,7 @@
         stays,
         flights,
         cars,
+        itinerary,
         coverage,
         hotelStatus: coverage.hotelStatus,
         gapLabel: coverage.gapLabel,
@@ -2585,6 +2654,8 @@
           gapLabel: coverage.gapLabel,
           stayCount: coverage.stayCount,
           flightCount: coverage.flightCount,
+          itineraryCount: tripItinerary(trip, today).length,
+          itinerary: itineraryByDay(trip, today),
           subtitle:
             coverage.hotelStatus === "tbc"
               ? "Hotel to be confirmed"
@@ -2688,6 +2759,9 @@
     tripHero,
     tripCardView,
     tripCoverage,
+    tripItinerary,
+    itineraryCardItems,
+    itineraryByDay,
     validateTrip,
     tripsView,
     mapsLink,

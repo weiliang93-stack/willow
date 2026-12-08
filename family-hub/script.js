@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208c";
+const APP_VERSION = "20261208d";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -756,23 +756,40 @@ function tripCarHtml(view, car) {
   </div>`;
 }
 
+function itineraryItemHtml(tripId, item, showDate) {
+  const when = [showDate ? L.formatWeekdayDayMonth(item.date) : "", item.time].filter(Boolean).join(" · ");
+  const maps = item.mapsUrl ? `<a class="text-btn" href="${esc(item.mapsUrl)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>` : "";
+  return `<div class="itinerary-item${item.past ? " is-past" : ""}${item.isToday ? " is-today" : ""}">
+    <button type="button" class="itinerary-main" data-edit="tripplan" data-id="${esc(tripId)}|${esc(item.id)}">
+      ${when ? `<span class="itinerary-when">${esc(when)}</span>` : ""}
+      <span class="itinerary-title">${esc(item.title)}</span>
+      ${item.notes ? `<small>${esc(item.notes)}</small>` : ""}
+    </button>
+    ${maps}
+  </div>`;
+}
+
 function tripCardHtml(day) {
   const view = L.tripCardView(state, day);
   if (!view) return "";
   const stays = view.stays.length ? `<h3 class="subhead">Stay</h3>${view.stays.map((stay) => tripStayHtml(view, stay)).join("")}` : "";
   const flights = view.flights.length ? `<h3 class="subhead">Flights</h3>${view.flights.map((flight) => tripFlightHtml(view, flight)).join("")}` : "";
   const cars = view.cars.length ? `<h3 class="subhead">Car</h3>${view.cars.map((car) => tripCarHtml(view, car)).join("")}` : "";
+  const plan = view.itinerary.length
+    ? `<h3 class="subhead">Plan</h3>${view.itinerary.map((item) => itineraryItemHtml(view.tripId, item, true)).join("")}`
+    : "";
   const gap =
     view.hotelStatus === "gap"
       ? `<p class="lede"><b>Hotel gap ${esc(view.gapLabel)}</b> · ${view.coverage.coveredNights} of ${view.coverage.nights} nights covered</p>`
       : "";
   return `<section class="card trip-card">
     <div class="section-head"><h2>${esc(view.title)}</h2><span class="aside">${esc(view.range)}</span></div>
-    ${gap}${stays}${flights}${cars}
+    ${gap}${plan}${stays}${flights}${cars}
     <div class="trip-actions">
       <button type="button" class="text-btn" data-edit="trip" data-id="${esc(view.tripId)}">Edit trip</button>
       <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(view.tripId)}">+ Stay</button>
       <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(view.tripId)}">+ Flight</button>
+      <button type="button" class="text-btn" data-add="tripplan" data-list="${esc(view.tripId)}">+ Plan</button>
     </div>
   </section>`;
 }
@@ -859,11 +876,13 @@ function tripsHtml(day) {
       (trip) => `<div class="trip-row">
         <button type="button" class="date-row" data-edit="trip" data-id="${esc(trip.id)}">
           <i class="dot" style="background:${dotColor("trip")}"></i>
-          <span class="date-title">${esc(trip.title)}<small>${esc(trip.range)} · ${esc(trip.subtitle)} · ${trip.stayCount} stay${trip.stayCount === 1 ? "" : "s"} · ${trip.flightCount} flight${trip.flightCount === 1 ? "" : "s"}</small></span>
+          <span class="date-title">${esc(trip.title)}<small>${esc(trip.range)} · ${esc(trip.subtitle)} · ${trip.stayCount} stay${trip.stayCount === 1 ? "" : "s"} · ${trip.flightCount} flight${trip.flightCount === 1 ? "" : "s"}${trip.itineraryCount ? ` · ${trip.itineraryCount} plan item${trip.itineraryCount === 1 ? "" : "s"}` : ""}</small></span>
         </button>
+        ${trip.itinerary.length ? `<div class="itinerary">${trip.itinerary.map((group) => `<p class="itinerary-day${group.past ? " is-past" : ""}${group.isToday ? " is-today" : ""}">${esc(group.label)}${group.isToday ? " · today" : ""}</p>${group.items.map((item) => itineraryItemHtml(trip.id, item, false)).join("")}`).join("")}</div>` : ""}
         <div class="trip-actions">
           <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(trip.id)}">+ Stay</button>
           <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(trip.id)}">+ Flight</button>
+          <button type="button" class="text-btn" data-add="tripplan" data-list="${esc(trip.id)}">+ Plan</button>
         </div>
       </div>`
     )
@@ -909,7 +928,7 @@ function renderCalendar(day) {
     ${scheduleNote(day)}
     ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? `${offDayBadge(selected, day)}<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>` : "")}
     ${agendaCard(events, day)}
-    ${sectionHead("Trips", '<span class="aside">Stays &amp; flights</span>', plusButton("trip"))}
+    ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>', plusButton("trip"))}
     ${tripsHtml(day)}
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
     ${dateCard(soon) || '<div class="card empty-card">Nothing further in the next year.</div>'}
@@ -1454,6 +1473,7 @@ function tripPrepCardHtml(trip) {
       <button type="button" class="text-btn" data-edit="trip" data-id="${esc(trip.id)}">Edit trip</button>
       <button type="button" class="text-btn" data-add="tripstay" data-list="${esc(trip.id)}">+ Stay</button>
       <button type="button" class="text-btn" data-add="tripflight" data-list="${esc(trip.id)}">+ Flight</button>
+      <button type="button" class="text-btn" data-add="tripplan" data-list="${esc(trip.id)}">+ Plan</button>
     </div>
     <div class="list-card">${rows}${inlineAdd("tripitem", trip.id, "Add a trip item")}</div>
     <p class="track-meta">${trip.doneCount} of ${trip.items.length} done</p>
@@ -1866,8 +1886,12 @@ function findItem(mode, id, listId) {
   if (mode === "doc") return state.docs.find((row) => row.id === id);
   if (mode === "tripref") return findTripPart(state, id);
   if (mode === "trip") return (state.trips || []).find((row) => row.id === id) || null;
-  if (mode === "tripstay" || mode === "tripflight") {
+  if (mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {
     const [tripId, partId] = String(id).split("|");
+    if (mode === "tripplan") {
+      const trip = (state.trips || []).find((row) => row.id === tripId);
+      return trip && Array.isArray(trip.itinerary) ? trip.itinerary.find((row) => row.id === partId) || null : null;
+    }
     return findTripPart(state, `${tripId}|${mode === "tripstay" ? "stay" : "flight"}|${partId}`);
   }
   if (mode === "tripitem") {
@@ -1959,13 +1983,20 @@ function openEditor(mode, id, listId) {
     fields.append(field("start", "date", "First day", item ? item.start : today()));
     fields.append(field("end", "date", "Last day", item ? item.end : today()));
     fields.append(area("notes", "Notes (optional)", item ? item.notes || "" : ""));
-  } else if (mode === "tripstay" || mode === "tripflight") {
+  } else if (mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {
     // No booking-ref field here by design: refs stay live-row-only
     // via the trip card's ref button / Muse helper, never typed
     // into a form that could end up in a screenshot or the seed.
     const tripId = id ? String(id).split("|")[0] : listId;
     const trip = (state.trips || []).find((row) => row.id === tripId) || {};
-    if (mode === "tripstay") {
+    if (mode === "tripplan") {
+      title.textContent = id ? "Edit plan item" : "Add a plan item";
+      fields.append(field("date", "date", "Date", item ? item.date : trip.start || today()));
+      fields.append(field("time", "time", "Time (optional)", item ? item.time || "" : ""));
+      fields.append(field("title", "text", "Plan", item ? item.title : ""));
+      fields.append(area("notes", "Notes (optional)", item ? item.notes || "" : ""));
+      fields.append(field("mapsUrl", "url", "Maps link (optional)", item ? item.mapsUrl || "" : ""));
+    } else if (mode === "tripstay") {
       title.textContent = id ? "Edit stay" : "Add a stay";
       fields.append(field("name", "text", "Hotel name", item ? item.name : ""));
       fields.append(field("address", "text", "Address (optional)", item ? item.address || "" : ""));
@@ -2028,7 +2059,7 @@ function applyTripEdit(draft, mode, id, listId, values) {
       if (trip) Object.assign(trip, values);
       return trip || null;
     }
-    const trip = { id: uid(), ...values, stays: [], flights: [], cars: [] };
+    const trip = { id: uid(), ...values, stays: [], flights: [], cars: [], itinerary: [] };
     draft.trips.push(trip);
     return trip;
   }
@@ -2036,7 +2067,7 @@ function applyTripEdit(draft, mode, id, listId, values) {
   const partId = id ? String(id).split("|")[1] : "";
   const trip = draft.trips.find((row) => row.id === tripId);
   if (!trip) return null;
-  const key = mode === "tripstay" ? "stays" : "flights";
+  const key = mode === "tripstay" ? "stays" : mode === "tripflight" ? "flights" : "itinerary";
   trip[key] = Array.isArray(trip[key]) ? trip[key] : [];
   if (partId) {
     const part = trip[key].find((row) => row.id === partId);
@@ -2058,11 +2089,13 @@ function onEditorSubmit(event) {
     document.getElementById("editor").close();
     return;
   }
-  if (mode === "trip" || mode === "tripstay" || mode === "tripflight") {
+  if (mode === "trip" || mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {
     const values =
       mode === "trip"
         ? { title: text("title"), start: text("start"), end: text("end"), notes: text("notes") }
-        : mode === "tripstay"
+        : mode === "tripplan"
+          ? { date: text("date"), time: text("time"), title: text("title"), notes: text("notes"), mapsUrl: text("mapsUrl") }
+          : mode === "tripstay"
           ? {
               name: text("name"),
               address: text("address"),
@@ -2231,10 +2264,10 @@ function onEditorDelete() {
     } else if (mode === "trip") {
       draft.trips = (draft.trips || []).filter((row) => row.id !== id);
       if (draft.tripPrep) delete draft.tripPrep[id];
-    } else if (mode === "tripstay" || mode === "tripflight") {
+    } else if (mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {
       const [tripId, partId] = String(id).split("|");
       const trip = (draft.trips || []).find((row) => row.id === tripId);
-      const key = mode === "tripstay" ? "stays" : "flights";
+      const key = mode === "tripstay" ? "stays" : mode === "tripflight" ? "flights" : "itinerary";
       if (trip && Array.isArray(trip[key])) trip[key] = trip[key].filter((row) => row.id !== partId);
     }
   });
