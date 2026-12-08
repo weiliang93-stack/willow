@@ -6,7 +6,9 @@
 // null, never 0. Only Wei Liang's own rows are read: the ZHEN LING and
 // JOINT ACCOUNT blocks, the TZL miles block and Anya's rows are never
 // looked at, and nothing returned here carries a name other than his own
-// miles issuers. The bucket list is read as amounts only: its items are never read.
+// miles issuers. The bucket list fund/monthly amounts come from the monthly
+// tab; its breakdown rows come from the "Bucket List Fund" block on the
+// Saving Goals tab (Wei Liang asked for the breakdown on the card, 9 Dec 2026).
 
 export type Grid = unknown[][];
 
@@ -100,7 +102,7 @@ export function parseSavings(grid: Grid): Savings {
   return { asOf: serialToISO(bestDate), ...(out as Omit<Savings, "asOf">) };
 }
 
-// ---- money.bucketList: amounts only (no items) ------------------------------
+// ---- money.bucketList: fund amounts + Saving Goals breakdown ----------------
 // Latest monthly tab of "LWL Income & Expenses & Savings" by its title.
 export function latestMonthTab(titles: string[]): { title: string; ym: string } | null {
   let best: { title: string; ym: string; key: number } | null = null;
@@ -132,6 +134,29 @@ export function parseBucketFund(grid: Grid, tabTitle: string): BucketFund {
   const f = num(cell(grid, fundCell[0], fundCell[1] + 1));
   const c = num(cell(grid, contribCell[0], contribCell[1] + 1));
   return { fund: f == null ? null : round2(f), monthlyContribution: c == null ? null : round2(c), month };
+}
+
+// The "Bucket List Fund" block on the Saving Goals tab: a heading row, then
+// label / amount / note rows, with amount-less subheadings (for example a
+// year label) kept as heading rows. The block ends at the first blank label
+// after it starts. Found by the heading label, never by fixed rows, because
+// the tab grows above it.
+export type BucketBreakdownRow = { label: string; amount: number | null; note: string | null };
+
+export function parseBucketBreakdown(grid: Grid): BucketBreakdownRow[] {
+  const head = findCell(grid, "Bucket List Fund");
+  if (!head) throw new Error('no "Bucket List Fund" block on the Saving Goals tab');
+  const [hr, hc] = head;
+  const rows: BucketBreakdownRow[] = [];
+  for (let r = hr + 1; r < grid.length && rows.length < 40; r++) {
+    const label = String(cell(grid, r, hc) ?? "").trim();
+    if (!label) break;
+    const amount = num(cell(grid, r, hc + 1));
+    const noteRaw = String(cell(grid, r, hc + 2) ?? "").trim();
+    rows.push({ label, amount: amount == null ? null : round2(amount), note: noteRaw || null });
+  }
+  if (!rows.some((row) => row.amount != null)) throw new Error('"Bucket List Fund" block has no amount rows');
+  return rows;
 }
 
 // ---- money.investments: LWL Portfolio Tracking "Summary" -------------------

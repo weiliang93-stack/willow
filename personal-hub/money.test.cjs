@@ -7,12 +7,21 @@ const M = require("./money.js");
 const TODAY = "2026-11-30";
 const money = {
   savings: { syncedAt: "2026-11-30T08:00:00+08:00", asOf: "2026-11-01", savings: 1000, investments: 5000, cpfOa: 100, cpfSa: 200, cpfMa: 300, total: 6600 },
-  // The row may still carry an old items list. Only the amounts are ever shown.
+  // The row may still carry an old items list; it is never shown. The
+  // breakdown rows (from Saving Goals) are shown under the two amounts.
   bucketList: {
     syncedAt: "2026-11-30T08:00:00+08:00",
     items: ["Retired item one", "Retired item two <b>x</b>"],
     fund: { amount: 2500, month: "2026-10" },
     monthlyContribution: { amount: 40, month: "2026-10" },
+    breakdown: [
+      { label: "Fund balance (Example close)", amount: 2500, note: null },
+      { label: "Top-up (planned)", amount: 125.5, note: null },
+      { label: "Next year allocations", amount: null, note: null },
+      { label: "Example stay", amount: 300.25, note: "Payable <i>later</i>" },
+      { label: "Remaining after allocations", amount: 2325.25, note: null },
+      { label: "  ", amount: 1 },
+    ],
   },
   investments: {
     syncedAt: "2026-11-30T08:00:00+08:00",
@@ -53,7 +62,7 @@ test("missing sections are not available, never zero", () => {
   assert.doesNotMatch(html, /\$0\b/);
 });
 
-test("bucket list card: amounts only, never the items, even when the row still has them", () => {
+test("bucket list card: fund, monthly amount and breakdown; never the old items", () => {
   const v = M.bucketView(money, TODAY);
   assert.equal(v.fund, 2500);
   assert.equal(v.contribution, 40);
@@ -62,7 +71,13 @@ test("bucket list card: amounts only, never the items, even when the row still h
     assert.match(html, /Bucket List fund<small>Oct 2026 tab, Annual Funds<\/small><\/span><b class="money-value">\$2,500</);
     assert.match(html, /Put aside that month<small>Oct 2026 tab, Savings Breakdown<\/small><\/span><b class="money-value">\$40</);
     assert.doesNotMatch(html, /Retired item|money-index|<b>x<|items/);
+    assert.match(html, /Fund balance \(Example close\)<\/span><b class="money-value">\$2,500</);
+    assert.match(html, /Top-up \(planned\)<\/span><b class="money-value">\$125\.50</);
+    assert.match(html, /Next year allocations/);
+    assert.match(html, /Example stay<small>Payable &lt;i&gt;later&lt;\/i&gt;<\/small><\/span><b class="money-value">\$300\.25</);
+    assert.match(html, /Remaining after allocations<\/span><b class="money-value">\$2,325\.25</);
   }
+  assert.equal(v.breakdown.length, 5, "blank-label breakdown rows are dropped");
   const titles = [...M.summaryHtml(money, TODAY).matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
   assert.deepEqual(titles, ["Savings and investments", "IBKR holdings", "Bucket list", "Miles"]);
   const gap = M.bucketView({ bucketList: { syncedAt: "2026-11-30T08:00:00+08:00", fund: { amount: 10, month: "2026-10" }, monthlyContribution: { amount: null, month: "2026-10" } } }, TODAY);

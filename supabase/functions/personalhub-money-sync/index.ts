@@ -19,14 +19,15 @@
 //                latest dated column that is filled in every row
 //   bucketList   LWL Income & Expenses & Savings, latest monthly tab: the
 //                "Bucket List" row under Annual Funds (fund) and under
-//                Savings Breakdown (monthly amount). Amounts only.
+//                Savings Breakdown (monthly amount), plus the breakdown
+//                rows under the "Bucket List Fund" heading on the Saving
+//                Goals tab (label-driven, see parseBucketBreakdown).
 //   investments  LWL Portfolio Tracking Spreadsheet > Summary
 //   miles        TeoLoh > Miles, the LWL block only
 // Zhen Ling, Joint and Anya rows are never read (see parse.ts).
-// money.bucketList is amounts only (fund and monthly amount); its items list
-// is never fetched. An older copy of the row may still carry `items`: they
-// are kept as they are (this function never deletes keys), and the page
-// never shows them.
+// An older copy of the row may still carry an `items` list: it is kept as
+// it is (this function never deletes keys), and the page never shows it.
+// The breakdown shown on the card is only the Saving Goals block above.
 //
 // Idempotent: each run builds complete snapshots and merges them with
 // personalhub_money_merge (additive jsonb_set on `money`, updated_at
@@ -45,7 +46,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
-import { latestMonthTab, parseBucketFund, parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
+import { latestMonthTab, parseBucketBreakdown, parseBucketFund, parseInvestments, parseMiles, parseSavings, type Grid } from "./parse.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID") || "";
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET") || "";
@@ -145,7 +146,8 @@ async function run(): Promise<{ money: Record<string, unknown>; sections: Record
   });
 
   await section("bucketList", async () => {
-    const monthTab = latestMonthTab(await getTabTitles(token, LWL_SHEET_ID));
+    const lwlTitles = await getTabTitles(token, LWL_SHEET_ID);
+    const monthTab = latestMonthTab(lwlTitles);
     if (!monthTab) throw new Error("no monthly tab in LWL Income & Expenses & Savings");
     const fund = parseBucketFund(await getValues(token, LWL_SHEET_ID, monthTab.title, "A1:J80"), monthTab.title);
     // Keep whatever else the stored key already holds (an old `items` list):
@@ -156,12 +158,23 @@ async function run(): Promise<{ money: Record<string, unknown>; sections: Record
     if (error || !row) throw new Error("could not read the current bucket list key");
     const existing = row.state?.money?.bucketList;
     const kept = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
+    // Breakdown from Saving Goals. If that tab/block cannot be read, keep
+    // the earlier breakdown rather than failing the whole card: the fund
+    // amounts above still update.
+    let breakdown = Array.isArray(kept.breakdown) ? kept.breakdown : [];
+    try {
+      const goalsTab = findTitle(lwlTitles, "Saving Goals");
+      breakdown = parseBucketBreakdown(await getValues(token, LWL_SHEET_ID, goalsTab, "A1:F200"));
+    } catch (err) {
+      console.error(`personalhub-money-sync: bucket breakdown kept from earlier copy: ${err instanceof Error ? err.message : String(err)}`);
+    }
     return {
       value: {
         ...kept,
-        source: "LWL Income & Expenses & Savings · monthly tab · Bucket List rows (amounts only)",
+        source: "LWL Income & Expenses & Savings · monthly tab Bucket List rows + Saving Goals Bucket List Fund block",
         fund: { amount: fund.fund, month: fund.month, label: "Bucket List fund (Annual Funds)" },
         monthlyContribution: { amount: fund.monthlyContribution, month: fund.month },
+        breakdown,
       },
       asOf: fund.month,
     };
