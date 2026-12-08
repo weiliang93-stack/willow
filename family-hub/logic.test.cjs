@@ -258,7 +258,7 @@ test("fixed costs and insurance use the hub snapshot, with fake figures only", (
     ],
   }, TODAY, false);
   assert.deepEqual(both.groups[0].policies[0].premium, { monthly: 9, yearly: 108 });
-  assert.equal(both.renewals[0].subtitle, "Health");
+  assert.equal(both.renewals[0].subtitle, "Health · GIRO · auto");
   assert.equal(both.renewals[0].subtitle.includes("both"), false);
 });
 
@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208b/);
+  assert.match(html, /script\.js\?v=20261208c/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1695,4 +1695,51 @@ test("schedule view reports owners; zero ZL blocks is graceful", () => {
   const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   assert.match(src, /owner-wl/);
   assert.match(src, /Off day/);
+});
+
+test("GIRO/MediSave insurance never flags overdue; manual still does", () => {
+  const state = {
+    insurance: { asOf: "2026-12-08", policies: [
+      { person: "Wei Liang", name: "Example rider", payment: "GIRO", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
+      { person: "Wei Liang", name: "Example shield", payment: "MediSave · GIRO", frequency: "yearly", nextDue: "2026-11-01", status: "active" },
+      { person: "Wei Liang", name: "Example manual", payment: "AMEX", frequency: "yearly", nextDue: "2026-12-04", status: "active" },
+      { person: "Wei Liang", name: "Example unknown", payment: "", frequency: "monthly", nextDue: "2026-12-01", status: "active" },
+      { person: "Wei Liang", name: "Example method", paymentMethod: "giro", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
+    ] },
+  };
+  const flags = logic.needsAttention(state, "2026-12-08").filter((i) => i.source === "insurance");
+  assert.deepEqual(flags.map((i) => i.title).sort(), [
+    "Wei Liang · Example manual",
+    "Wei Liang · Example unknown",
+  ]);
+});
+
+test("auto-paid insurance nextDue rolls forward by frequency", () => {
+  const monthly = { autoPayment: true, frequency: "monthly", nextDue: "2026-12-04" };
+  assert.equal(logic.effectiveInsuranceDue(monthly, "2026-12-08"), "2027-01-04");
+  const yearly = { autoPayment: true, frequency: "yearly", nextDue: "2026-11-01" };
+  assert.equal(logic.effectiveInsuranceDue(yearly, "2026-12-08"), "2027-11-01");
+  const noFreq = { autoPayment: true, frequency: "", nextDue: "2026-10-15" };
+  assert.equal(logic.effectiveInsuranceDue(noFreq, "2026-12-08"), "2026-12-15");
+  const manual = { autoPayment: false, frequency: "monthly", nextDue: "2026-12-04" };
+  assert.equal(logic.effectiveInsuranceDue(manual, "2026-12-08"), "2026-12-04");
+  // Reminders show the rolled date, labelled auto, not the stale one.
+  const reminders = logic.insuranceReminders(
+    { policies: [{ person: "Wei Liang", name: "Example rider", category: "Health", payment: "GIRO", frequency: "monthly", nextDue: "2026-12-04", status: "active" }] },
+    "2026-12-08", 60
+  );
+  assert.equal(reminders.length, 1);
+  assert.equal(reminders[0].date, "2027-01-04");
+  assert.match(reminders[0].subtitle, /GIRO · auto/);
+});
+
+test("net worth staleness uses syncedAt, monthly threshold without it", () => {
+  const fresh = { netWorth: { asOf: "2026-12-01", syncedAt: "2026-12-07T21:00:00.000Z", total: 1 } };
+  assert.equal(logic.needsAttention(fresh, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 0);
+  const monthlyOnly = { netWorth: { asOf: "2026-12-01", total: 1 } };
+  assert.equal(logic.needsAttention(monthlyOnly, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 0);
+  const trulyStale = { netWorth: { asOf: "2026-10-01", total: 1 } };
+  assert.equal(logic.needsAttention(trulyStale, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 1);
+  const deadSync = { netWorth: { asOf: "2026-12-01", syncedAt: "2026-11-20T21:00:00.000Z", total: 1 } };
+  assert.equal(logic.needsAttention(deadSync, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 1);
 });

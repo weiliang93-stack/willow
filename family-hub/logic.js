@@ -1283,17 +1283,22 @@
     for (const [key, label] of sources) {
       const raw = state && state[key];
       if (!raw || typeof raw !== "object") continue;
-      const stamp = String(raw.asOf || raw.syncedAt || "").slice(0, 10);
+      // syncedAt is when the daily job last wrote; asOf is the
+      // figure's own date (net worth asOf is the Balances month
+      // column, so it lags by design). Prefer syncedAt, and give a
+      // net-worth block with only asOf a monthly threshold.
+      const stamp = String(raw.syncedAt || raw.asOf || "").slice(0, 10);
       if (!isValidIso(stamp)) continue;
       const age = diffDays(stamp, today);
-      if (age <= 2) continue;
+      const threshold = key === "netWorth" && !raw.syncedAt ? 35 : 2;
+      if (age <= threshold) continue;
       out.push({
         id: `sync-stale-${key}`,
         title: `${label} sync is stale`,
         date: stamp,
         kind: "task",
         source: "sync",
-        daysOverdue: age - 2,
+        daysOverdue: age - threshold,
         subtitle: `Last synced ${formatDayMonth(stamp)} · ${age} days ago`,
       });
     }
@@ -1354,6 +1359,9 @@
     }
 
     for (const policy of insurancePolicies(hub.insurance)) {
+      // GIRO / MediSave / CPF premiums deduct themselves; a past
+      // nextDue there is a stale sheet date, not an action owed.
+      if (policy.autoPayment) continue;
       if (policy.status === "cancelled" || !isValidIso(policy.nextDue) || policy.nextDue >= today) continue;
       const days = diffDays(policy.nextDue, today);
       items.push({
@@ -1910,7 +1918,7 @@
     return {
       source: raw.source || "TeoLoh Financial Planning",
       asOf: raw.asOf || "",
-      sync: syncAge(raw.asOf || raw.syncedAt, today),
+      sync: syncAge(raw.syncedAt || raw.asOf, today),
       items,
       total: stored === null ? summed : stored,
       monthlyContribution: moneyOrNull(raw.monthlyContribution),
@@ -1922,6 +1930,30 @@
   function policyIdentity(policy, index) {
     if (policy && policy.id) return String(policy.id);
     return `ins:${index}:${policy.person || ""}:${policy.name || ""}:${policy.nextDue || ""}`;
+  }
+
+  // Auto-deducted premiums: GIRO, MediSave or CPF, from the sheet
+  // payment label or an explicit paymentMethod. Card/AMEX/cash and
+  // unknown stay manual (flagged when past due, as before).
+  function insuranceAutoPayment(policy) {
+    const label = String((policy && (policy.paymentMethod || policy.payment)) || "");
+    return /giro|medisave|cpf/i.test(label);
+  }
+
+  // Effective next due: auto-paid policies roll forward by their
+  // frequency (yearly = 12 months, anything else monthly) so a
+  // stale sheet date shows the next deduction, not an overdue.
+  function effectiveInsuranceDue(policy, today) {
+    const due = policy && policy.nextDue;
+    if (!isValidIso(due) || !policy.autoPayment || due >= today) return due || null;
+    const period = policy.frequency === "yearly" ? 12 : 1;
+    let steps = 1;
+    let occurrence = addMonthsClamped(due, period);
+    while (occurrence < today && steps < 240) {
+      steps += 1;
+      occurrence = addMonthsClamped(due, steps * period);
+    }
+    return occurrence;
   }
 
   function insurancePolicies(raw) {
@@ -1936,7 +1968,9 @@
         cover: policy.cover || "",
         premium: premiumView(policy.premium),
         frequency: policy.frequency || "",
-        payment: policy.payment || "",
+        payment: policy.payment || policy.paymentMethod || "",
+        paymentMethod: policy.paymentMethod || "",
+        autoPayment: insuranceAutoPayment(policy),
         nextDue: policy.nextDue || null,
         status: policy.status === "cancelled" ? "cancelled" : "active",
       }));
@@ -1944,20 +1978,25 @@
 
   function insuranceReminders(insurance, today, withinDays) {
     return insurancePolicies(insurance)
-      .filter((policy) => policy.status !== "cancelled" && policy.nextDue && policy.nextDue >= today && diffDays(today, policy.nextDue) <= withinDays)
-      .map((policy) => ({
+      .map((policy) => ({ policy, due: effectiveInsuranceDue(policy, today) }))
+      .filter(({ policy, due }) => policy.status !== "cancelled" && due && due >= today && diffDays(today, due) <= withinDays)
+      .map(({ policy, due }) => ({
         id: policy.id,
         title: `${policy.person} · ${policy.name}`,
-        date: policy.nextDue,
+        date: due,
         kind: "renewal",
         source: "insurance",
-        subtitle: [policy.category, policy.frequency === "both" ? "" : policy.frequency].filter(Boolean).join(" · "),
+        autoPayment: policy.autoPayment,
+        subtitle: [policy.category, policy.frequency === "both" ? "" : policy.frequency, policy.autoPayment ? `${policy.payment || "GIRO"} · auto` : ""].filter(Boolean).join(" · "),
       }))
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   }
 
   function insuranceView(raw, today, showCancelled) {
-    const policies = insurancePolicies(raw);
+    const policies = insurancePolicies(raw).map((policy) => ({
+      ...policy,
+      nextDue: effectiveInsuranceDue(policy, today),
+    }));
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.policies)) return null;
     const visible = policies.filter((policy) => showCancelled || policy.status !== "cancelled");
     const preferred = ["Wei Liang", "Zhen Ling", "Anya", "Anna", "Yuna"];
@@ -1969,7 +2008,7 @@
     }
     return {
       asOf: raw.asOf || "",
-      sync: syncAge(raw.asOf || raw.syncedAt, today),
+      sync: syncAge(raw.syncedAt || raw.asOf, today),
       groups,
       renewals: insuranceReminders(raw, today, 60),
       cancelledCount: policies.filter((policy) => policy.status === "cancelled").length,
@@ -2049,7 +2088,7 @@
       .map((person) => ({ name: String(person.name), amount: moneyOrNull(person.amount) }));
     return {
       asOf: raw.asOf || "",
-      sync: syncAge(raw.asOf || raw.syncedAt, today),
+      sync: syncAge(raw.syncedAt || raw.asOf, today),
       total: moneyOrNull(raw.total),
       byPerson: people,
       sourceUrl: safeUrl(raw.sourceUrl),
@@ -2693,6 +2732,8 @@
     fixedCostView,
     insuranceView,
     insuranceReminders,
+    insuranceAutoPayment,
+    effectiveInsuranceDue,
     remindersAfter,
     upcomingReminders,
     nextAnnualDate,
