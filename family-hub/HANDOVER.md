@@ -62,6 +62,7 @@ Shape, shortened:
   "keyDates": [{ "id": "mcst-dec", "title": "MCST bill due", "date": "2026-12-01", "kind": "bill", "notes": "" }],
   "recurring": [{ "id": "clinic-mon-wed-2026", "title": "Clinic at Inspire Medical", "rruleNote": "Mondays and Wednesdays", "start": "2026-11-01", "end": "2027-01-31" }],
   "roster": { "syncedAt": "2026-12-07T01:00:00.000Z", "source": "Inspire Medical Doctor calendar", "from": "2026-12-07", "to": "2027-04-06", "days": [{ "date": "2026-12-13", "kind": "cover" }, { "date": "2026-12-14", "kind": "clinic" }] },
+  "schedule": { "syncedAt": "2026-12-08T01:00:00.000Z", "from": "2026-12-08", "to": "2027-02-06", "days": [{ "date": "2026-12-19", "blocks": [{ "owner": "WL", "kind": "out", "title": "Badminton - Example Hall", "start": "08:00", "end": "10:00", "allDay": false }] }] },
   "lists": [{ "id": "shopping", "title": "Shopping list", "shared": true, "items": [{ "id": "s1", "text": "Birthday candles and cake", "done": false }] }],
   "anya": {
     "born": "2025-11-27",
@@ -224,6 +225,107 @@ changes rarely and freshness allows three days):
    30; cover 12, 13, 17; **no clinic on Sun 13 Dec** (COVER), and
    Mon 14 / Wed 16 Dec show clinic.
 
+### Calendar schedule sync (Wei Liang's calendar, Zhen Ling's when shared)
+
+Zhen Ling shares the hub login, so the hub syncs Wei Liang's whole
+primary calendar (`weiliang93@gmail.com`) for the next 60 days into
+`state.schedule` — every event, **title + time only**. Locations,
+attendees and descriptions never reach the hub. Titles sync as-is
+except anything that looks like a booking reference/code or a phone
+number, which `stripScheduleTitle` in `logic.js` (and its mirror in
+the sync helper) removes; flight numbers stay. Cancelled events and
+exact duplicates are dropped by the sync. Expected volume at first
+sync (inspected 8 Dec 2026): 68 events over 60 days, 29 unique
+titles. The seed carries `schedule: null` until the first sync.
+
+```json
+{ "syncedAt": "2026-12-08T01:00:00.000Z",
+  "from": "2026-12-08", "to": "2027-02-06",
+  "days": [{ "date": "2026-12-19", "blocks": [
+    { "owner": "WL", "kind": "out", "title": "Badminton - Example Hall",
+      "start": "08:00", "end": "10:00", "allDay": false } ] }] }
+```
+
+Each block carries `owner` (`WL` or `ZL`) and a display `kind` tag
+from `tagScheduleTitle` in `logic.js` — `telemed` (Parkway/FHG/WC TM,
+telemedicine), `clinic` (Inspire Medical), `cover` (Inspire cover),
+`work` (clinic meeting, mob manning/reservist, meetings/courses),
+`family` (family/Zhen/Anya/Anna, play dates, O&G/antenatal), `out`
+(badminton, open house, birthday party, lunch/dinner/gathering),
+else `other`. Tagging never excludes: an untagged event still shows.
+Times come from the event start/end in Asia/Singapore, never parsed
+from the title; all-day events carry `start`/`end` null and
+`allDay: true`. A multi-day event gets one block per date it covers
+(all-day on the middle days).
+
+How the hub uses it (`scheduleBlocksOn`/`scheduleFresh`/
+`scheduleView`/`isOffDay` in `logic.js`): blocks appear in the Home
+and Calendar agendas with a WL (green) or ZL (navy) owner pill —
+the member colours — plus the time range and kind label, and they
+feed the week-strip dots. Dedupe happens at display time in
+`eventsOn`, so the agenda never doubles: a clinic/cover block
+yields to the roster (a fresh roster owns clinic/cover; with no
+fresh roster, a clinic block yields to the rotation clinic event
+already listed), a block matching a Family calendar event that day
+(same date, identical/contained/strongly-overlapping title,
+`scheduleTitlesSimilar`) yields to the Family event, and the same
+event on both owners' calendars shows once. Away (`out`) blocks are
+suppressed mid-trip; telemedicine/work blocks are not — Needs you
+flags a WL telemedicine/work block inside a trip as
+"Telemedicine scheduled during <trip title>" (or "Work scheduled
+during …") instead of hiding it. Needs you also flags "Calendar
+sync is stale" when the schedule was synced more than three days
+ago, and Home/Calendar carry a calendar sync badge like the roster
+one. The badge names Zhen Ling's calendar only once ZL blocks
+exist; zero ZL blocks renders nothing extra.
+
+**Off day** (`isOffDay`): the schedule is fresh (synced within
+three days) and covers the date, Wei Liang has no
+clinic/cover/telemedicine/other-work block, the fresh roster has no
+clinic/cover (or, with no fresh roster, the rotation has no clinic
+day), and the family is not on a trip. Away/social blocks do not
+cancel it — off work but out shows the "Off day" badge (Home day
+heading and Calendar selected day) with the out block listed.
+Zhen Ling's blocks never affect it.
+
+**Zhen Ling's calendar.** As of 8 Dec 2026 no calendar of hers is
+shared to `weiliang93@gmail.com` yet (checked: only the primary,
+Family, Inspire Medical Doctor, Holidays in Singapore and a CME
+calendar). One step for her: in Google Calendar settings, share her
+calendar with `weiliang93@gmail.com` with "See all event details".
+Then record that calendar's ID in the sync job (below) — never guess
+an ID — and the next daily sync picks her events up as `ZL` blocks,
+same title + time only, same dedupe. Until then the sync is WL only.
+
+Sync procedure (extend the daily roster job; silent on success):
+
+1. Read the primary calendar (`weiliang93@gmail.com`) for the next
+   60 days through the Google Calendar connector (`events list`,
+   `singleEvents: true`, ordered by start; page through
+   `nextPageToken`). Read-only. If Zhen Ling's calendar ID has been
+   recorded in the job, read that calendar the same way.
+2. Drop cancelled events. For each event keep only title, date(s),
+   start/end times (Asia/Singapore `HH:MM`) and the all-day flag.
+   Never copy location, attendees or description. Strip
+   ref/code/phone-looking tokens from titles (the helper does this
+   again), tag the kind with the `tagScheduleTitle` rules above,
+   set `owner` `WL` (primary) or `ZL` (hers), and dedupe exact
+   owner + title + start + end copies.
+3. Build the schedule JSON: `from` = today (Asia/Singapore), `to` =
+   today + 60 days, `syncedAt` = now (ISO), days sorted, blocks
+   sorted all-day first then by start.
+4. Write it with the Supabase helper, dry-run first:
+   `supabase.py familyhub-set-schedule --schedule-file <json> --dry-run`,
+   then without `--dry-run`. Only `state.schedule` changes; the
+   write is conditional on `updated_at` and verified by read-back;
+   output is counts only, never titles.
+5. If a calendar read fails, leave the schedule untouched — the
+   staleness flag surfaces it within three days.
+6. First-sync verification (Dec 2026): Sat 19 Dec shows badminton
+   08:00 and a 12:00 lunch as out blocks with an Off day badge;
+   Sun 20 Dec shows a 12:00 lunch and the 19:30 Christmas open
+   house; clinic days show one clinic entry (roster), not two.
+
 ### Kids: renewals and trip checklist
 
 Both live on the existing Kids tab (no new tab). Nothing here is seeded with
@@ -337,6 +439,9 @@ past-due date cannot hide by living in a snapshot:
   (past childcare closures are events, not actions, and do not flag);
 - stale daily syncs: `fixedCosts`, `insurance` or `netWorth` whose
   `asOf` (or `syncedAt`) is more than two days old;
+- a clinic roster or calendar schedule synced more than three days
+  ago, and a WL telemedicine/work block synced inside a trip
+  ("Telemedicine scheduled during <trip title>");
 - hotel gaps on trips starting within 90 days: nights not covered by
   any stay (`tripCoverage` / `tripStayGaps`), grouped. A zero-stay
   trip flags as "hotel to be confirmed"; a partial stay flags as

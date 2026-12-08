@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208a";
+const APP_VERSION = "20261208b";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -485,6 +485,10 @@ function dotColor(kind) {
     family: "#6d88a8",
     clinic: "#7f8cc4",
     cover: "#b8a6c9",
+    telemed: "#4f7d6a",
+    work: "#2c3b4d",
+    out: "#c46a4a",
+    other: "#c4b8a8",
     birthday: "#e0a15a",
     trip: "#6e9a78",
     home: "#d2a24e",
@@ -533,6 +537,9 @@ function whenBlock(iso, day) {
 }
 
 function pillFor(event, day) {
+  // Synced calendar blocks carry their owner: WL (green) or ZL
+  // (navy), matching the member pills in the header.
+  if (event.source === "schedule") return [event.owner === "ZL" ? "owner-zl" : "owner-wl", event.owner || "WL"];
   if (event.kind === "family") return ["family", "Family"];
   if (event.kind === "routine") return ["today", event.date === day ? "Today" : "Drop-off"];
   if (event.kind === "clinic") return ["clinic", "Clinic"];
@@ -833,7 +840,8 @@ function renderHome(day) {
     ${weekStrip(week, selected)}
     ${familyNote()}
     ${rosterNote(day)}
-    ${sectionHead(ui.homeDay ? L.formatWeekdayDayMonth(ui.homeDay) : "Today & coming up", filterNote)}
+    ${scheduleNote(day)}
+    ${sectionHead(ui.homeDay ? L.formatWeekdayDayMonth(ui.homeDay) : "Today & coming up", `${offDayBadge(ui.homeDay || day, day)}${filterNote}`)}
     ${agendaCard(events, day)}
     ${sectionHead("Key dates", '<span class="aside">Upcoming</span>', plusButton("keyDate"))}
     ${datesHtml}
@@ -898,7 +906,8 @@ function renderCalendar(day) {
     ${weekStrip(start, selected || (day >= start && day <= weekEnd ? day : ""), day)}
     <a class="calendar-link" href="${CALENDAR_URL}" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
     ${familyNote()}
-    ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? '<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>' : "")}
+    ${scheduleNote(day)}
+    ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? `${offDayBadge(selected, day)}<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>` : "")}
     ${agendaCard(events, day)}
     ${sectionHead("Trips", '<span class="aside">Stays &amp; flights</span>', plusButton("trip"))}
     ${tripsHtml(day)}
@@ -919,6 +928,18 @@ function rosterNote(day) {
     ? `Clinic roster ${view.sync.label}`
     : `Clinic roster stale — ${view.sync.label}`;
   return `<p class="family-note"><span class="sync-badge${view.sync.stale ? " is-stale" : ""}">${esc(label)}</span></p>`;
+}
+
+function scheduleNote(day) {
+  const view = L.scheduleView(state, day);
+  if (!view || !view.sync) return "";
+  const who = view.owners.includes("ZL") ? "Wei Liang & Zhen Ling calendars" : "Wei Liang's calendar";
+  const label = view.fresh ? `${who} ${view.sync.label}` : `${who} stale — ${view.sync.label}`;
+  return `<p class="family-note"><span class="sync-badge${view.sync.stale ? " is-stale" : ""}">${esc(label)}</span></p>`;
+}
+
+function offDayBadge(iso, day) {
+  return L.isOffDay(state, iso, day) ? ' <span class="pill off-day">Off day</span>' : "";
 }
 
 function familyNote() {

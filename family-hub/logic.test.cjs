@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208a/);
+  assert.match(html, /script\.js\?v=20261208b/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1507,4 +1507,192 @@ test("saves are conditional on updated_at with one re-apply retry", () => {
   assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
   assert.match(src, /attempt < 2/);
   assert.match(src, /changed on another device/);
+});
+
+// ---- Full calendar schedule sync (WL, plus ZL once shared) ---------------
+
+const SCHEDULE_STATE = {
+  recurring: [
+    { id: "clinic-mon-wed-2026", title: "Clinic at Inspire Medical", rruleNote: "Mondays and Wednesdays", start: "2026-11-01", end: "2027-01-31" },
+  ],
+  roster: {
+    syncedAt: "2026-12-08T01:00:00.000Z",
+    from: "2026-12-08",
+    to: "2027-04-06",
+    days: [
+      { date: "2026-12-14", kind: "clinic" },
+      { date: "2026-12-17", kind: "cover" },
+    ],
+  },
+  schedule: {
+    syncedAt: "2026-12-08T01:00:00.000Z",
+    from: "2026-12-08",
+    to: "2027-02-06",
+    days: [
+      { date: "2026-12-14", blocks: [
+        { owner: "WL", kind: "clinic", title: "INSPIRE MEDICAL", start: "09:00", end: "19:00" },
+        { owner: "WL", kind: "telemed", title: "WC TM 2pm-6pm", start: "14:00", end: "18:00" },
+      ] },
+      { date: "2026-12-17", blocks: [
+        { owner: "WL", kind: "cover", title: "INSPIRE COVER", start: null, end: null, allDay: true },
+      ] },
+      { date: "2026-12-19", blocks: [
+        { owner: "WL", kind: "out", title: "Badminton - Example Hall", start: "08:00", end: "10:00" },
+        { owner: "WL", kind: "out", title: "Alex Lunch", start: "12:00", end: "13:30" },
+        { owner: "ZL", kind: "work", title: "Example meeting", start: "09:00", end: "17:00" },
+      ] },
+      { date: "2026-12-20", blocks: [
+        { owner: "WL", kind: "out", title: "Sam lunch", start: "12:00", end: "13:00" },
+        { owner: "WL", kind: "out", title: "Christmas open house - Alex", start: "19:30", end: "22:00" },
+      ] },
+    ],
+  },
+  trips: [],
+};
+const scheduleEvents = (state, iso, extras, today) =>
+  logic.eventsOn(state, iso, extras || [], today || "2026-12-08").filter((e) => e.source === "schedule");
+
+test("schedule titles are tagged, never excluded", () => {
+  const cases = [
+    ["Parkway Shenton Telemed", "telemed"],
+    ["FHG TM 8am-1pm", "telemed"],
+    ["WC TM 2pm-6pm", "telemed"],
+    ["Telemedicine session", "telemed"],
+    ["INSPIRE MEDICAL", "clinic"],
+    ["INSPIRE COVER", "cover"],
+    ["Inspire Cover", "cover"],
+    ["Clinic meeting", "work"],
+    ["MOB MANNING", "work"],
+    ["Badminton - Example Hall", "out"],
+    ["Christmas open house - Alex", "out"],
+    ["Alex birthday party", "out"],
+    ["Alex Lunch", "out"],
+    ["Sam dinner", "out"],
+    ["Family lunch", "family"],
+    ["Play date at the park", "family"],
+    ["O&G Appointment - NO WORK", "family"],
+    ["Dr Example", "other"],
+    ["Flight to Example City", "other"],
+  ];
+  for (const [title, kind] of cases) assert.equal(logic.tagScheduleTitle(title), kind, title);
+});
+
+test("schedule titles strip refs and phone numbers, keep flight numbers", () => {
+  assert.equal(logic.stripScheduleTitle("Dinner ref ABC123XYZ"), "Dinner");
+  assert.equal(logic.stripScheduleTitle("Hotel booking code: XYZ7890"), "Hotel");
+  assert.equal(logic.stripScheduleTitle("Call Alex 9123 4567"), "Call Alex");
+  assert.equal(logic.stripScheduleTitle("Call Alex +65 9123 4567"), "Call Alex");
+  assert.equal(logic.stripScheduleTitle("Flight SQ620 to Example City"), "Flight SQ620 to Example City");
+  assert.equal(logic.stripScheduleTitle("Badminton - Example Hall"), "Badminton - Example Hall");
+  assert.equal(logic.stripScheduleTitle("WC TM 8am-1pm"), "WC TM 8am-1pm");
+});
+
+test("schedule blocks show in the agenda with owner and times", () => {
+  const sat = scheduleEvents(SCHEDULE_STATE, "2026-12-19");
+  assert.deepEqual(sat.map((e) => e.title), ["Badminton - Example Hall", "Example meeting", "Alex Lunch"]);
+  assert.equal(sat[0].owner, "WL");
+  assert.equal(sat[0].subtitle, "08:00–10:00 · Out");
+  assert.equal(sat[1].owner, "ZL");
+  const sun = scheduleEvents(SCHEDULE_STATE, "2026-12-20");
+  assert.deepEqual(sun.map((e) => e.title), ["Sam lunch", "Christmas open house - Alex"]);
+  // Missing owner defaults to WL; cancelled blocks never show.
+  const messy = { trips: [], schedule: { syncedAt: "2026-12-08T01:00:00.000Z", from: "2026-12-08", to: "2027-02-06", days: [
+    { date: "2026-12-19", blocks: [
+      { title: "Alex Lunch", start: "12:00", end: "13:00" },
+      { title: "Alex Lunch", start: "12:00", end: "13:00" },
+      { title: "Cancelled thing", start: "15:00", end: "16:00", status: "cancelled" },
+    ] },
+  ] } };
+  const blocks = logic.scheduleBlocksOn(messy, "2026-12-19");
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].owner, "WL");
+  assert.equal(blocks[0].kind, "out");
+});
+
+test("schedule clinic/cover copies never double the roster or rotation", () => {
+  const mon = logic.eventsOn(SCHEDULE_STATE, "2026-12-14", [], "2026-12-08");
+  assert.equal(mon.filter((e) => e.kind === "clinic").length, 1);
+  assert.equal(mon.find((e) => e.kind === "clinic").source, "roster");
+  assert.ok(mon.some((e) => e.title === "WC TM 2pm-6pm"), "telemed still shows");
+  const thu = logic.eventsOn(SCHEDULE_STATE, "2026-12-17", [], "2026-12-08");
+  assert.equal(thu.filter((e) => e.kind === "cover").length, 1);
+  assert.equal(thu.find((e) => e.kind === "cover").source, "roster");
+  // No roster: rotation clinic listed, schedule clinic copy suppressed.
+  const noRoster = { ...SCHEDULE_STATE, roster: null };
+  const fallback = logic.eventsOn(noRoster, "2026-12-14", [], "2026-12-08");
+  assert.equal(fallback.filter((e) => e.kind === "clinic").length, 1);
+  assert.equal(fallback.find((e) => e.kind === "clinic").source, "recurring");
+});
+
+test("schedule blocks dedupe against Family calendar events that day", () => {
+  const family = [{ date: "2026-12-19", title: "Alex lunch", start: "12:00", end: "13:30" }];
+  const titles = scheduleEvents(SCHEDULE_STATE, "2026-12-19", family).map((e) => e.title);
+  assert.equal(titles.includes("Alex Lunch"), false);
+  assert.ok(titles.includes("Badminton - Example Hall"));
+  assert.equal(logic.scheduleTitlesSimilar("Family Christmas lunch", "Christmas lunch"), true);
+  assert.equal(logic.scheduleTitlesSimilar("Alex Lunch", "Sam lunch"), false);
+  // Same event on both owners' calendars shows once.
+  const both = { trips: [], schedule: { syncedAt: "2026-12-08T01:00:00.000Z", from: "2026-12-08", to: "2027-02-06", days: [
+    { date: "2026-12-19", blocks: [
+      { owner: "WL", title: "Alex Lunch", start: "12:00", end: "13:00" },
+      { owner: "ZL", title: "Alex Lunch", start: "12:00", end: "13:00" },
+    ] },
+  ] } };
+  assert.equal(scheduleEvents(both, "2026-12-19").length, 1);
+});
+
+test("off day: no WL work, out blocks and ZL work do not cancel it", () => {
+  // Sat 19 Dec: badminton + lunch out, ZL at work — still his off day.
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2026-12-19", "2026-12-08"), true);
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2026-12-20", "2026-12-08"), true);
+  // Clinic + telemed Monday, cover Thursday: not off.
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2026-12-14", "2026-12-08"), false);
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2026-12-17", "2026-12-08"), false);
+  // Stale schedule, out-of-range date, and trip days are never "off".
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2026-12-19", "2026-12-12"), false);
+  assert.equal(logic.isOffDay(SCHEDULE_STATE, "2027-03-01", "2026-12-08"), false);
+  const away = { ...SCHEDULE_STATE, trips: [{ id: "t", title: "Example trip", start: "2026-12-19", end: "2026-12-21" }] };
+  assert.equal(logic.isOffDay(away, "2026-12-20", "2026-12-08"), false);
+  assert.equal(logic.isOffDay({ trips: [] }, "2026-12-19", "2026-12-08"), false);
+});
+
+test("needs you flags stale calendar sync and telemed during a trip", () => {
+  const fresh = logic.needsAttention(SCHEDULE_STATE, "2026-12-11");
+  assert.equal(fresh.some((i) => i.id === "sync-stale-schedule"), false);
+  const stale = logic.needsAttention(SCHEDULE_STATE, "2026-12-12");
+  const rows = stale.filter((i) => i.id === "sync-stale-schedule");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, "Calendar sync is stale");
+
+  const clash = {
+    ...SCHEDULE_STATE,
+    trips: [{ id: "t", title: "Example trip", start: "2026-12-13", end: "2026-12-15" }],
+  };
+  const flags = logic.needsAttention(clash, "2026-12-08").filter((i) => i.source === "schedule");
+  assert.equal(flags.length, 1);
+  assert.equal(flags[0].title, "Telemedicine scheduled during Example trip");
+  // The telemed block itself stays visible in the agenda mid-trip,
+  // while an out block mid-trip is suppressed.
+  const midTrip = {
+    ...SCHEDULE_STATE,
+    trips: [{ id: "t", title: "Example trip", start: "2026-12-18", end: "2026-12-21" }],
+  };
+  const titles = scheduleEvents(midTrip, "2026-12-19").map((e) => e.title);
+  assert.equal(titles.includes("Badminton - Example Hall"), false);
+  assert.ok(titles.includes("Example meeting"), "ZL blocks are not suppressed");
+});
+
+test("schedule view reports owners; zero ZL blocks is graceful", () => {
+  const view = logic.scheduleView(SCHEDULE_STATE, "2026-12-08");
+  assert.deepEqual(view.owners, ["WL", "ZL"]);
+  assert.equal(view.fresh, true);
+  const wlOnly = { schedule: { syncedAt: "2026-12-08T01:00:00.000Z", from: "2026-12-08", to: "2027-02-06", days: [
+    { date: "2026-12-19", blocks: [{ title: "Alex Lunch", start: "12:00", end: "13:00" }] },
+  ] } };
+  assert.deepEqual(logic.scheduleView(wlOnly, "2026-12-08").owners, ["WL"]);
+  assert.equal(logic.scheduleView({ schedule: null }, "2026-12-08"), null);
+  assert.equal(seed.schedule, null);
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(src, /owner-wl/);
+  assert.match(src, /Off day/);
 });
