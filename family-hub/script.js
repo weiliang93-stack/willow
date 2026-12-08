@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208d";
+const APP_VERSION = "20261208e";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -598,7 +598,7 @@ function membersHtml() {
     .join("")}</div>`;
 }
 
-// "synced today / yesterday / Nd ago" badge for the daily sheet
+// "synced today / yesterday / Nd ago" badge for the hourly sheet
 // syncs; stale (over two days) is highlighted. Needs you already
 // flags staleness, so this is the at-a-glance version only.
 function syncBadgeHtml(sync) {
@@ -685,7 +685,9 @@ function netWorthHtml(day) {
     <div class="section-head"><h2>Household net worth</h2>${view.sourceUrl ? sheetLink(view.sourceUrl, "Open Balances sheet") : ""}</div>
     ${view.asOf ? `<p class="lede">As of ${esc(L.formatDayMonthYear(view.asOf))}${syncBadgeHtml(view.sync)}</p>` : ""}
     ${view.total === null ? "" : `<div class="figure">${esc(L.formatMoney(view.total))}</div>`}
+    ${view.movement ? `<p class="track-meta movement ${view.movement.down ? "is-down" : view.movement.up ? "is-up" : ""}">${view.movement.down ? "−" : view.movement.up ? "+" : ""}${esc(L.formatMoney(Math.abs(view.movement.amount)))}${view.movement.vsMonth ? ` vs ${esc(L.monthTitle(view.movement.vsMonth))}` : " vs last month"}</p>` : ""}
     ${view.byPerson.map((person) => moneyLine(person.name, person.amount)).join("")}
+    ${view.earmarked.length ? `<h3 class="subhead">Earmarked</h3>${view.earmarked.map((row) => moneyLine(row.label, row.amount)).join("")}` : ""}
   </section>`;
 }
 
@@ -1207,16 +1209,26 @@ function renderMoney(day) {
 
   let bars = "";
   if (summary && summary.foundAutomation) {
+    const planned = summary.planned;
+    const plannedNote = (row) => {
+      if (!planned || !planned.available) return "";
+      if (row.unplanned) return `<small class="bar-note">unplanned</small>`;
+      const diff = row.diff > 0 ? `${L.formatMoney(row.diff)} over` : row.diff < 0 ? `${L.formatMoney(Math.abs(row.diff))} under` : "on plan";
+      return `<small class="bar-note${row.over ? " is-over" : ""}">planned ${esc(L.formatMoney(row.planned))} · ${esc(diff)}</small>`;
+    };
+    const unplannedLine = planned && planned.available && planned.unplanned && planned.buffer !== null
+      ? `<p class="track-meta">Unplanned ${esc(L.formatMoney(planned.unplanned.total))} of ${esc(L.formatMoney(planned.buffer))} buffer${planned.unplanned.over ? ` · <span class="is-over">${esc(L.formatMoney(planned.unplanned.diff))} over</span>` : ""}</p>`
+      : "";
     bars = summary.categories.length
       ? `<div class="card bars">${summary.categories
           .map((row, index) => {
             const color = BAR_COLORS[index % BAR_COLORS.length];
             return `<div class="bar-row">
-              <div class="bar-top"><span>${esc(row.name)}</span><b>${esc(L.formatMoney(row.amount))}</b></div>
+              <div class="bar-top"><span>${esc(row.name)}${plannedNote(row)}</span><b>${esc(L.formatMoney(row.amount))}</b></div>
               <div class="track slim"><span style="width:${Math.max(4, row.width * 100)}%;background:${color}"></span></div>
             </div>`;
           })
-          .join("")}</div>`
+          .join("")}${unplannedLine}</div>`
       : '<div class="card empty-card">No combined expenses logged this month yet.</div>';
   }
 

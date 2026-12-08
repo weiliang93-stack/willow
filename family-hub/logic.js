@@ -1901,13 +1901,15 @@
         };
       });
 
+    const plannedView = plannedVsActual(categories, source.moneyPlanned);
     return {
       month,
       monthTitle: monthTitle(today),
       budget,
       spent,
       remaining: budget === null ? null : round2(budget - spent),
-      categories: categories.map((row) => ({ ...row, width: maxCategory > 0 ? row.amount / maxCategory : 0 })),
+      categories: plannedView.rows.map((row) => ({ ...row, width: maxCategory > 0 ? row.amount / maxCategory : 0 })),
+      planned: plannedView,
       trip: {
         title: featured ? `${tripPlace(featured)} trip spend` : "Trip spend",
         total: round2(included.reduce((sum, row) => sum + row.amount, 0)),
@@ -1923,6 +1925,77 @@
         .sort((a, b) => String(a.date || "9999-12-31").localeCompare(String(b.date || "9999-12-31")) || String(a.title).localeCompare(String(b.title))),
       foundExpenses: Boolean(expensesState),
       foundAutomation: Boolean(autoState),
+    };
+  }
+
+  // Category planned vs actual. Planned figures are synced hourly from
+  // TeoLoh Saving/Spending into state.moneyPlanned (see HANDOVER):
+  // { asOf, syncedAt, food, transport, bills, housekeeping, buffer }.
+  // Actual category names come from the expense log; matching is by
+  // normalised name with a few aliases. Categories with no plan
+  // (Shopping, Health, anything else) are "unplanned" and measured
+  // together against the buffer. Missing planned data hides the
+  // planned layer entirely — bars stay actual-only.
+  const PLANNED_KEYS = [
+    { key: "food", label: "Food", aliases: ["food", "groceries", "grocery", "dining", "food & drink", "food and drink"] },
+    { key: "transport", label: "Transport", aliases: ["transport", "transportation", "petrol", "taxi"] },
+    { key: "bills", label: "Bills", aliases: ["bills", "bill", "utilities", "electricity", "electricity/water"] },
+    { key: "housekeeping", label: "Housekeeping", aliases: ["housekeeping", "house keeping", "helper", "cleaning"] },
+  ];
+
+  function plannedVsActual(categories, plannedRaw) {
+    const rows = (Array.isArray(categories) ? categories : []).map((row) => ({ ...row }));
+    if (!plannedRaw || typeof plannedRaw !== "object") {
+      return { available: false, rows, unplanned: null, buffer: null };
+    }
+    const planned = {};
+    let any = false;
+    for (const spec of PLANNED_KEYS) {
+      planned[spec.key] = moneyOrNull(plannedRaw[spec.key]);
+      if (planned[spec.key] !== null) any = true;
+    }
+    const buffer = moneyOrNull(plannedRaw.buffer);
+    if (!any && buffer === null) return { available: false, rows, unplanned: null, buffer: null };
+    const seen = new Set();
+    let unplannedTotal = 0;
+    const unplannedNames = [];
+    for (const row of rows) {
+      const name = String(row.name || "").trim().toLowerCase();
+      const spec = PLANNED_KEYS.find((s) => s.aliases.includes(name));
+      if (spec && planned[spec.key] !== null && !seen.has(spec.key)) {
+        seen.add(spec.key);
+        row.planned = planned[spec.key];
+        row.plannedKey = spec.key;
+        row.diff = round2(row.amount - row.planned);
+        row.over = row.diff > 0;
+        row.unplanned = false;
+      } else {
+        row.planned = null;
+        row.diff = null;
+        row.over = false;
+        row.unplanned = true;
+        unplannedTotal = round2(unplannedTotal + row.amount);
+        unplannedNames.push(row.name);
+      }
+    }
+    // Planned categories with no spend yet still show, at zero actual.
+    for (const spec of PLANNED_KEYS) {
+      if (planned[spec.key] !== null && !seen.has(spec.key)) {
+        rows.push({ name: spec.label, amount: 0, planned: planned[spec.key], plannedKey: spec.key, diff: round2(-planned[spec.key]), over: false, unplanned: false });
+      }
+    }
+    rows.sort((a, b) => b.amount - a.amount || String(a.name).localeCompare(String(b.name)));
+    return {
+      available: true,
+      asOf: plannedRaw.asOf || "",
+      rows,
+      buffer,
+      unplanned: {
+        total: unplannedTotal,
+        names: unplannedNames,
+        diff: buffer === null ? null : round2(unplannedTotal - buffer),
+        over: buffer !== null && unplannedTotal > buffer,
+      },
     };
   }
 
@@ -2150,16 +2223,43 @@
     };
   }
 
+  // Earmarked joint funds + month movement, synced hourly from TeoLoh
+  // Balances (joint block) and the Household Ledger (Bucket List) into
+  // state.netWorth.earmarked / .movement. Any missing figure simply
+  // drops its row; no earmarked object hides the whole section.
+  const EARMARKED_ROWS = [
+    ["childInvestment", "Child Investment"],
+    ["pregnancyFund", "Pregnancy Fund"],
+    ["stupidFund", "Stupid Fund"],
+    ["travel", "Travel"],
+    ["miscFund", "Misc Fund"],
+    ["jointTotal", "Joint Total"],
+    ["bucketList", "Bucket List"],
+  ];
+
   function netWorthView(raw, today) {
     if (!raw || typeof raw !== "object") return null;
     const people = (Array.isArray(raw.byPerson) ? raw.byPerson : [])
       .filter((person) => person && person.name)
       .map((person) => ({ name: String(person.name), amount: moneyOrNull(person.amount) }));
+    const earmarkedRaw = raw.earmarked && typeof raw.earmarked === "object" ? raw.earmarked : null;
+    const earmarked = earmarkedRaw
+      ? EARMARKED_ROWS.map(([key, label]) => ({ key, label, amount: moneyOrNull(earmarkedRaw[key]) })).filter((row) => row.amount !== null)
+      : [];
+    const movementRaw = raw.movement && typeof raw.movement === "object" ? raw.movement : null;
+    const movementAmount = movementRaw ? moneyOrNull(movementRaw.amount) : null;
     return {
       asOf: raw.asOf || "",
       sync: syncAge(raw.syncedAt || raw.asOf, today),
       total: moneyOrNull(raw.total),
       byPerson: people,
+      earmarked,
+      movement: movementAmount === null ? null : {
+        amount: movementAmount,
+        vsMonth: movementRaw.vsMonth || "",
+        up: movementAmount > 0,
+        down: movementAmount < 0,
+      },
       sourceUrl: safeUrl(raw.sourceUrl),
     };
   }
@@ -2815,6 +2915,7 @@
     carView,
     childcareView,
     netWorthView,
+    plannedVsActual,
     docLinkGroups,
     safeUrl,
     shoppingList,

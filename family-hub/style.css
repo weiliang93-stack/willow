@@ -703,3 +703,9 @@ main {
 .itinerary-when { display: inline-block; min-width: 86px; color: var(--muted); font-size: 0.9rem; }
 .trip-card .itinerary-item { border-top: 1px solid rgba(60, 48, 34, 0.08); }
 .trip-card .subhead + .itinerary-item { border-top: 0; }
+
+/* Money: earmarked movement + planned vs actual */
+.movement.is-up { color: #2e7d4f; }
+.movement.is-down { color: #b3402a; }
+.bar-note { display: block; font-weight: 500; opacity: 0.75; }
+.bar-note.is-over, .is-over { color: #b3402a; opacity: 1; }
