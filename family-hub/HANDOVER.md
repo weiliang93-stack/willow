@@ -371,21 +371,32 @@ them. Steps: pay the card bills from your own account, then reclaim combined
 plus trip for that month from the joint account in one transfer. The reclaim
 amount is combined + trip rows dated in that Singapore month.
 
+Amounts, money owed and ticks refresh from the expense log every
+time the hub opens or returns to the foreground; the card shows
+"Updated from expense log · HH:MM" (Singapore time) from the last
+successful log read, and the Last month / This month switch rolls
+automatically at month boundaries (January looks back to December).
+
 Auto-tick is deliberately narrow, because the expense sync skips
 self-transfers and bill payments to tracked cards — most months the
-log holds no evidence either step happened. The **pay** step never
-auto-ticks and says so; there is no reliable bill-payment row to
-derive it from, and guessing would be worse than a hand tick. The
-**reclaim** step auto-ticks (derived, disabled, "from the log",
-never stored) only when exactly one row in either log is labelled
-as the joint-account reclaim (note/category containing both
-"joint" and "reclaim", or "household settlement"), matches the
-computed amount within S$1, and is dated from the last week of the
-month to 45 days after it ends. Combined/trip/wife_personal rows
-never count as evidence, and two matching rows tick nothing. So the
-convention that makes this fire: when the reclaim transfer is
-logged, its note must say "joint account reclaim". A hand tick
-always wins. Below it,
+log holds no evidence either step happened, which is why the
+Sunday upkeep Gmail-evidence procedure below exists. The **pay**
+step never auto-ticks from the log. The **reclaim** step
+auto-ticks (derived, disabled, "reclaimed, from the log" with the
+evidence date(s), never stored) when labelled reclaim rows in
+either log — note/category containing both "joint" and "reclaim",
+or "household settlement", dated from the last week of the month
+to 45 days after it ends — sum to the computed reclaim within
+S$1, whether one transfer or several instalments. A labelled
+total short of the reclaim shows the partial amount and what is
+left, unticked; an over-matching total is ambiguous and also
+never ticks. Combined/trip/wife_personal rows never count as
+evidence, and the same row in both logs counts once. Convention:
+when a reclaim transfer is logged, its note must say "joint
+account reclaim". A hand tick always wins. If last month's pay or
+reclaim step is still unticked more than 7 days after the month
+ended, Needs you flags it (only judged when the expense log
+loaded, so a derived tick is honoured). Below it,
 **Money owed by Zhen Ling** auto-nets (`moneyChecklistView` in
 `logic.js`, called with `expensesState.cards`). Only positive
 `type === "wife_personal"` charges whose `cardId` is in the expense
@@ -405,6 +416,25 @@ on the hub row as `state.moneyChecklist`:
 ```
 
 If the expense log cannot be read the card says so and shows no figures.
+
+Upkeep evidence procedure (Sunday `familyhub-upkeep-weekly` and
+the month-end close run both do this; conservative, exact matches
+only):
+
+- For the most recent completed month with an unticked reclaim
+  step, search Gmail bank alerts for joint-account reclaim
+  transfer(s) in the month-end window whose amount(s) sum to the
+  computed reclaim within S$1. On an exact match, tick
+  `moneyChecklist.months[<month>].reclaim` via the guarded
+  familyhub patch helper, citing the alert date/amount as
+  evidence in the run report. Partial or ambiguous matches stay
+  unticked and are reported, never guessed.
+- Likewise for an unticked pay step: search Gmail for card bill
+  payment confirmations covering that month's combined/trip cards;
+  tick `pay` only on unambiguous evidence (payment confirmation
+  for the relevant card(s) after month end), otherwise leave it.
+- Never log a synthetic expense row to force the derived tick;
+  the stored tick plus cited evidence is the record.
 
 Post-merge data cleanup for the money/lifecycle change (live row only,
 after this code deploys; not done by the PR itself):
