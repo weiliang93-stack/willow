@@ -6,8 +6,10 @@ The app is a normal phone page in this repo. It is not a mockup.
 ## What it is
 
 Wei Liang and Zhen Ling's shared home screen: the week ahead, a simple
-calendar, money, the kids (Anya and Anna), and baby #2 plus household
-document links.
+calendar, trips, money, the kids (Anya and Anna), and baby #2 plus household
+document links. Bottom tabs (9 Dec 2026): Home, Calendar, Trips, Money,
+Kids, Docs — Loh asked for a separate Trips tab; trip sections no longer
+sit under each child.
 
 After this branch is merged to `main`, the live page is:
 
@@ -327,18 +329,24 @@ Sync procedure (extend the daily roster job; silent on success):
    Sun 20 Dec shows a 12:00 lunch and the 19:30 Christmas open
    house; clinic days show one clinic entry (roster), not two.
 
-### Kids: renewals and trip checklist
+### Kids renewals; Trips tab and trip checklist
 
-Both live on the existing Kids tab (no new tab). Nothing here is seeded with
-real data.
+Renewals live on the Kids tab. Everything trip-related — upcoming and
+past trip list with grouped itinerary, coverage gaps, trip editor entry,
+and the trip checklist below — lives on the Trips tab (added 9 Dec 2026
+at Loh's request, superseding the old no-new-tabs stance for Trips).
+Home keeps the trip hero/countdown and near-term trip card, and Needs-you
+trip flags stay on Home; tapping either goes to the Trips tab. Calendar
+links to the Trips tab instead of duplicating the trip list. Nothing
+here is seeded with real data.
 
 - **Renewals** (next 13 months, per child): the child's active policies from
   `state.insurance` that have a `nextDue`, plus key dates of kind renewal,
   document, bill, subscription, task, professional or car that are tagged to
   the child (`child` or `person`) or name them in the title. Antenatal and
   other `family` dates are not renewals and stay in their own list.
-- **Trip checklist** (both children, Anna included — family trip prep
-  is not hidden on her page): one card for each hub trip that
+- **Trip checklist** (on the Trips tab, not under either child):
+  one card for each hub trip that
   starts after today and within 240 days. It shows dates, nights, days to go,
   and the stay name, "Hotel to be confirmed" while the trip has no
   stays, or the stay name plus "gap <dates>" when stays cover only
