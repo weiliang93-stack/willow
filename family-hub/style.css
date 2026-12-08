@@ -709,6 +709,11 @@ main {
 .movement.is-down { color: #b3402a; }
 .bar-note { display: block; font-weight: 500; opacity: 0.75; }
 .bar-note.is-over, .is-over { color: #b3402a; opacity: 1; }
+.check-sub { display: block; color: var(--soft); font-size: 0.82em; }
+.milestone-upcoming-head { padding: 12px 16px 4px; margin: 0; color: var(--soft); font-size: 0.85em; font-weight: 600; }
+.milestone-achieved { border-top: 1px solid var(--line, rgba(0,0,0,0.08)); }
+.milestone-achieved summary { padding: 12px 16px; color: var(--soft); font-weight: 600; cursor: pointer; }
+
 
 button.hero { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
 .trips-link { width: 100%; border: 0; font: inherit; cursor: pointer; text-align: left; }

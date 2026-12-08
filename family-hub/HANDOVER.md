@@ -93,7 +93,7 @@ live `familyhub` row only. Never commit one to this repo, the seed, or a test. T
 and Home links start blank so Wei Liang can paste a Drive folder URL
 in the app. Life Archive already has its folder and index-sheet URLs.
 
-Milestones start unticked. They are a checklist, not a clinical record.
+Milestones are age-banded (catalogue in logic.js, 6–36 months): unticked items from bands already reached show on the Kids tab, the next band previews as Coming up, and ticked items move to a collapsed Achieved section with their ticked date (doneOn, Asia/Singapore; legacy ticks have no date and none is invented). Stored ticks match catalogue items by catalogueId/id/text, so starter items migrate in place. Needs-you prompts unticked items from the most recent reached band once it is over 30 days old, capped at 2 — prompt only, never auto-ticked. A prompt list, not a clinical record.
 
 ### Kids
 

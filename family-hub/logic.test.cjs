@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209b/);
+  assert.match(html, /script\.js\?v=20261209c/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1973,6 +1973,49 @@ test("bills/needs-you: adult insurance and cancelled items excluded, child polic
   assert.deepEqual(view.groups.map((g) => g.person), ["Wei Liang", "Zhen Ling", "Anya", "Anna"]);
 });
 
+test("milestones: age bands, migration, achieved, prompts", () => {
+  const kid = {
+    id: "anya", name: "Anya", bornDate: "2025-11-27",
+    milestones: [
+      { id: "m1", text: "Sits steadily on her own", done: true },
+      { id: "m2", text: "Crawls and cruises furniture", done: true },
+      { id: "m3", text: "Pulls to stand", done: true },
+      { id: "m4", text: "First clear words", done: false },
+      { id: "m5", text: "Walking independently", done: false },
+      { id: "c1", text: "Claps hands", done: true, doneOn: "2026-12-01" },
+    ],
+  };
+  // At 12 months + a few days: 12mo band current, 15mo upcoming.
+  const view = logic.milestoneView(kid, "2026-12-09");
+  const currentTexts = view.current.map((i) => i.text);
+  assert.ok(currentTexts.includes("First clear words"));
+  assert.ok(currentTexts.includes("Walking independently"));
+  assert.ok(currentTexts.includes("Stacks 2 blocks"), "unticked catalogue item appears by age");
+  assert.equal(currentTexts.includes("Sits steadily on her own"), false, "ticked leaves main list");
+  assert.ok(view.upcoming.length && view.upcoming.every((i) => i.months === 15), "next band preview only");
+  // Migration: starter ticks preserved in Achieved, no invented dates.
+  const achievedTexts = view.achieved.map((i) => i.text);
+  for (const t of ["Sits steadily on her own", "Crawls and cruises furniture", "Pulls to stand", "Claps hands"]) {
+    assert.ok(achievedTexts.includes(t), `${t} achieved`);
+  }
+  assert.equal(view.achieved.find((i) => i.text === "Sits steadily on her own").doneOn, null);
+  assert.equal(view.achieved[0].text, "Claps hands", "dated achieved first");
+  assert.equal(view.achieved[0].doneOn, "2026-12-01");
+  // Younger: only reached bands current.
+  const young = logic.milestoneView({ id: "k", bornDate: "2026-06-01", milestones: [] }, "2026-12-09");
+  assert.ok(young.current.every((i) => i.months <= 6));
+  assert.ok(young.upcoming.every((i) => i.months === 9));
+  // Anna pre-birth: empty.
+  const unborn = logic.milestoneView({ id: "anna", dueDate: "2027-05-10", milestones: [] }, "2026-12-09");
+  assert.deepEqual(unborn, { current: [], upcoming: [], achieved: [], ageMonths: null });
+  // Needs-you: no prompt within 30 days of band; prompts after, capped 2.
+  const hub = { kids: [kid], keyDates: [], trips: [] };
+  assert.equal(logic.needsAttention(hub, "2026-12-09").some((i) => i.source === "milestone"), false);
+  const later = logic.needsAttention(hub, "2027-01-15").filter((i) => i.source === "milestone");
+  assert.ok(later.length >= 1 && later.length <= 2, "capped at 2");
+  assert.match(later[0].title, /^Anya: .+ yet\?$/);
+  assert.equal(later[0].childId, "anya");
+});
 
 test("Trips tab: nav order, Kids has no trip section, home/calendar link through", () => {
   const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
