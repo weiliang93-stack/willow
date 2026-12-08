@@ -603,7 +603,7 @@ main {
   width: min(430px, 100%);
   z-index: 4;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 2px;
   background: rgba(255, 252, 248, 0.96);
   backdrop-filter: blur(14px);
@@ -709,3 +709,6 @@ main {
 .movement.is-down { color: #b3402a; }
 .bar-note { display: block; font-weight: 500; opacity: 0.75; }
 .bar-note.is-over, .is-over { color: #b3402a; opacity: 1; }
+
+button.hero { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.trips-link { width: 100%; border: 0; font: inherit; cursor: pointer; text-align: left; }

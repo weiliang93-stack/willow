@@ -7,7 +7,7 @@ const SEED = window.FAMILY_HUB_SEED;
 const LOCAL_KEY = "familyhub.cache";
 const TAB_KEY = "familyhub.activeTab";
 const CHILD_KEY = "familyhub.activeChild";
-const TABS = ["home", "calendar", "money", "anya", "docs"];
+const TABS = ["home", "calendar", "trips", "money", "anya", "docs"];
 const MONEY_URL = "https://weiliang93-stack.github.io/willow/money/";
 const HOUSEHOLD_SHEET_URL = "https://docs.google.com/spreadsheets/d/13JBXgENPoin92lAHq7BAHTcvV2YMqEY9a-_wtywoLY0/edit";
 const TEOLOH_SHEET_URL = "https://docs.google.com/spreadsheets/d/1JboHp21d8kCjBpLLxrCV0Q1Ok5hgbrSLYlxK3yb4tkY/edit";
@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208i";
+const APP_VERSION = "20261209b";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -809,13 +809,13 @@ function renderHome(day) {
     : null);
   const list = L.shoppingList(state);
   const heroHtml = hero
-    ? `<section class="hero hero-trip">
+    ? `<button type="button" class="hero hero-trip" data-action="goto-trips" aria-label="Open Trips">
         <div class="hero-top"><p class="hero-kicker">${esc(hero.kicker)}</p>
           <div class="count-badge"><b>${esc(hero.badge)}</b><span>${esc(hero.badgeLabel)}</span></div>
         </div>
         <h2>${esc(hero.headline)}</h2>
         <p>${esc(hero.range)}</p>
-      </section>`
+      </button>`
     : "";
   const datesHtml = dates.length
     ? `<div class="card list-card">${dates
@@ -874,8 +874,7 @@ function renderHome(day) {
     ${condoHtml(day)}`;
 }
 
-function tripsHtml(day) {
-  const trips = L.tripsView(state, day);
+function tripsHtml(day, trips) {
   if (!trips.length) return '<div class="card empty-card">No upcoming trips. Tap + to add one.</div>';
   return `<div class="card list-card">${trips
     .map(
@@ -893,6 +892,27 @@ function tripsHtml(day) {
       </div>`
     )
     .join("")}</div>`;
+}
+
+function renderTrips(day) {
+  const view = L.tripsPageView(state, day);
+  const prep = L.tripPrepView(state, day);
+  const prepHtml = prep.length
+    ? `${sectionHead("Trip checklist", '<span class="aside">Prep &amp; packing</span>')}${prep.map(tripPrepCardHtml).join("")}`
+    : "";
+  const pastHtml = view.past.length
+    ? `${sectionHead("Past trips", "")}${tripsHtml(day, view.past)}`
+    : "";
+  return `
+    <header class="top">
+      <p class="kicker">Loh Family Hub</p>
+      <div class="title-row"><h1>Trips</h1></div>
+    </header>
+    ${tripCardHtml(day)}
+    ${sectionHead("Upcoming", '<span class="aside">Plan, stays &amp; flights</span>', plusButton("trip"))}
+    ${tripsHtml(day, view.upcoming)}
+    ${prepHtml}
+    ${pastHtml}`;
 }
 
 function renderCalendar(day) {
@@ -934,8 +954,8 @@ function renderCalendar(day) {
     ${scheduleNote(day)}
     ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? `${offDayBadge(selected, day)}<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>` : "")}
     ${agendaCard(events, day)}
-    ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>', plusButton("trip"))}
-    ${tripsHtml(day)}
+    ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>')}
+    <button type="button" class="card trips-link" data-action="goto-trips"><span class="date-title">Open the Trips tab<small>Itineraries, stays, flights and the trip checklist</small></span></button>
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
     ${dateCard(soon) || '<div class="card empty-card">Nothing further in the next year.</div>'}
     ${far.length ? `${sectionHead("Further ahead", "")}${dateCard(far)}` : ""}`;
@@ -1025,7 +1045,7 @@ function dateButton(item, long) {
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
   if (item.source === "moneyChecklist") return `<button type="button" class="date-row" data-action="goto-money-checklist">${inner}</button>`;
-  if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-edit="trip" data-id="${esc(item.tripId)}">${inner}</button>`;
+  if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-action="goto-trips">${inner}</button>`;
   if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
 }
@@ -1374,7 +1394,7 @@ function bornChildHtml(day, kid) {
       <div class="sleep-tile naps"><span>Naps</span><b>${esc(sleep.napsPerDay ?? "—")} a day</b><small>${esc(sleep.napNote || "")}</small></div>
       <div class="sleep-tile bed"><span>Bedtime</span><b>${esc(L.formatBedtime(sleep.bedtime))}</b><small>${esc(sleep.bedtimeNote || "")}</small></div>
     </div>
-    ${renewalsTripsHtml(day, kid)}`;
+    ${renewalsHtml(day, kid)}`;
 }
 
 function pregnancyCardHtml(day, kid) {
@@ -1433,7 +1453,7 @@ function unbornChildHtml(day, kid) {
     <div class="card list-card">${appointmentHtml}</div>
     ${sectionHead("Baby prep", "", plusButton("kidprep"))}
     <div class="card list-card">${checkRows(kid.prep || [], "kidprep")}${inlineAdd("kidprep", "", "Add a prep item")}</div>
-    ${renewalsTripsHtml(day, kid)}
+    ${renewalsHtml(day, kid)}
     <button type="button" class="text-btn" data-edit="born">Set birth date</button>`;
 }
 
@@ -1510,7 +1530,7 @@ function kidLinksHtml(kid) {
     .join("")}</div>`;
 }
 
-function renewalsTripsHtml(day, kid) {
+function renewalsHtml(day, kid) {
   const renewals = L.kidRenewals(state, kid, day);
   const renewalHtml = renewals.length
     ? renewals
@@ -1523,17 +1543,10 @@ function renewalsTripsHtml(day, kid) {
         )
         .join("")
     : '<p class="empty-line">No renewals in the next 13 months.</p>';
-  // Family trip prep shows for Anna too: Bangkok and Korea prep is
-  // family prep, and hiding it on her page hid it from the parent
-  // most likely to be packing for her.
-  const trips = L.tripPrepView(state, day);
-  const tripsHtml = trips.length
-    ? trips.map(tripPrepCardHtml).join("")
-    : '<div class="card empty-card">No upcoming trips on the hub.</div>';
+  // Trip prep lives on the Trips tab (9 Dec 2026), not under each
+  // child; Kids keeps renewals and links only.
   return `${sectionHead("Renewals", '<span class="aside">Next 13 months</span>')}
     <div class="card list-card">${renewalHtml}</div>
-    ${sectionHead("Trip checklist", "")}
-    ${tripsHtml}
     ${kidLinksHtml(kid)}`;
 }
 
@@ -1617,7 +1630,7 @@ function render() {
   if (state.kids && state.kids.length) ui.child = activeChildId();
   const day = today();
   const main = document.getElementById("main");
-  const pages = { home: renderHome, calendar: renderCalendar, money: renderMoney, anya: renderKids, docs: renderDocs };
+  const pages = { home: renderHome, calendar: renderCalendar, trips: renderTrips, money: renderMoney, anya: renderKids, docs: renderDocs };
   const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
   main.innerHTML = banner + pages[ui.tab](day);
   document.querySelectorAll(".tabbar button").forEach((button) => {
@@ -1689,6 +1702,12 @@ function onClick(event) {
       if (L.hasOpenListItem(target.items, text)) return;
       target.items.push({ id: uid(), text, done: false });
     });
+    return;
+  }
+  if (actionEl.dataset.action === "goto-trips") {
+    ui.tab = "trips";
+    render();
+    window.scrollTo({ top: 0 });
     return;
   }
   if (actionEl.dataset.action === "goto-money-checklist") {
