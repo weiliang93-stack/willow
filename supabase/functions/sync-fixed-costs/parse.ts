@@ -171,27 +171,3 @@ export function parseMoneyPlanned(grid: unknown[][], asOf: string, syncedAt: str
   return planned;
 }
 
-// Bucket List total from the Household Ledger workbook: a header row
-// carrying a bucket_list_total column; the latest (last) row with a
-// number in that column wins. Returns null when the column or any
-// value is absent, so the caller can preserve the previous figure.
-export function parseBucketList(grid: unknown[][]): number | null {
-  let col = -1;
-  let headerRow = -1;
-  for (let r = 0; r < grid.length; r++) {
-    const cells = grid[r] || [];
-    const found = cells.findIndex((c) => cellText(c).toLowerCase().replace(/\s+/g, "_") === "bucket_list_total");
-    if (found >= 0) {
-      col = found;
-      headerRow = r;
-      break;
-    }
-  }
-  if (col < 0) return null;
-  let latest: number | null = null;
-  for (let r = headerRow + 1; r < grid.length; r++) {
-    const value = asNumber((grid[r] || [])[col]);
-    if (value !== null) latest = value;
-  }
-  return latest === null ? null : Math.round(latest * 100) / 100;
-}

@@ -1385,7 +1385,7 @@ Space is retired once this is verified live):
 {
   "earmarked": {
     "childInvestment": 2, "pregnancyFund": 1, "stupidFund": 1,
-    "travel": 8, "miscFund": 8, "jointTotal": 20, "bucketList": 95
+    "travel": 8, "miscFund": 8, "jointTotal": 20
   },
   "movement": { "amount": -3, "vsMonth": "2026-11-01" }
 }
@@ -1394,13 +1394,11 @@ Space is retired once this is verified live):
 Earmarked rows are read label-driven from the JOINT ACCOUNT block of
 the same Balances column (Child Investment / Pregnancy / Stupid /
 Travel / Misc; `jointTotal` is the block Total). `movement` is Overall
-Total minus the previous complete month column. `bucketList` is the
-latest `bucket_list_total` in the Household Ledger workbook, read only
-when the `HOUSEHOLD_LEDGER_SHEET_ID` function secret is set (tab from
-`HOUSEHOLD_LEDGER_TAB`, default `Data`; same service account needs
-reader access). Without that secret the previous `bucketList` on the
-row is preserved across runs, so a one-off hand seed survives hourly
-syncs. Any missing figure drops its row; no `earmarked` hides the
+Total minus the previous complete month column. The Bucket List fund
+is Wei Liang's personal money: it lives in the Personal Hub only and
+must never appear in the Family Hub — the sync does not read it and
+the view does not render it even if a stale `bucketList` is still on
+the row. Any missing figure drops its row; no `earmarked` hides the
 section.
 
 Category planned vs actual sits on the Money category bars.
