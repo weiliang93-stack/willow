@@ -498,7 +498,7 @@ function bootApp() {
   // wrongly rostered (e.g. Wed 25 Nov 2026 showed ROSTERED with a $100 base).
   var pshDefaultRostered = (function () {
     var p = parsedDateComponents();
-    return p ? pshRosteredFor(p) : true;
+    return p ? pshRosteredFor(p) : false;
   })();
 
   var psh = {
@@ -645,9 +645,13 @@ function bootApp() {
   // the check-roster Edge Function doesn't know about it); the logging
   // date's own weekday decides, so the roster toggle follows the date,
   // not the calendar.
+  // ON HOLD since 8 Dec 2026: Parkway paused the HBF telemed sessions
+  // before they ever started, so no day auto-rosters -- the card stays
+  // for ad-hoc use only. When Parkway resumes, restore the date rule:
+  //   return dateKey(p) >= "2027-01-04" && dateKey(p) <= "2027-06-30"
+  //     && (d.getDay() === 1 || d.getDay() === 5);
   function pshRosteredFor(p) {
-    var d = new Date(p.year, p.month - 1, p.day);
-    return dateKey(p) >= "2027-01-04" && dateKey(p) <= "2027-06-30" && (d.getDay() === 1 || d.getDay() === 5);
+    return false;
   }
 
   function applyRosterResult(data) {
