@@ -713,6 +713,7 @@ main {
 .milestone-upcoming-head { padding: 12px 16px 4px; margin: 0; color: var(--soft); font-size: 0.85em; font-weight: 600; }
 .milestone-achieved { border-top: 1px solid var(--line, rgba(0,0,0,0.08)); }
 .milestone-achieved summary { padding: 12px 16px; color: var(--soft); font-weight: 600; cursor: pointer; }
+.milestone-source { padding: 4px 16px 12px; margin: 0; color: var(--soft); font-size: 0.8em; }
 
 
 button.hero { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
