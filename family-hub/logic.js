@@ -1827,12 +1827,19 @@
     if (featured) {
       const start = featured.start;
       const end = featured.end;
-      included = tripTagged.filter((row) => (rule && row.trip === rule.label) || (row.type === "trip" && row.date >= start && row.date <= end));
+      // An explicit trip tag always wins over the date window: a refund
+      // for another trip dated inside this trip stays in its own bucket.
+      // Only untagged trip-type rows are swept in by date.
+      included = tripTagged.filter(
+        (row) =>
+          (rule && row.trip === rule.label) ||
+          (!row.trip && row.type === "trip" && row.date >= start && row.date <= end)
+      );
         windowNote = rule
-        ? `Tagged “${rule.label}” in the household expense log, plus any trip-type charge dated ${formatDayMonth(start)}–${formatDayMonth(end)}.`
-        : `Trip-type charges dated ${formatDayMonth(start)}–${formatDayMonth(end)}.`;
+        ? `Tagged “${rule.label}” in the household expense log, plus any untagged trip-type charge dated ${formatDayMonth(start)}–${formatDayMonth(end)}.`
+        : `Untagged trip-type charges dated ${formatDayMonth(start)}–${formatDayMonth(end)}.`;
     } else {
-      included = tripTagged.filter((row) => monthKey(row.date) === month);
+      included = tripTagged.filter((row) => !row.trip && monthKey(row.date) === month);
       windowNote = `Trip-type charges dated in ${monthTitle(today)}.`;
     }
     included.sort((a, b) => String(a.date).localeCompare(String(b.date)));
