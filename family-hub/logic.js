@@ -12,6 +12,18 @@
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const BRANDS = ["mcst", "geneco", "simba", "grok", "icloud", "empress", "singlife", "instarem", "amaze"];
   const BILL_KINDS = new Set(["bill", "renewal", "subscription"]);
+  // Bills & Needs-you are household/combined only: adult insurance is
+  // personal (Wei Liang / Zhen Ling), child policies (Anya, Anna)
+  // stay. Full insurance list in Docs is unaffected.
+  const CHILD_POLICY_PEOPLE = new Set(["anya", "anna", "yuna"]);
+  function isChildPolicyPerson(person) {
+    return CHILD_POLICY_PEOPLE.has(String(person || "").trim().toLowerCase());
+  }
+  function isCancelledItem(item) {
+    if (!item) return false;
+    if (/^cancelled$/i.test(String(item.status || "").trim())) return true;
+    return /\bcancell?ed\b/i.test(String(item.title || ""));
+  }
 
   function sgToday(now) {
     return new Intl.DateTimeFormat("en-CA", {
@@ -708,7 +720,7 @@
     }
     // Monthly bills may carry dayOfMonth (1-31, clamped to short
     // months). Without it a "Monthly" note alone never occurs, which
-    // is deliberate: no due day is invented for Geneco/Simba.
+    // is deliberate: no due day is invented for Geneco.
     const dayOfMonth = Number(item.dayOfMonth);
     if (Number.isInteger(dayOfMonth) && dayOfMonth >= 1 && dayOfMonth <= 31) {
       const [y, m, d] = String(iso).split("-").map(Number);
@@ -1422,7 +1434,7 @@
     const items = [];
 
     for (const item of effectiveKeyDates(hub, today)) {
-      if (item.date >= today || !NEEDS_ATTENTION_KINDS.has(item.kind)) continue;
+      if (item.date >= today || !NEEDS_ATTENTION_KINDS.has(item.kind) || isCancelledItem(item)) continue;
       const days = diffDays(item.date, today);
       items.push({ ...item, source: "keyDate", daysOverdue: days, subtitle: overdueLabel(days) });
     }
@@ -1430,11 +1442,13 @@
     for (const policy of insurancePolicies(hub.insurance)) {
       // GIRO / MediSave / CPF premiums deduct themselves; a past
       // nextDue there is a stale sheet date, not an action owed.
+      if (!isChildPolicyPerson(policy.person)) continue;
       if (policy.autoPayment) continue;
       if (policy.status === "cancelled" || !isValidIso(policy.nextDue) || policy.nextDue >= today) continue;
       const days = diffDays(policy.nextDue, today);
       items.push({
         id: policy.id,
+        person: policy.person,
         title: `${policy.person} · ${policy.name}`,
         date: policy.nextDue,
         kind: "renewal",
@@ -1870,7 +1884,7 @@
     }));
 
     const datedBills = effectiveKeyDates(source, today)
-      .filter((item) => BILL_KINDS.has(item.kind) && item.date >= today && diffDays(today, item.date) <= 70)
+      .filter((item) => BILL_KINDS.has(item.kind) && !isCancelledItem(item) && item.date >= today && diffDays(today, item.date) <= 70)
       .map((item) => ({
         id: item.id,
         title: item.title,
@@ -1890,7 +1904,7 @@
         const nearDate = Math.abs(diffDays(bill.date, date)) <= 7;
         return sameCore || (sameBrand && nearDate);
       });
-    for (const renewal of insuranceReminders(source.insurance, today, 70)) {
+    for (const renewal of insuranceReminders(source.insurance, today, 70).filter((r) => isChildPolicyPerson(r.person))) {
       if (billAlreadyListed(renewal.title, renewal.date)) continue;
       datedBills.push({
         id: renewal.id,
@@ -1919,7 +1933,7 @@
     datedBills.sort((a, b) => a.date.localeCompare(b.date) || String(a.title).localeCompare(String(b.title)));
     const covered = new Set(datedBills.flatMap((item) => brandsIn(item.title)));
     const monthlyBills = (source.recurring || [])
-      .filter((item) => item.kind === "bill" && !brandsIn(item.title).some((brand) => covered.has(brand)))
+      .filter((item) => item.kind === "bill" && !isCancelledItem(item) && !/simba/i.test(`${item.id || ""} ${item.title || ""}`) && !brandsIn(item.title).some((brand) => covered.has(brand)))
       .map((item) => {
         // A known dayOfMonth gives the next due date; without one the
         // bill stays dateless rather than inventing a day.
@@ -2165,6 +2179,7 @@
       .filter(({ policy, due }) => policy.status !== "cancelled" && due && due >= today && diffDays(today, due) <= withinDays)
       .map(({ policy, due }) => ({
         id: policy.id,
+        person: policy.person,
         title: `${policy.person} · ${policy.name}`,
         date: due,
         kind: "renewal",
