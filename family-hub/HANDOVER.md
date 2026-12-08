@@ -320,9 +320,11 @@ after this code deploys; not done by the PR itself):
 
 Overdue key dates used to vanish: the agenda starts today and upcoming
 key dates filter to today onwards. Home shows a **Needs you** card
-above the agenda, only when something needs attention
-(`needsAttention` in `logic.js`, at most eight, oldest/most urgent
-first, deduped across sources). One list from every source, so a
+above the date strip (moved there 8 Dec 2026 at Loh's request; the
+calendar/roster badges stay with the strip), only when something
+needs attention (`needsAttention` in `logic.js`, at most eight,
+oldest/most urgent first, deduped across sources). One list from
+every source, so a
 past-due date cannot hide by living in a snapshot:
 
 - overdue effective key dates whose kind is task, bill, renewal,

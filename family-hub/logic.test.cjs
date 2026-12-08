@@ -445,7 +445,15 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261207i/);
+  assert.match(html, /script\.js\?v=20261208a/);
+});
+
+test("home renders Needs you above the date strip", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const home = src.slice(src.indexOf("function renderHome"), src.indexOf("function tripsHtml"));
+  const needs = home.indexOf("${overdueHtml}");
+  const strip = home.indexOf("${weekStrip(week, selected)}");
+  assert.ok(needs !== -1 && strip !== -1 && needs < strip);
 });
 
 test("hub copy does not name Penny", () => {
