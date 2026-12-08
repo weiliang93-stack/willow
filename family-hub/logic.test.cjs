@@ -177,6 +177,38 @@ test("money uses the combined household budget and keeps trip spend separate", (
   assert.equal(logic.formatMoney(-2), "−S$2.00");
 });
 
+test("explicit trip tag wins over featured date window (other-trip refund)", () => {
+  const hub = {
+    trips: [
+      { id: "japan", title: "Japan trip", start: "2026-11-29", end: "2026-12-11", stays: [] },
+      { id: "korea", title: "Korea trip", start: "2027-02-26", end: "2027-03-04", stays: [] },
+    ],
+    keyDates: [],
+    recurring: [],
+  };
+  const automation = {
+    combinedMonthlyBudget: 1000,
+    tripRules: [
+      { from: "2026-11-28", to: "2026-12-12", label: "Japan Dec 2026", active: true },
+      { from: "2027-02-26", to: "2027-03-04", label: "Korea Feb 2027", active: true },
+    ],
+    excludedExpenses: [
+      { id: "j-tagged", date: "2026-12-02", amount: 100, type: "trip", trip: "Japan Dec 2026", category: "Travel" },
+      { id: "j-untagged", date: "2026-12-02", amount: 50, type: "trip", category: "Food" },
+      { id: "k-charge", date: "2026-11-14", amount: 80, type: "trip", trip: "Korea Feb 2027", category: "Travel" },
+      { id: "k-refund", date: "2026-12-03", amount: -80, type: "trip", trip: "Korea Feb 2027", category: "Travel" },
+      { id: "k-kept", date: "2026-11-21", amount: 20, type: "trip", trip: "Korea Feb 2027", category: "Travel" },
+    ],
+  };
+  const summary = logic.summarizeMoney({ expenses: [] }, automation, "2026-12-08", hub);
+  assert.equal(summary.trip.total, 150, "featured = matching tag + untagged in window, no Korea refund");
+  assert.deepEqual(
+    summary.otherTrips.map((row) => [row.label, row.total]),
+    [["Korea Feb 2027", 20]],
+    "Korea bucket nets its refund even though dated inside Japan window"
+  );
+});
+
 test("empty trip data stays empty instead of inventing a figure", () => {
   const summary = logic.summarizeMoney({ monthlyBudget: 1000, expenses: [{ id: "p", date: "2026-11-02", amount: 80, category: "Food" }] }, { excludedExpenses: [], tripRules: [] }, TODAY, seed);
   assert.equal(summary.budget, null);
@@ -445,7 +477,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208g/);
+  assert.match(html, /script\.js\?v=20261208h/);
 });
 
 test("home renders Needs you above the date strip", () => {
