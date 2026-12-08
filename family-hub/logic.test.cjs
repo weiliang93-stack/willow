@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209c/);
+  assert.match(html, /script\.js\?v=20261209a/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2015,42 +2015,4 @@ test("milestones: age bands, migration, achieved, prompts", () => {
   assert.ok(later.length >= 1 && later.length <= 2, "capped at 2");
   assert.match(later[0].title, /^Anya: .+ yet\?$/);
   assert.equal(later[0].childId, "anya");
-});
-
-test("Trips tab: nav order, Kids has no trip section, home/calendar link through", () => {
-  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
-  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const nav = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav, ["home", "calendar", "trips", "money", "anya", "docs"]);
-  assert.match(html, /<span>Trips<\/span>/);
-  assert.match(src, /const TABS = \["home", "calendar", "trips", "money", "anya", "docs"\]/);
-  assert.match(src, /trips: renderTrips/);
-  const kids = src.slice(src.indexOf("function renewalsHtml"), src.indexOf("function renderKids"));
-  assert.equal(kids.includes("Trip checklist"), false);
-  assert.equal(kids.includes("tripPrepView"), false);
-  assert.equal(src.includes("renewalsTripsHtml"), false);
-  const home = src.slice(src.indexOf("function renderHome"), src.indexOf("function tripsHtml"));
-  assert.match(home, /class="hero hero-trip" data-action="goto-trips"/);
-  const calendar = src.slice(src.indexOf("function renderCalendar"), src.indexOf("function familyWindowCovers"));
-  assert.match(calendar, /data-action="goto-trips"/);
-  assert.equal(calendar.includes("tripsHtml(day"), false);
-  assert.match(src, /item\.source === "trip" && item\.tripId\) return `<button[^`]*data-action="goto-trips"/);
-});
-
-test("tripsPageView splits upcoming and past, itinerary kept, no refs", () => {
-  const view = logic.tripsPageView(
-    { trips: [
-      { id: "old", title: "Old trip", start: "2026-10-01", end: "2026-10-05", bookingRef: "SECRET1",
-        itinerary: [{ id: "o1", date: "2026-10-02", title: "Museum" }] },
-      ITINERARY_TRIP,
-      { id: "older", title: "Older trip", start: "2026-08-01", end: "2026-08-03" },
-    ] },
-    "2026-12-07"
-  );
-  assert.deepEqual(view.upcoming.map((t) => t.id), ["plan-trip"]);
-  assert.deepEqual(view.past.map((t) => t.id), ["old", "older"]);
-  assert.equal(view.upcoming[0].itinerary.length > 0, true);
-  assert.equal(view.past[0].itinerary[0].items[0].title, "Museum");
-  assert.equal(JSON.stringify(view).includes("SECRET1"), false);
-  assert.deepEqual(logic.tripsPageView({}, "2026-12-07"), { upcoming: [], past: [] });
 });

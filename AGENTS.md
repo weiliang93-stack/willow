@@ -6,7 +6,7 @@ rules for changing them.
 
 ## Family hub
 
-`family-hub/` is the Loh Family Hub (Home, Calendar, Trips, Money, Kids, Docs).
+`family-hub/` is the Loh Family Hub (Home, Calendar, Money, Kids, Docs).
 The Kids tab switches between Anya and Anna. After merge it is served at
 https://weiliang93-stack.github.io/willow/family-hub/
 
