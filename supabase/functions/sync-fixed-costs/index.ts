@@ -5,9 +5,7 @@
 //   Saving/Spending → familyhub.state.moneyPlanned (category plan)
 //   Insurance       → familyhub.state.insurance
 //   Balances        → familyhub.state.netWorth (household + per person
-//                     + earmarked joint funds + month movement; the
-//                     Bucket List figure comes from the Household
-//                     Ledger workbook when configured, see below)
+//                     + earmarked joint funds + month movement)
 // A failure in one does not skip the others. The HTTP status is 500 if
 // any part failed, so the cron still shows the error. The run is
 // idempotent: re-running with unchanged sheets rewrites the same
@@ -29,21 +27,16 @@
 //   WILLOW_USER_ID
 //   DB_WEBHOOK_SECRET
 //   SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (injected)
-// Optional, for the Bucket List figure only:
-//   HOUSEHOLD_LEDGER_SHEET_ID  Household Ledger workbook id; the same
-//                              service account needs reader access.
-//   HOUSEHOLD_LEDGER_TAB       tab holding bucket_list_total
-//                              (default "Data").
-// Without HOUSEHOLD_LEDGER_SHEET_ID the previous bucketList figure on
-// the hub row is preserved across runs (seeded once by hand), never
-// blanked. Reader access on the sheets is enough. The TeoLoh sheet id
+// The Bucket List fund is Wei Liang's personal money (Personal Hub
+// only) and is never read or written here. Reader access on the
+// sheets is enough. The TeoLoh sheet id
 // is the workbook already named in family-hub/HANDOVER.md.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
 import { parseInsurance } from "./insurance.ts";
 import { parseNetWorth } from "./networth.ts";
-import { parseBucketList, parseFixedMonthlyExpense, parseMoneyPlanned } from "./parse.ts";
+import { parseFixedMonthlyExpense, parseMoneyPlanned } from "./parse.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID")!;
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET")!;
@@ -78,9 +71,9 @@ async function getAccessToken(): Promise<string> {
   return token;
 }
 
-async function readGrid(accessToken: string, tab: string, sheetId: string = SHEET_ID): Promise<unknown[][]> {
+async function readGrid(accessToken: string, tab: string): Promise<unknown[][]> {
   const range = `'${tab}'`;
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error(`values.get failed: ${res.status} ${await res.text()}`);
   const data = await res.json();
@@ -152,25 +145,6 @@ Deno.serve(async (req) => {
   try {
     const syncedAt = new Date().toISOString();
     const snapshot = parseNetWorth(await readGrid(accessToken, BALANCES_TAB), BALANCES_URL, syncedAt);
-    const ledgerSheetId = Deno.env.get("HOUSEHOLD_LEDGER_SHEET_ID");
-    if (ledgerSheetId) {
-      const ledgerTab = Deno.env.get("HOUSEHOLD_LEDGER_TAB") || "Data";
-      snapshot.earmarked.bucketList = parseBucketList(await readGrid(accessToken, ledgerTab, ledgerSheetId));
-    }
-    if (snapshot.earmarked.bucketList === null) {
-      // Preserve the figure already on the hub row (hand-seeded or from
-      // an earlier configured run) instead of blanking it hourly.
-      const { data } = await supabase
-        .from("app_state")
-        .select("state")
-        .eq("user_id", USER_ID)
-        .eq("app", "familyhub")
-        .maybeSingle();
-      const previous = data?.state?.netWorth?.earmarked?.bucketList;
-      if (typeof previous === "number" && Number.isFinite(previous)) {
-        snapshot.earmarked.bucketList = previous;
-      }
-    }
     const { error } = await supabase.rpc("set_familyhub_net_worth", {
       target_user: USER_ID,
       snapshot,

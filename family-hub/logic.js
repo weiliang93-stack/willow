@@ -2224,9 +2224,12 @@
   }
 
   // Earmarked joint funds + month movement, synced hourly from TeoLoh
-  // Balances (joint block) and the Household Ledger (Bucket List) into
+  // Balances (joint block) into
   // state.netWorth.earmarked / .movement. Any missing figure simply
   // drops its row; no earmarked object hides the whole section.
+  // Bucket List is Wei Liang's personal money (Personal Hub only) and
+  // is deliberately absent here, so a stale bucketList on the row
+  // never renders in the Family Hub.
   const EARMARKED_ROWS = [
     ["childInvestment", "Child Investment"],
     ["pregnancyFund", "Pregnancy Fund"],
@@ -2234,7 +2237,6 @@
     ["travel", "Travel"],
     ["miscFund", "Misc Fund"],
     ["jointTotal", "Joint Total"],
-    ["bucketList", "Bucket List"],
   ];
 
   function netWorthView(raw, today) {

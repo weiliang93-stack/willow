@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208e/);
+  assert.match(html, /script\.js\?v=20261208f/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1809,9 +1809,11 @@ test("net worth earmarked funds and movement view, missing data hides rows", () 
     earmarked: { childInvestment: 20, pregnancyFund: 9, stupidFund: 1, travel: 18, miscFund: 8, jointTotal: 56, bucketList: 95 },
     movement: { amount: -25.5, vsMonth: "2026-11-01" },
   }, "2026-12-08");
+  // Bucket List is personal money: even when state still carries it,
+  // it never renders in the Family Hub.
   assert.deepEqual(view.earmarked.map((r) => r.label),
-    ["Child Investment", "Pregnancy Fund", "Stupid Fund", "Travel", "Misc Fund", "Joint Total", "Bucket List"]);
-  assert.equal(view.earmarked[6].amount, 95);
+    ["Child Investment", "Pregnancy Fund", "Stupid Fund", "Travel", "Misc Fund", "Joint Total"]);
+  assert.equal(view.earmarked.some((r) => r.key === "bucketList"), false);
   assert.equal(view.movement.amount, -25.5);
   assert.equal(view.movement.down, true);
   assert.equal(view.movement.up, false);

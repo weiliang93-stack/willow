@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseBucketList, parseFixedMonthlyExpense, parseMoneyPlanned } from "./parse.ts";
+import { parseFixedMonthlyExpense, parseMoneyPlanned } from "./parse.ts";
 
 // Layout copied from the 22 Nov 2026 Saving/Spending tab: the table is
 // mid-grid, Buffer sits between Total and the summaries, and the Total
@@ -109,13 +109,3 @@ test("category planned figures are label-driven sums of variable items", () => {
 });
 const AT = "2026-11-22T05:00:00+08:00";
 
-test("bucket list reads the latest bucket_list_total value", () => {
-  const grid = [
-    ["month", "bucket_list_total", "other"],
-    ["2026-10", 90, 1],
-    ["2026-11", 95, 2],
-    ["2026-12", "", 3],
-  ];
-  assert.equal(parseBucketList(grid), 95);
-  assert.equal(parseBucketList([["month", "other"], ["2026-11", 1]]), null);
-});

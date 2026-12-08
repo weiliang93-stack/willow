@@ -91,8 +91,9 @@ test("earmarked joint funds and month movement from the same column", () => {
   const snap = parseNetWorth(grid(), URL, AT);
   assert.deepEqual(snap.earmarked, {
     childInvestment: 2, pregnancyFund: 1, stupidFund: 1,
-    travel: 8, miscFund: 13, jointTotal: 25, bucketList: null,
+    travel: 8, miscFund: 13, jointTotal: 25,
   });
+  assert.equal("bucketList" in snap.earmarked, false);
   // Dec overall 435.505 vs Nov 413.
   assert.equal(snap.movement.amount, 22.51);
   assert.equal(snap.movement.vsMonth, "2026-11-01");

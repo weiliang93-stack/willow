@@ -16,9 +16,9 @@
 
 export type NetWorthPerson = { name: string; amount: number };
 // Earmarked joint funds, read label-driven from the JOINT ACCOUNT block
-// of the same Balances column as the net-worth total. bucketList comes
-// from the Household Ledger workbook (see index.ts); parseNetWorth
-// leaves it null and the caller fills or preserves it.
+// of the same Balances column as the net-worth total. The Bucket List
+// fund is Wei Liang's personal money and lives in the Personal Hub
+// only — it is never synced into the Family Hub.
 export type EarmarkedFunds = {
   childInvestment: number | null;
   pregnancyFund: number | null;
@@ -26,7 +26,6 @@ export type EarmarkedFunds = {
   travel: number | null;
   miscFund: number | null;
   jointTotal: number | null;
-  bucketList: number | null;
 };
 export type NetWorthSnapshot = {
   asOf: string;
@@ -156,7 +155,6 @@ export function parseNetWorth(grid: Grid, sourceUrl: string, syncedAt: string): 
     travel: null,
     miscFund: null,
     jointTotal: round2(num(cell(grid, joint.total, best.col)) as number),
-    bucketList: null,
   } as EarmarkedFunds;
   for (const [key, labels] of EARMARKED_LABELS) {
     const row = labels.map((label) => joint.rows[label]).find((r) => r !== undefined);
