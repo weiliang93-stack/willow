@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208i";
+const APP_VERSION = "20261209a";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -573,8 +573,8 @@ function checkRows(items, kind, listId) {
       const extra = listId ? `data-list="${esc(listId)}"` : "";
       return `<div class="check-row${item.done ? " is-done" : ""}">
         <input type="checkbox" data-check="${esc(kind)}" data-id="${esc(item.id)}" ${extra} ${item.done ? "checked" : ""} aria-label="${esc(item.text)}">
-        <span>${esc(item.text)}</span>
-        ${pencilButton(kind === "prep" || kind === "kidprep" || kind === "milestone" ? kind : "list", item.id, extra)}
+        <span>${esc(item.text)}${item.sub ? `<small class="check-sub">${esc(item.sub)}</small>` : ""}</span>
+        ${item.catalogueId && item.id === item.catalogueId ? "" : pencilButton(kind === "prep" || kind === "kidprep" || kind === "milestone" ? kind : "list", item.id, extra)}
       </div>`;
     })
     .join("");
@@ -1025,6 +1025,7 @@ function dateButton(item, long) {
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
   if (item.source === "moneyChecklist") return `<button type="button" class="date-row" data-action="goto-money-checklist">${inner}</button>`;
+  if (item.source === "milestone") return `<button type="button" class="date-row" data-action="goto-kids" data-child="${esc(item.childId || "")}">${inner}</button>`;
   if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-edit="trip" data-id="${esc(item.tripId)}">${inner}</button>`;
   if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
@@ -1321,6 +1322,27 @@ function kidSwitch() {
     .join("")}</div>`;
 }
 
+
+// Age-advance milestones: current band unticked, next band as
+// upcoming preview, ticked items under collapsed Achieved with
+// their ticked date (only when one was recorded).
+function milestonesHtml(day, kid) {
+  const view = L.milestoneView(kid, day);
+  const current = view.current.length
+    ? checkRows(view.current, "milestone")
+    : '<p class="empty-line">All caught up for her age.</p>';
+  const upcoming = view.upcoming.length
+    ? `<p class="milestone-upcoming-head">Coming up · ${view.upcoming[0].months} months</p>${checkRows(view.upcoming, "milestone")}`
+    : "";
+  const achieved = view.achieved.length
+    ? `<details class="milestone-achieved"><summary>Achieved · ${view.achieved.length}</summary>${checkRows(
+        view.achieved.map((item) => ({ ...item, sub: item.doneOn ? L.formatDayMonthYear(item.doneOn) : "" })),
+        "milestone"
+      )}</details>`
+    : "";
+  return `<div class="card list-card">${current}${upcoming}${inlineAdd("milestone", "", "Add a milestone")}${achieved}</div>`;
+}
+
 function bornChildHtml(day, kid) {
   const born = kid.bornDate;
   const age = L.ageParts(born, day);
@@ -1352,7 +1374,7 @@ function bornChildHtml(day, kid) {
     ${banner}
     ${childcareHtml(day, kid)}
     ${sectionHead("Milestones", "", plusButton("milestone"))}
-    <div class="card list-card">${checkRows(kid.milestones || [], "milestone")}${inlineAdd("milestone", "", "Add a milestone")}</div>
+    ${milestonesHtml(day, kid)}
     <button type="button" class="note-card" data-edit="notes">${esc(kid.notes || "Add a note")}</button>
     ${sectionHead("Next vaccinations", '<span class="aside">Per NCIS schedule</span>', plusButton("vaccine"))}
     <div class="card list-card">${
@@ -1691,6 +1713,12 @@ function onClick(event) {
     });
     return;
   }
+  if (actionEl.dataset.action === "goto-kids") {
+    ui.tab = "kids";
+    if (actionEl.dataset.child) ui.child = actionEl.dataset.child;
+    render();
+    return;
+  }
   if (actionEl.dataset.action === "goto-money-checklist") {
     ui.tab = "money";
     ui.moneyMonth = "last";
@@ -1776,8 +1804,19 @@ function onChange(event) {
       }
     } else if (kind === "milestone") {
       writeKid(draft, (kid) => {
-        const item = (kid.milestones || []).find((row) => row.id === id);
-        if (item) item.done = done;
+        kid.milestones = kid.milestones || [];
+        let item = kid.milestones.find((row) => row.id === id || row.catalogueId === id);
+        if (!item) {
+          // First tick of a catalogue item materialises its row.
+          const cat = L.milestoneView(kid, today());
+          const found = [...cat.current, ...cat.upcoming, ...cat.achieved].find((row) => row.id === id || row.catalogueId === id);
+          if (!found) return;
+          item = { id: found.catalogueId || found.id, catalogueId: found.catalogueId, text: found.text, done: false };
+          kid.milestones.push(item);
+        }
+        item.done = done;
+        if (done) item.doneOn = today();
+        else delete item.doneOn;
       });
     } else if (kind === "prep") {
       const item = draft.baby2.prep.find((row) => row.id === id);

@@ -97,7 +97,7 @@ const FAMILY_HUB_SEED = {
       { id: "v2", name: "PCV booster", status: "due", notes: "Per NCIS schedule, around 12 months" },
       { id: "v3", name: "Varicella", status: "due", notes: "Per NCIS schedule, around 12 months" },
     ],
-    notes: "Milestone ticks are a starter checklist to edit in the app — not a clinical record.",
+    notes: "Milestones advance by age band; ticked ones move to Achieved. A prompt list, not a clinical record.",
   },
   baby2: {
     due: "2027-05-10",

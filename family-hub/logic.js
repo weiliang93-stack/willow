@@ -1428,6 +1428,96 @@
   // only), past-due active insurance, past snapshot dates (MCST, car,
   // warranties), stale daily syncs, and hotel gaps on trips starting
   // within 90 days. Deduped across sources, oldest/most urgent first.
+  // Developmental milestone catalogue by age band (months). Generic
+  // CDC-style items, plain labels — a prompt list for the parents,
+  // not a clinical record. Stored ticks match a catalogue item by
+  // catalogueId, by stable id, or by normalised text, so the
+  // starter items already in live state migrate without losing
+  // their ticks. A ticked item with no doneOn keeps no date —
+  // achieved dates are never invented.
+  const MILESTONE_CATALOGUE = [
+    { months: 6, items: ["Sits steadily on her own", "Rolls both ways", "Babbles back and forth", "Passes a toy from hand to hand"] },
+    { months: 9, items: ["Crawls and cruises furniture", "Pulls to stand", "Picks up small food with thumb and finger", "Waves bye-bye"] },
+    { months: 12, items: ["First clear words", "Walking independently", "Stacks 2 blocks", "Scribbles with a crayon", "Puts objects into a container"] },
+    { months: 15, items: ["Walks well on her own", "Says 3 or more words besides mama/dada", "Drinks from a cup with some spilling", "Points to ask for something"] },
+    { months: 18, items: ["Runs stiffly", "Says 10 or more words", "Stacks 4 blocks", "Feeds herself with a spoon", "Copies household chores"] },
+    { months: 24, items: ["Kicks a ball", "Puts 2 words together", "Stacks 6 blocks", "Turns book pages one at a time", "Runs well without falling often"] },
+    { months: 30, items: ["Jumps with both feet", "Names pictures in a book", "Turns a doorknob", "Plays alongside other children"] },
+    { months: 36, items: ["Pedals a tricycle", "Speaks in 3-word sentences", "Copies a circle", "Takes turns in games", "Climbs well"] },
+  ];
+
+  function milestoneSlug(text) {
+    return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  }
+
+  function milestoneCatalogueItems() {
+    const out = [];
+    for (const band of MILESTONE_CATALOGUE) {
+      for (const text of band.items) {
+        out.push({ id: `ms-${band.months}-${milestoneSlug(text)}`, text, months: band.months });
+      }
+    }
+    return out;
+  }
+
+  // Current = unticked items from bands already reached (plus
+  // unticked custom items). Upcoming = next band only, as preview.
+  // Achieved = ticked items, newest first, doneOn shown only when
+  // actually recorded. Unborn / no birth date = empty view.
+  function milestoneView(kid, today) {
+    const empty = { current: [], upcoming: [], achieved: [], ageMonths: null };
+    const born = kid && (kid.bornDate || kid.born);
+    if (!isValidIso(born) || !isValidIso(today) || born > today) return empty;
+    const ageMonths = ageParts(born, today).months;
+    const stored = Array.isArray(kid.milestones) ? kid.milestones : [];
+    const catalogue = milestoneCatalogueItems();
+    const byKey = new Map();
+    for (const item of catalogue) {
+      byKey.set(item.id, item);
+      byKey.set(milestoneSlug(item.text), item);
+    }
+    const matched = new Map(); // catalogue id -> stored row
+    const custom = [];
+    for (const row of stored) {
+      if (!row || !row.text) continue;
+      const cat = byKey.get(row.catalogueId) || byKey.get(row.id) || byKey.get(milestoneSlug(row.text));
+      if (cat && !matched.has(cat.id)) matched.set(cat.id, row);
+      else custom.push(row);
+    }
+    const nextBand = MILESTONE_CATALOGUE.find((band) => band.months > ageMonths);
+    const current = [];
+    const upcoming = [];
+    const achieved = [];
+    for (const item of catalogue) {
+      const row = matched.get(item.id);
+      const view = {
+        id: row && row.id ? row.id : item.id,
+        catalogueId: item.id,
+        text: row && row.text ? row.text : item.text,
+        months: item.months,
+        done: Boolean(row && row.done),
+        doneOn: row && isValidIso(row.doneOn) ? row.doneOn : null,
+      };
+      if (view.done) achieved.push(view);
+      else if (item.months <= ageMonths) current.push(view);
+      else if (nextBand && item.months === nextBand.months) upcoming.push(view);
+    }
+    for (const row of custom) {
+      const view = {
+        id: row.id,
+        catalogueId: null,
+        text: row.text,
+        months: null,
+        done: Boolean(row.done),
+        doneOn: isValidIso(row.doneOn) ? row.doneOn : null,
+      };
+      if (view.done) achieved.push(view);
+      else current.push(view);
+    }
+    achieved.sort((a, b) => String(b.doneOn || "").localeCompare(String(a.doneOn || "")) || a.text.localeCompare(b.text));
+    return { current, upcoming, achieved, ageMonths };
+  }
+
   function needsAttention(state, today, limit, money) {
     const cap = limit == null ? 8 : Math.max(0, limit);
     const hub = state || {};
@@ -1552,6 +1642,38 @@
               : "Pay the card bills from your own account",
           });
         }
+      }
+    }
+
+    // Milestone prompts: unticked catalogue items from a band
+    // reached over 30 days ago, capped at 2. Prompt only — a
+    // milestone is never auto-ticked.
+    let milestonePrompts = 0;
+    for (const kid of hub.kids || []) {
+      if (milestonePrompts >= 2) break;
+      const born = kid && (kid.bornDate || kid.born);
+      if (!isValidIso(born) || born > today) continue;
+      const view = milestoneView(kid, today);
+      // Only the most recent reached band prompts; older unticked
+      // catalogue items stay on the list without nagging.
+      const latestBand = Math.max(0, ...view.current.map((i) => i.months || 0));
+      for (const item of view.current) {
+        if (item.months !== latestBand) continue;
+        if (milestonePrompts >= 2) break;
+        if (item.months == null) continue;
+        const bandDate = addMonthsClamped(born, item.months);
+        if (diffDays(bandDate, today) <= 30) continue;
+        milestonePrompts += 1;
+        items.push({
+          id: `milestone-${kid.id}-${item.catalogueId || item.id}`,
+          title: `${kid.name || kid.id}: ${item.text.charAt(0).toLowerCase()}${item.text.slice(1)} yet?`,
+          date: bandDate,
+          kind: "task",
+          source: "milestone",
+          childId: kid.id,
+          daysOverdue: diffDays(bandDate, today),
+          subtitle: `${item.months}-month milestone — tick it in Kids when seen`,
+        });
       }
     }
 
@@ -2950,6 +3072,8 @@
     eventsOn,
     homeAgenda,
     needsAttention,
+    MILESTONE_CATALOGUE,
+    milestoneView,
     hasOpenListItem,
     RESTOCK_ITEMS,
     visibleListItems,
