@@ -3,7 +3,7 @@
 // All data here is fictional.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { latestMonthTab, parseBucketFund, parseInvestments, parseMiles, parseSavings, serialToISO } from "./parse.ts";
+import { latestMonthTab, parseBucketBreakdown, parseBucketFund, parseInvestments, parseMiles, parseSavings, serialToISO } from "./parse.ts";
 
 test("serial dates", () => {
   assert.equal(serialToISO(46296), "2026-10-01");
@@ -74,6 +74,36 @@ test("bucket fund: both labelled rows, month from A1", () => {
   const b = parseBucketFund(month, "October 2026");
   assert.deepEqual(b, { fund: 95, monthlyContribution: 0, month: "2026-10" });
   assert.throws(() => parseBucketFund([[1]], "October 2026"), /Annual Funds/);
+});
+
+const goals = [
+  ["Some earlier block", 1],
+  [],
+  ["Bucket List Fund"],
+  ["Fund balance (Example close)", 1000],
+  ["Top-up (planned)", 250.5],
+  ["Fund after top-up", 1250.5],
+  ["Next year allocations"],
+  ["Example stay (1-2 Jan)", 300.25, "Payable at hotel"],
+  ["Remaining after allocations", 950.25],
+  [],
+  ["Another block", 999],
+];
+
+test("bucket breakdown: label-driven block, subheading kept, blank row ends it", () => {
+  const rows = parseBucketBreakdown(goals);
+  assert.deepEqual(rows.map((r) => r.label), [
+    "Fund balance (Example close)", "Top-up (planned)", "Fund after top-up",
+    "Next year allocations", "Example stay (1-2 Jan)", "Remaining after allocations",
+  ]);
+  assert.equal(rows[1].amount, 250.5);
+  assert.equal(rows[3].amount, null, "subheading has no amount");
+  assert.equal(rows[4].note, "Payable at hotel");
+  // Block moved down / indented: still found by heading.
+  const shifted = [[], [], ["", "Bucket List Fund"], ["", "Fund balance", 5], ["", "Remaining", 5]];
+  assert.deepEqual(parseBucketBreakdown(shifted).map((r) => r.amount), [5, 5]);
+  assert.throws(() => parseBucketBreakdown([["Nope", 1]]), /Bucket List Fund/);
+  assert.throws(() => parseBucketBreakdown([["Bucket List Fund"], ["Only a heading"]]), /no amount rows/);
 });
 
 const summary = [
