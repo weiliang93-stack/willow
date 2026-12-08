@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261208f";
+const APP_VERSION = "20261208g";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -30,6 +30,7 @@ let refreshInFlight = false;
 let moneyStatus = "loading";
 let expensesState = null;
 let autoState = null;
+let moneyLoadedAt = null;
 let familyEvents = [];
 let familyStatus = "loading";
 let familyFrom = "";
@@ -295,6 +296,7 @@ async function loadMoney(options) {
     expensesState = expensesRemote && expensesRemote.state ? expensesRemote.state : null;
     autoState = autoRemote && autoRemote.state ? autoRemote.state : null;
     moneyStatus = "ready";
+    moneyLoadedAt = new Date();
   }
   render();
 }
@@ -802,7 +804,9 @@ function renderHome(day) {
   const events = ui.homeDay ? L.eventsOn(state, ui.homeDay, familyEvents, day) : L.homeAgenda(state, day, familyEvents);
   const hero = L.tripHero(L.featuredTrip(state, day), day);
   const dates = L.upcomingKeyDates(state, day, 6);
-  const overdue = L.needsAttention(state, day, 8);
+  const overdue = L.needsAttention(state, day, 8, moneyStatus === "ready" && autoState
+    ? { autoState, expensesState, cards: expensesState ? expensesState.cards || [] : null }
+    : null);
   const list = L.shoppingList(state);
   const heroHtml = hero
     ? `<section class="hero hero-trip">
@@ -1020,6 +1024,7 @@ function dateButton(item, long) {
   const inner = `<i class="dot" style="background:${dotColor(item.kind)}"></i>
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
+  if (item.source === "moneyChecklist") return `<button type="button" class="date-row" data-action="goto-money-checklist">${inner}</button>`;
   if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-edit="trip" data-id="${esc(item.tripId)}">${inner}</button>`;
   if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
@@ -1171,12 +1176,12 @@ function moneyChecklistHtml(day) {
     })
     .join("");
   return `${sectionHead("Month-end checklist", `<span class="aside">${esc(view.title)}</span>`)}
-    <section class="card budget-card">
+    <section class="card budget-card" id="month-end-checklist">
       ${switcher}
       <div class="list-card">${steps}</div>
       ${owedLine}
       ${receivables ? `<div class="list-card">${receivables}</div>` : ""}
-      <p class="fine-print">Read from the household expense log. Ticks are kept in the hub only; nothing is written back to the log.</p>
+      <p class="fine-print">${moneyLoadedAt ? `Updated from expense log · ${esc(moneyLoadedAt.toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit", hour12: false }))} · ` : ""}Ticks are kept in the hub only; nothing is written back to the log.</p>
     </section>`;
 }
 
@@ -1684,6 +1689,13 @@ function onClick(event) {
       if (L.hasOpenListItem(target.items, text)) return;
       target.items.push({ id: uid(), text, done: false });
     });
+    return;
+  }
+  if (actionEl.dataset.action === "goto-money-checklist") {
+    ui.tab = "money";
+    ui.moneyMonth = "last";
+    render();
+    document.getElementById("month-end-checklist")?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   if (actionEl.dataset.action === "clear-home") {

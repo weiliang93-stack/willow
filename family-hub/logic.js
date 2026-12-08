@@ -1416,7 +1416,7 @@
   // only), past-due active insurance, past snapshot dates (MCST, car,
   // warranties), stale daily syncs, and hotel gaps on trips starting
   // within 90 days. Deduped across sources, oldest/most urgent first.
-  function needsAttention(state, today, limit) {
+  function needsAttention(state, today, limit, money) {
     const cap = limit == null ? 8 : Math.max(0, limit);
     const hub = state || {};
     const items = [];
@@ -1515,9 +1515,39 @@
       }
     }
 
+    // Month-end checklist left unticked from 3 days after the
+    // month ended (last month only, never the current month). Only
+    // judged when the expense log is loaded, so a derived reclaim
+    // tick is honoured and an unread log never false-flags.
+    if (money && money.autoState) {
+      const view = moneyChecklistView(money.autoState, hub, today, "last", money.cards, money.expensesState);
+      const monthEnd = addDays(`${view.month}-01`, 32).slice(0, 8) + "01";
+      if (view.found && diffDays(monthEnd, today) + 1 >= 3) {
+        for (const step of view.steps) {
+          if (step.done) continue;
+          items.push({
+            id: `month-end-${view.month}-${step.id}`,
+            title: `${view.title} month-end: ${step.id === "pay" ? "card bills not ticked as paid" : "joint-account reclaim not ticked"}`,
+            date: monthEnd,
+            kind: "task",
+            source: "moneyChecklist",
+            daysOverdue: diffDays(monthEnd, today),
+            amount: step.id === "reclaim" ? step.remaining : null,
+            subtitle: step.id === "reclaim"
+              ? `${formatMoney(step.remaining)} to reclaim from the joint account`
+              : "Pay the card bills from your own account",
+          });
+        }
+      }
+    }
+
     const seen = new Set();
     return items
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .sort((a, b) =>
+        (a.source === "moneyChecklist" ? 0 : 1) - (b.source === "moneyChecklist" ? 0 : 1) ||
+        String(a.date).localeCompare(String(b.date)) ||
+        String(a.title).localeCompare(String(b.title))
+      )
       .filter((item) => {
         const key = needsDedupeKey(item);
         if (seen.has(key)) return false;
@@ -1587,7 +1617,11 @@
     const extra = upcomingReminders(state, today, 120).filter((item) => !agendaIds.has(item.id));
     return hub
       .concat(renewals, extra)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .sort((a, b) =>
+        (a.source === "moneyChecklist" ? 0 : 1) - (b.source === "moneyChecklist" ? 0 : 1) ||
+        String(a.date).localeCompare(String(b.date)) ||
+        String(a.title).localeCompare(String(b.title))
+      )
       .slice(0, limit || 8);
   }
 
@@ -2518,31 +2552,44 @@
   // consume offsets. `cards` is expensesState.cards; undefined keeps
   // the legacy behaviour for callers that cannot supply it, null
   // means the card list could not be read and owed is unknown.
-  // Month-end reclaim evidence. The expense sync deliberately skips
-  // self-transfers and card bill payments, so most months the log
-  // holds no proof either step happened and the ticks stay manual.
-  // The one unambiguous case: a transfer row whose note/category
-  // says it is the joint-account reclaim (both "joint" and
-  // "reclaim", or "household settlement"), for the computed amount
-  // within S$1, dated in the month-end window (last week of the
-  // month to 45 days after it ends). Exactly one such row must
-  // match — two candidates is ambiguity, not proof. Rows counted
-  // in the reclaim total itself (combined/trip) and wife_personal
-  // rows never count as evidence. When in doubt, do not tick.
+  // Month-end reclaim evidence v2. The expense sync deliberately
+  // skips self-transfers and card bill payments, so most months the
+  // log holds no proof either step happened. Labelled reclaim rows
+  // (note/category containing both "joint" and "reclaim", or
+  // "household settlement") in the month-end window (last week of
+  // the month to 45 days after it ends) are summed: one row or
+  // several instalments totalling the computed reclaim within S$1
+  // auto-ticks. A labelled total short of the reclaim is partial
+  // evidence — shown with the remaining amount, never ticked. An
+  // over-matching total is ambiguous and also never ticks. Rows
+  // counted in the reclaim total itself (combined/trip) and
+  // wife_personal rows never count; the same row appearing in both
+  // logs counts once. When in doubt, do not tick.
   function reclaimEvidence(rows, month, reclaim) {
     if (!(reclaim > 0)) return null;
     const monthEnd = addDays(`${month}-01`, 32).slice(0, 8) + "01";
     const windowStart = addDays(monthEnd, -8);
     const windowEnd = addDays(monthEnd, 45);
+    const seen = new Set();
     const hits = rows.filter((row) => {
       if (!row || !isValidIso(row.date)) return false;
       if (row.type === "combined" || row.type === "trip" || row.type === "wife_personal") return false;
       if (row.date < windowStart || row.date > windowEnd) return false;
-      if (Math.abs(Math.abs(row.amount) - reclaim) > 1) return false;
       const hay = `${row.note || ""} ${row.category || ""}`.toLowerCase();
-      return (hay.includes("joint") && hay.includes("reclaim")) || hay.includes("household settlement");
-    });
-    return hits.length === 1 ? hits[0] : null;
+      if (!((hay.includes("joint") && hay.includes("reclaim")) || hay.includes("household settlement"))) return false;
+      const key = String(row.id || `${row.date}|${round2(Math.abs(row.amount))}|${hay}`);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if (!hits.length) return null;
+    const total = round2(hits.reduce((sum, row) => sum + Math.abs(row.amount), 0));
+    return {
+      rows: hits,
+      total,
+      remaining: round2(Math.max(reclaim - total, 0)),
+      complete: Math.abs(total - reclaim) <= 1,
+    };
   }
 
   function moneyChecklistView(autoState, hub, today, which, cards, expensesState) {
@@ -2629,10 +2676,16 @@
         label: "Reclaim combined and trip from the joint account, in one transfer",
         detail:
           `Combined ${formatMoney(combined)} + trip ${formatMoney(trip)}` +
-          (evidence ? ` · from the log, ${formatDayMonth(evidence.date)}` : ""),
+          (evidence && evidence.complete
+            ? ` · reclaimed, from the log · ${evidence.rows.map((row) => formatDayMonth(row.date)).join(", ")}`
+            : evidence
+              ? ` · ${formatMoney(evidence.total)} reclaimed, from the log · ${formatMoney(evidence.remaining)} left`
+              : ""),
         amount: reclaim,
-        done: Boolean(ticks.reclaim) || Boolean(evidence),
-        autoDone: Boolean(evidence),
+        done: Boolean(ticks.reclaim) || Boolean(evidence && evidence.complete),
+        autoDone: Boolean(evidence && evidence.complete),
+        reclaimed: evidence ? evidence.total : 0,
+        remaining: evidence ? evidence.remaining : reclaim,
       },
     ];
     return { ...base, found: true, steps, combined, trip, reclaim, owed, receivables };

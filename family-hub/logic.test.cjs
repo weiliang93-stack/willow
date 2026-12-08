@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208f/);
+  assert.match(html, /script\.js\?v=20261208g/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1850,4 +1850,60 @@ test("category planned vs actual: over, under, unplanned vs buffer, missing plan
   assert.equal(missing.rows[0].planned, undefined);
   const empty = logic.plannedVsActual([{ name: "Food", amount: 10 }], {});
   assert.equal(empty.available, false);
+});
+
+test("reclaim v2: split labelled transfers sum to auto-tick, partial shows remaining", () => {
+  const part = (id, date, amount) => ({
+    id, date, amount, category: "Transfer",
+    note: "Joint account reclaim instalment, auto-logged from email",
+  });
+  const split = logic.moneyChecklistView(
+    { excludedExpenses: [...AUTO.excludedExpenses, part("s1", "2026-12-03", 200), part("s2", "2026-12-05", 150.35)] },
+    {}, "2026-12-06", "last"
+  );
+  assert.equal(split.steps[1].done, true);
+  assert.equal(split.steps[1].autoDone, true);
+  assert.match(split.steps[1].detail, /reclaimed, from the log/);
+  assert.match(split.steps[1].detail, /3 Dec, 5 Dec/);
+  assert.equal(split.steps[1].remaining, 0);
+
+  const partial = logic.moneyChecklistView(
+    { excludedExpenses: [...AUTO.excludedExpenses, part("s1", "2026-12-03", 200)] },
+    {}, "2026-12-06", "last"
+  );
+  assert.equal(partial.steps[1].done, false);
+  assert.equal(partial.steps[1].autoDone, false);
+  assert.equal(partial.steps[1].reclaimed, 200);
+  assert.equal(partial.steps[1].remaining, 150.35);
+  assert.match(partial.steps[1].detail, /left/);
+
+  // Same row in both logs counts once, not twice.
+  const dup = part("s1", "2026-12-03", 350.35);
+  const both = logic.moneyChecklistView(
+    { excludedExpenses: [...AUTO.excludedExpenses, dup] },
+    {}, "2026-12-06", "last", undefined, { expenses: [dup] }
+  );
+  assert.equal(both.steps[1].autoDone, true);
+  assert.equal(both.steps[1].reclaimed, 350.35);
+});
+
+test("month-end checklist rolls Dec to Jan and stale unticked steps flag in Needs-you", () => {
+  assert.equal(logic.moneyChecklistView(AUTO, {}, "2027-01-01", "last").month, "2026-12");
+  assert.equal(logic.moneyChecklistView(AUTO, {}, "2027-01-01", "current").month, "2027-01");
+  assert.equal(logic.moneyChecklistView(AUTO, {}, "2026-12-31", "current").month, "2026-12");
+
+  const money = { autoState: AUTO, expensesState: null, cards: [] };
+  // 2 Dec: inside the 3-day grace, no flag. Current month never flags.
+  assert.equal(logic.needsAttention({}, "2026-12-02", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
+  // 3 Dec (month-end +3): both steps unticked, both flag, reclaim amount shown, first in list.
+  const staleAll = logic.needsAttention({}, "2026-12-03", 8, money);
+  const stale = staleAll.filter((i) => i.source === "moneyChecklist");
+  assert.equal(staleAll[0].source, "moneyChecklist");
+  assert.equal(stale.find((i) => i.id.endsWith("reclaim")).amount, 350.35);
+  assert.match(stale.find((i) => i.id.endsWith("reclaim")).subtitle, /350\.35/);
+  assert.deepEqual(stale.map((i) => i.id).sort(), ["month-end-2026-11-pay", "month-end-2026-11-reclaim"]);
+  // Ticked steps do not flag; no money context never flags.
+  const hub = { moneyChecklist: { months: { "2026-11": { pay: true, reclaim: true } }, settledIds: [] } };
+  assert.equal(logic.needsAttention(hub, "2026-12-03", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
+  assert.equal(logic.needsAttention({}, "2026-12-03").filter((i) => i.source === "moneyChecklist").length, 0);
 });
