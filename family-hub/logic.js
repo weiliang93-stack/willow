@@ -2932,37 +2932,51 @@
       });
   }
 
-  // Current and upcoming trips for the Calendar editor list, soonest
-  // first. Past trips drop off; invalid dates are left out rather
-  // than guessed at.
+  // Current and upcoming trips for the Trips tab list, soonest
+  // first. Past trips drop off here (tripsPageView keeps them in
+  // their own section); invalid dates are left out rather than
+  // guessed at.
+  function tripRowView(trip, today) {
+    const coverage = tripCoverage(trip);
+    return {
+      id: trip.id,
+      title: trip.title || "Trip",
+      place: tripPlace(trip),
+      start: trip.start,
+      end: trip.end,
+      range: `${formatDayMonth(trip.start)} – ${formatDayMonthYear(trip.end)}`,
+      nights: coverage.nights,
+      hotelStatus: coverage.hotelStatus,
+      gapLabel: coverage.gapLabel,
+      stayCount: coverage.stayCount,
+      flightCount: coverage.flightCount,
+      itineraryCount: tripItinerary(trip, today).length,
+      itinerary: itineraryByDay(trip, today),
+      subtitle:
+        coverage.hotelStatus === "tbc"
+          ? "Hotel to be confirmed"
+          : coverage.hotelStatus === "gap"
+            ? `Hotel gap ${coverage.gapLabel}`
+            : `${coverage.coveredNights} of ${coverage.nights} nights covered`,
+    };
+  }
+
   function tripsView(state, today) {
     return ((state && state.trips) || [])
       .filter((trip) => trip && trip.id && isValidIso(trip.start) && isValidIso(trip.end) && trip.end >= today)
       .sort((a, b) => a.start.localeCompare(b.start))
-      .map((trip) => {
-        const coverage = tripCoverage(trip);
-        return {
-          id: trip.id,
-          title: trip.title || "Trip",
-          place: tripPlace(trip),
-          start: trip.start,
-          end: trip.end,
-          range: `${formatDayMonth(trip.start)} – ${formatDayMonthYear(trip.end)}`,
-          nights: coverage.nights,
-          hotelStatus: coverage.hotelStatus,
-          gapLabel: coverage.gapLabel,
-          stayCount: coverage.stayCount,
-          flightCount: coverage.flightCount,
-          itineraryCount: tripItinerary(trip, today).length,
-          itinerary: itineraryByDay(trip, today),
-          subtitle:
-            coverage.hotelStatus === "tbc"
-              ? "Hotel to be confirmed"
-              : coverage.hotelStatus === "gap"
-                ? `Hotel gap ${coverage.gapLabel}`
-                : `${coverage.coveredNights} of ${coverage.nights} nights covered`,
-        };
-      });
+      .map((trip) => tripRowView(trip, today));
+  }
+
+  // Trips tab: current/upcoming soonest first, past trips most
+  // recent first. Same row shape both ways, itinerary included;
+  // booking refs are never part of a row.
+  function tripsPageView(state, today) {
+    const past = ((state && state.trips) || [])
+      .filter((trip) => trip && trip.id && isValidIso(trip.start) && isValidIso(trip.end) && trip.end < today)
+      .sort((a, b) => b.start.localeCompare(a.start))
+      .map((trip) => tripRowView(trip, today));
+    return { upcoming: tripsView(state, today), past };
   }
 
   const RENEWAL_KINDS = new Set(["renewal", "document", "bill", "subscription", "task", "professional", "car"]);
@@ -3063,6 +3077,7 @@
     itineraryByDay,
     validateTrip,
     tripsView,
+    tripsPageView,
     mapsLink,
     occursOn,
     effectiveKeyDate,
