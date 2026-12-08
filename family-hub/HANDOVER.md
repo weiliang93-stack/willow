@@ -433,12 +433,18 @@ past-due date cannot hide by living in a snapshot:
   subscription, professional, car, document or home (birthday, family,
   trip and unknown kinds are events that have passed, not actions);
 - past-due active insurance policies (`insurance.policies` nextDue
-  before today; cancelled policies never flag);
+  before today; cancelled policies never flag, and neither do
+  auto-paid ones — GIRO / MediSave / CPF in the sheet payment label
+  or an explicit `paymentMethod` deduct themselves, so their
+  effective nextDue rolls forward by frequency instead: yearly
+  12 months, anything else monthly, shown labelled "GIRO · auto");
 - past snapshot dates: MCST `home.mcst.nextDue`, car COE / road-tax /
   insurance end dates, and warranties whose `until` has passed
   (past childcare closures are events, not actions, and do not flag);
 - stale daily syncs: `fixedCosts`, `insurance` or `netWorth` whose
-  `asOf` (or `syncedAt`) is more than two days old;
+  `syncedAt` (preferred) or `asOf` is more than two days old.
+  Net-worth `asOf` is the Balances month column and lags by design,
+  so a net-worth block with only `asOf` gets a 35-day threshold;
 - a clinic roster or calendar schedule synced more than three days
   ago, and a WL telemedicine/work block synced inside a trip
   ("Telemedicine scheduled during <trip title>");
