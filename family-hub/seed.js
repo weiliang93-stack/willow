@@ -59,7 +59,6 @@ const FAMILY_HUB_SEED = {
     { id: "clinic-mon-wed-2027b", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Mondays and Wednesdays", notes: "Lina taxi", start: "2027-08-01", end: "2027-10-31" },
     { id: "clinic-tue-fri-2027b", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Tuesdays and Fridays", notes: "Lina taxi", start: "2027-11-01", end: "2028-01-31" },
     { id: "geneco-monthly", title: "Geneco electricity", rruleNote: "Monthly", kind: "bill" },
-    { id: "simba-monthly", title: "Simba mobile", rruleNote: "Monthly", kind: "bill" },
   ],
   // Clinic roster synced from the Inspire Medical Doctor calendar
   // (WL clinic / WL COVER standby / WL OVERSEAS). Null until the

@@ -167,12 +167,13 @@ test("money uses the combined household budget and keeps trip spend separate", (
   const byTitle = Object.fromEntries(summary.bills.map((bill) => [bill.id, bill]));
   assert.equal(byTitle["empress-renew"], undefined, "settled seed bill removed");
   assert.equal(byTitle["mcst-dec"].charge.amount, 70);
-  assert.equal(byTitle["grok-renew"].charge.amount, 31.98);
+  assert.equal(byTitle["grok-renew"], undefined, "cancelled seed bill excluded");
   assert.equal(byTitle["anya-cancer-renew"].charge, null);
   assert.equal(byTitle["anya-shield-renew"].charge, null);
   assert.equal(byTitle["icloud-renew"].charge, null);
   assert.equal(byTitle["geneco-monthly"].charge, null);
-  assert.equal(byTitle["simba-monthly"].charge, null);
+  assert.equal(byTitle["simba-monthly"], undefined, "Simba is personal, not a household bill");
+  assert.equal(seed.recurring.some((item) => /simba/i.test(`${item.id} ${item.title}`)), false, "simba absent from seed");
   assert.equal(logic.formatMoney(summary.budget), "S$3,502.78");
   assert.equal(logic.formatMoney(-2), "−S$2.00");
 });
@@ -477,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208h/);
+  assert.match(html, /script\.js\?v=20261208i/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1073,7 +1074,7 @@ test("bills: insurance and MCST snapshot included, deduped, monthly dayOfMonth d
   const summary = logic.summarizeMoney({ expenses: [] }, { excludedExpenses: [] }, "2026-12-07", hub);
   const titles = summary.bills.map((bill) => bill.title);
   assert.equal(titles.filter((title) => /Shield/.test(title)).length, 1, "insurance duplicate deduped");
-  assert.ok(titles.includes("Zhen Ling · Example health"));
+  assert.equal(titles.includes("Zhen Ling · Example health"), false, "adult insurance is personal, not a household bill");
   assert.equal(titles.filter((title) => /MCST/.test(title)).length, 1, "MCST snapshot deduped against key date");
   const geneco = summary.bills.find((bill) => bill.id === "geneco-monthly");
   assert.equal(geneco.date, null, "no due day invented");
@@ -1791,17 +1792,17 @@ test("schedule view reports owners; zero ZL blocks is graceful", () => {
 test("GIRO/MediSave insurance never flags overdue; manual still does", () => {
   const state = {
     insurance: { asOf: "2026-12-08", policies: [
-      { person: "Wei Liang", name: "Example rider", payment: "GIRO", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
-      { person: "Wei Liang", name: "Example shield", payment: "MediSave · GIRO", frequency: "yearly", nextDue: "2026-11-01", status: "active" },
-      { person: "Wei Liang", name: "Example manual", payment: "AMEX", frequency: "yearly", nextDue: "2026-12-04", status: "active" },
-      { person: "Wei Liang", name: "Example unknown", payment: "", frequency: "monthly", nextDue: "2026-12-01", status: "active" },
-      { person: "Wei Liang", name: "Example method", paymentMethod: "giro", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
+      { person: "Anya", name: "Example rider", payment: "GIRO", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
+      { person: "Anya", name: "Example shield", payment: "MediSave · GIRO", frequency: "yearly", nextDue: "2026-11-01", status: "active" },
+      { person: "Anya", name: "Example manual", payment: "AMEX", frequency: "yearly", nextDue: "2026-12-04", status: "active" },
+      { person: "Anya", name: "Example unknown", payment: "", frequency: "monthly", nextDue: "2026-12-01", status: "active" },
+      { person: "Anya", name: "Example method", paymentMethod: "giro", frequency: "monthly", nextDue: "2026-12-04", status: "active" },
     ] },
   };
   const flags = logic.needsAttention(state, "2026-12-08").filter((i) => i.source === "insurance");
   assert.deepEqual(flags.map((i) => i.title).sort(), [
-    "Wei Liang · Example manual",
-    "Wei Liang · Example unknown",
+    "Anya · Example manual",
+    "Anya · Example unknown",
   ]);
 });
 
@@ -1938,4 +1939,36 @@ test("month-end checklist rolls Dec to Jan and stale unticked steps flag in Need
   const hub = { moneyChecklist: { months: { "2026-11": { pay: true, reclaim: true } }, settledIds: [] } };
   assert.equal(logic.needsAttention(hub, "2026-12-03", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
   assert.equal(logic.needsAttention({}, "2026-12-03").filter((i) => i.source === "moneyChecklist").length, 0);
+});
+
+test("bills/needs-you: adult insurance and cancelled items excluded, child policy stays", () => {
+  const hub = {
+    keyDates: [
+      { id: "grok", title: "Grok Bot Premium ends (cancelled)", date: "2026-12-13", kind: "subscription" },
+      { id: "old-sub", title: "Example subscription", date: "2026-12-01", kind: "subscription", status: "cancelled" },
+    ],
+    insurance: { asOf: "2026-12-08", policies: [
+      { person: "Wei Liang", name: "Example cancer cover", category: "Health", frequency: "monthly", payment: "AMEX", nextDue: "2026-12-21", status: "active" },
+      { person: "Zhen Ling", name: "Example overdue cover", category: "Health", frequency: "monthly", payment: "AMEX", nextDue: "2026-12-01", status: "active" },
+      { person: "Anya", name: "Example hospitalisation", category: "Health", frequency: "yearly", payment: "GIRO", nextDue: "2026-12-29", status: "active" },
+      { person: "Anna", name: "Example future cover", category: "Health", frequency: "yearly", payment: "AMEX", nextDue: "2026-12-01", status: "active" },
+    ] },
+    recurring: [
+      { id: "geneco-monthly", title: "Geneco electricity", rruleNote: "Monthly", kind: "bill" },
+      { id: "simba-monthly", title: "Simba mobile", rruleNote: "Monthly", kind: "bill" },
+    ],
+    trips: [],
+  };
+  const bills = logic.summarizeMoney({ expenses: [] }, { excludedExpenses: [] }, "2026-12-08", hub).bills;
+  const titles = bills.map((bill) => bill.title);
+  assert.ok(titles.some((t) => /Anya/.test(t)), "Anya policy in bills");
+  assert.equal(titles.some((t) => /Wei Liang|Zhen Ling/.test(t)), false, "adult policies not in bills");
+  assert.equal(titles.some((t) => /Grok|Simba/.test(t)), false, "cancelled and Simba not in bills");
+  assert.ok(titles.includes("Geneco electricity"));
+  const needs = logic.needsAttention(hub, "2026-12-08");
+  assert.equal(needs.some((i) => /Zhen Ling|Grok|Example subscription/.test(i.title)), false, "adult/cancelled do not flag");
+  assert.ok(needs.some((i) => /Anna/.test(i.title)), "child manual overdue still flags");
+  // Docs insurance view keeps everyone.
+  const view = logic.insuranceView(hub.insurance, "2026-12-08");
+  assert.deepEqual(view.groups.map((g) => g.person), ["Wei Liang", "Zhen Ling", "Anya", "Anna"]);
 });
