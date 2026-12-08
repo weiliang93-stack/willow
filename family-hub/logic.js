@@ -804,6 +804,211 @@
     };
   }
 
+
+  // Full primary-calendar sync (Wei Liang's, plus Zhen Ling's once
+  // she shares hers): every event for the next 60 days, title + time
+  // only — no locations, attendees or descriptions ever reach the
+  // hub. Shape:
+  //   state.schedule = { syncedAt: ISO, from: "YYYY-MM-DD",
+  //     to: "YYYY-MM-DD", days: [{ date, blocks: [{ owner:
+  //     "WL" | "ZL", kind, title, start: "HH:MM" | null,
+  //     end: "HH:MM" | null, allDay: boolean }] }] }
+  // Kinds are display tags only (dots, pills, off-day): nothing is
+  // excluded except cancelled events and exact duplicates, which
+  // the sync drops. Expected volume at first sync (8 Dec 2026):
+  // 68 events / 60 days, 29 unique titles on the primary calendar.
+  const SCHEDULE_KINDS = new Set([
+    "telemed", "clinic", "cover", "work", "out", "family", "other",
+  ]);
+  const SCHEDULE_OWNERS = new Set(["WL", "ZL"]);
+  // Work kinds cancel an off day (Wei Liang's blocks only).
+  const SCHEDULE_WORK_KINDS = new Set(["telemed", "clinic", "cover", "work"]);
+
+  // Tag a calendar title for display. Never null: an untagged event
+  // is "other" and still shows. Order matters — telemedicine and
+  // clinic meeting before generic clinic, family before lunch so a
+  // family lunch is not an away block.
+  function tagScheduleTitle(title) {
+    const text = String(title || "");
+    if (/parkway.*telemed|telemed.*parkway/i.test(text)) return "telemed";
+    if (/\bFHG\b.*\bTM\b|fullerton/i.test(text)) return "telemed";
+    if (/\bWC\b.*\bTM\b|whitecoat/i.test(text)) return "telemed";
+    if (/telemedicine|telemed/i.test(text)) return "telemed";
+    if (/clinic meeting/i.test(text)) return "work";
+    if (/mob manning|reservist/i.test(text)) return "work";
+    if (/inspire.*cover|cover.*inspire/i.test(text)) return "cover";
+    if (/inspire medical|clinic at inspire/i.test(text)) return "clinic";
+    if (/family|zhen|anya|anna|wife|play date|o&g|antenatal/i.test(text)) return "family";
+    if (/badminton|open house|birthday party|lunch|dinner|gathering|\bparty\b/i.test(text)) return "out";
+    if (/meeting|conference|course|training|workshop/i.test(text)) return "work";
+    return "other";
+  }
+
+  // Titles sync as-is (shared login), except anything that looks
+  // like a booking reference/code or a phone number, which is
+  // stripped here and again in the sync helper. Flight numbers
+  // (two letters + up to four digits) are not refs and stay.
+  function stripScheduleTitle(title) {
+    let text = String(title || "");
+    // Labelled refs: "ref ABC123", "booking code: XYZ789", "PNR ...".
+    text = text.replace(
+      /\b(?:booking\s*(?:ref(?:erence)?|code|id)|ref(?:erence)?|confirmation(?:\s*(?:code|no\.?|number))?|pnr|code)\s*[:#]?\s*[A-Za-z0-9][A-Za-z0-9-]{3,}\b/gi,
+      " "
+    );
+    // Phone numbers: +65 XXXX XXXX, or a bare 8-digit SG number.
+    text = text.replace(/\+\d{1,3}[\s-]?\d{4}[\s-]?\d{4}\b/g, " ");
+    text = text.replace(/\b[689]\d{3}[\s-]?\d{4}\b/g, " ");
+    // Standalone codes: 6+ chars mixing letters and digits, all
+    // caps/digits (e.g. a booking ref pasted into the title).
+    text = text.replace(/\b(?=[A-Z0-9-]{6,}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]*\b/g, " ");
+    // Long digit runs (account / reference numbers).
+    text = text.replace(/\b\d{7,}\b/g, " ");
+    return text
+      .replace(/\(\s*\)|\[\s*\]/g, " ")
+      .replace(/\s*[-–—:]\s*$/g, "")
+      .replace(/^\s*[-–—:]\s*/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function scheduleTime(value) {
+    const text = String(value || "");
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? text : null;
+  }
+
+  // Normalised blocks for one date, deduped and sorted (all-day
+  // first, then start time, owner, title). Invalid blocks and
+  // cancelled events drop out; a missing owner means Wei Liang.
+  function scheduleBlocksOn(state, iso) {
+    const schedule = state && state.schedule;
+    if (!schedule || typeof schedule !== "object" || !Array.isArray(schedule.days)) return [];
+    const seen = new Set();
+    const blocks = [];
+    for (const day of schedule.days) {
+      if (!day || day.date !== iso || !Array.isArray(day.blocks)) continue;
+      for (const raw of day.blocks) {
+        if (!raw || typeof raw !== "object") continue;
+        if (String(raw.status || "").toLowerCase() === "cancelled") continue;
+        const title = stripScheduleTitle(raw.title);
+        if (!title) continue;
+        const owner = SCHEDULE_OWNERS.has(raw.owner) ? raw.owner : "WL";
+        const kind = SCHEDULE_KINDS.has(raw.kind) ? raw.kind : tagScheduleTitle(title);
+        const allDay = Boolean(raw.allDay) || (!raw.start && !raw.end);
+        const start = allDay ? null : scheduleTime(raw.start);
+        const end = allDay ? null : scheduleTime(raw.end);
+        const key = `${owner}|${title.toLowerCase()}|${start || ""}|${end || ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        blocks.push({ owner, kind, title, start, end, allDay });
+      }
+    }
+    return blocks.sort(
+      (a, b) =>
+        Number(b.allDay) - Number(a.allDay) ||
+        String(a.start || "").localeCompare(String(b.start || "")) ||
+        a.owner.localeCompare(b.owner) ||
+        a.title.localeCompare(b.title)
+    );
+  }
+
+  // Same freshness rule as the roster: synced within three days
+  // and, when iso is given, iso inside the synced from..to window.
+  function scheduleFresh(state, today, iso) {
+    const schedule = state && state.schedule;
+    if (!schedule || typeof schedule !== "object") return false;
+    const synced = String(schedule.syncedAt || "").slice(0, 10);
+    if (!isValidIso(synced) || !isValidIso(today)) return false;
+    if (diffDays(synced, today) > 3) return false;
+    if (iso != null) {
+      if (!isValidIso(schedule.from) || !isValidIso(schedule.to)) return false;
+      if (iso < schedule.from || iso > schedule.to) return false;
+    }
+    return true;
+  }
+
+  function scheduleView(state, today) {
+    const schedule = state && state.schedule;
+    if (!schedule || typeof schedule !== "object") return null;
+    const sync = syncAge(schedule.syncedAt, today);
+    const owners = new Set();
+    let blocks = 0;
+    for (const day of Array.isArray(schedule.days) ? schedule.days : []) {
+      for (const block of (day && day.blocks) || []) {
+        if (!block || typeof block !== "object") continue;
+        if (String(block.status || "").toLowerCase() === "cancelled") continue;
+        owners.add(SCHEDULE_OWNERS.has(block.owner) ? block.owner : "WL");
+        blocks += 1;
+      }
+    }
+    return {
+      from: isValidIso(schedule.from) ? schedule.from : "",
+      to: isValidIso(schedule.to) ? schedule.to : "",
+      syncedAt: schedule.syncedAt || "",
+      sync: sync ? { ...sync, stale: sync.days > 3 } : null,
+      fresh: scheduleFresh(state, today),
+      owners: [...owners].sort(),
+      blocks,
+    };
+  }
+
+  // Title similarity for dedupe against the Family calendar: same
+  // date plus identical normalised titles, one containing the
+  // other, or strong token overlap.
+  function scheduleTitleTokens(title) {
+    return new Set(
+      String(title || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+        .split(" ")
+        .filter((word) => word && word !== "s")
+    );
+  }
+
+  function scheduleTitlesSimilar(a, b) {
+    const left = scheduleTitleTokens(a);
+    const right = scheduleTitleTokens(b);
+    if (!left.size || !right.size) return false;
+    const shared = [...left].filter((word) => right.has(word)).length;
+    if (shared === left.size || shared === right.size) return true;
+    return shared / (left.size + right.size - shared) >= 0.67;
+  }
+
+  // Wei Liang's off day: the schedule is fresh and covers the
+  // date, he has no clinic/cover/telemedicine/other-work block,
+  // the roster (when fresh) has no clinic/cover, the rotation has
+  // no clinic day, and the family is not on a trip. Away/social
+  // blocks do not cancel it — off work but out still shows both.
+  // Zhen Ling's blocks never affect it.
+  function isOffDay(state, iso, today) {
+    const hub = state || {};
+    if (!isValidIso(iso) || !scheduleFresh(hub, today || sgToday(), iso)) return false;
+    const tripDay = (hub.trips || []).some(
+      (trip) =>
+        trip &&
+        isoOrEmpty(trip.start) &&
+        isoOrEmpty(trip.end) &&
+        trip.start <= iso &&
+        iso <= trip.end
+    );
+    if (tripDay) return false;
+    const rosterActive = rosterFresh(hub, today || sgToday(), iso);
+    const rosterDay = rosterActive ? rosterOn(hub, iso) : null;
+    if (rosterDay && rosterDay.kind !== "overseas") return false;
+    if (rosterDay && rosterDay.kind === "overseas") return false;
+    if (
+      !rosterActive &&
+      (hub.recurring || []).some(
+        (item) => item && /clinic/i.test(item.title || "") && occursOn(item, iso)
+      )
+    ) {
+      return false;
+    }
+    return !scheduleBlocksOn(hub, iso).some(
+      (block) => block.owner === "WL" && SCHEDULE_WORK_KINDS.has(block.kind)
+    );
+  }
+
   function eventsOn(state, iso, extras, today) {
     const events = [];
     const away = awayOnTrip(state, iso);
@@ -931,6 +1136,61 @@
         date: iso,
       });
     }
+    // Synced calendar blocks (Wei Liang, and Zhen Ling once hers is
+    // shared). Deduped here, at display time, so the agenda never
+    // doubles: clinic/cover copies yield to the roster (fresh
+    // roster owns clinic/cover; otherwise to a rotation clinic
+    // event already listed), blocks matching a Family calendar
+    // event that day yield to it, and the same event on both
+    // owners' calendars shows once (Wei Liang's copy). Away blocks
+    // are suppressed mid-trip; telemedicine/work blocks are not —
+    // Needs you flags those as trip conflicts instead.
+    const familyTitles = events
+      .filter((event) => event.source === "family")
+      .map((event) => event.title);
+    const clinicListed = events.some((event) => event.kind === "clinic");
+    const shownSchedule = [];
+    for (const block of scheduleBlocksOn(state, iso)) {
+      if (away && block.kind === "out") continue;
+      if (block.kind === "clinic" && (rosterActive || clinicListed)) continue;
+      if (block.kind === "cover" && rosterActive) continue;
+      if (familyTitles.some((title) => scheduleTitlesSimilar(title, block.title))) continue;
+      if (
+        shownSchedule.some(
+          (shown) =>
+            shown.title.toLowerCase() === block.title.toLowerCase() &&
+            shown.start === block.start &&
+            shown.end === block.end
+        )
+      ) {
+        continue;
+      }
+      shownSchedule.push(block);
+      const when = block.allDay
+        ? "All day"
+        : block.end
+          ? `${block.start}–${block.end}`
+          : String(block.start);
+      const kindLabel = {
+        telemed: "Telemedicine",
+        clinic: "Clinic",
+        cover: "Cover standby",
+        work: "Work",
+        out: "Out",
+        family: "Family",
+        other: "",
+      }[block.kind];
+      events.push({
+        id: `schedule:${iso}:${block.owner}:${block.title}:${block.start || ""}`,
+        source: "schedule",
+        sourceId: "schedule",
+        owner: block.owner,
+        title: block.title,
+        subtitle: kindLabel ? `${when} · ${kindLabel}` : when,
+        kind: block.kind,
+        date: iso,
+      });
+    }
     return events;
   }
 
@@ -1055,6 +1315,24 @@
         }
       }
     }
+    const schedule = state && state.schedule;
+    if (schedule && typeof schedule === "object") {
+      const stamp = String(schedule.syncedAt || "").slice(0, 10);
+      if (isValidIso(stamp)) {
+        const age = diffDays(stamp, today);
+        if (age > 3) {
+          out.push({
+            id: "sync-stale-schedule",
+            title: "Calendar sync is stale",
+            date: stamp,
+            kind: "task",
+            source: "sync",
+            daysOverdue: age - 3,
+            subtitle: `Last synced ${formatDayMonth(stamp)} · ${age} days ago`,
+          });
+        }
+      }
+    }
     return out;
   }
 
@@ -1134,6 +1412,30 @@
           ? `${formatDayMonth(trip.start)}–${formatDayMonth(trip.end)} · no stay booked yet`
           : `No stay ${coverage.gapLabel} · ${coverage.coveredNights} of ${coverage.nights} nights covered`,
       });
+    }
+
+    // Telemedicine/other work synced onto a trip day is a clash to
+    // resolve, not something to hide. Wei Liang's blocks only;
+    // away blocks mid-trip are simply suppressed in the agenda.
+    for (const trip of hub.trips || []) {
+      if (!trip || !isValidIso(trip.start) || !isValidIso(trip.end)) continue;
+      if (trip.end < today) continue;
+      for (let iso = trip.start > today ? trip.start : today; iso <= trip.end; iso = addDays(iso, 1)) {
+        for (const block of scheduleBlocksOn(hub, iso)) {
+          if (block.owner !== "WL") continue;
+          if (block.kind !== "telemed" && block.kind !== "work") continue;
+          items.push({
+            id: `schedule-trip-conflict-${iso}-${block.kind}`,
+            tripId: trip.id || "",
+            title: `${block.kind === "telemed" ? "Telemedicine" : "Work"} scheduled during ${trip.title || tripPlace(trip)}`,
+            date: iso,
+            kind: "task",
+            source: "schedule",
+            daysOverdue: 0,
+            subtitle: `${block.title} · ${formatWeekdayDayMonth(iso)}`,
+          });
+        }
+      }
     }
 
     const seen = new Set();
@@ -2366,6 +2668,13 @@
     rosterOn,
     rosterFresh,
     rosterView,
+    tagScheduleTitle,
+    stripScheduleTitle,
+    scheduleBlocksOn,
+    scheduleFresh,
+    scheduleView,
+    scheduleTitlesSimilar,
+    isOffDay,
     SG_PUBLIC_HOLIDAYS,
     publicHolidayOn,
     childcareClosedOn,

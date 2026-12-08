@@ -66,6 +66,10 @@ const FAMILY_HUB_SEED = {
   // first sync; the rotation recurring items above are the fallback
   // whenever the roster is absent, stale or out of range.
   roster: null,
+  // Full calendar sync (Wei Liang's primary calendar, plus Zhen
+  // Ling's once she shares hers): title + time only, next 60 days.
+  // Null until the first sync; see HANDOVER "Calendar schedule sync".
+  schedule: null,
   lists: [
     {
       id: "shopping",

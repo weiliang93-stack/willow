@@ -430,6 +430,9 @@ main {
 .pill.family { background: #e4eaf3; color: #3e5674; }
 .pill.home, .pill.bill { background: #f6e7d4; color: #8a5a2a; }
 .pill.note { background: #f0ebe3; color: var(--soft); }
+.pill.owner-wl { background: #3f6b4f; color: #fff; }
+.pill.owner-zl { background: #2c3b4d; color: #fff; }
+.pill.off-day { background: #e5f2e4; color: #3d6848; }
 
 .check-row input {
   appearance: none;
