@@ -33,12 +33,13 @@ gets "Not added yet", never a blank seeded hub.
 - `supabase/functions/family-calendar/` — on-demand Family calendar
   read. `parse.ts` turns the iCal feed into events;
   `node --experimental-strip-types --test supabase/functions/family-calendar/parse.test.ts`
-- `supabase/functions/sync-fixed-costs/` — daily one-way read of the
-  TeoLoh Fixed Monthly Expense table into `familyhub.state.fixedCosts`,
-  and of the Insurance tab into `familyhub.state.insurance`. Same run,
-  two keys. `node --experimental-strip-types --test supabase/functions/sync-fixed-costs/parse.test.ts supabase/functions/sync-fixed-costs/insurance.test.ts`
+- `supabase/functions/sync-fixed-costs/` — hourly one-way read of the
+  TeoLoh sheet into `familyhub.state.fixedCosts`, `.moneyPlanned`
+  (category plan), `.insurance` and `.netWorth` (incl. earmarked joint
+  funds + month movement). Same run, four keys, server-side only
+  (pg_cron → edge function, no Muse tokens). `node --experimental-strip-types --test supabase/functions/sync-fixed-costs/parse.test.ts supabase/functions/sync-fixed-costs/insurance.test.ts supabase/functions/sync-fixed-costs/networth.test.ts`
 - `shared/sync-fixed-costs.sql` — one-time `jsonb_set` helpers for those
-  two keys. No cron and no secrets.
+  four keys. No cron and no secrets.
 - `shared/familyhub-members.sql` — Zhen Ling login allow-list,
   documentation only until run by hand (see Adding Zhen Ling).
 
@@ -1210,10 +1211,20 @@ the other is still written, and the call returns an error.
 Apply that SQL once in the SQL editor before the first run. Then schedule
 the function the same way as the other sheet jobs: `POST` to
 `/functions/v1/sync-fixed-costs` with the existing webhook header, cron
-`0 21 * * *` UTC (about 05:00 Asia/Singapore). Add that cron in the
-dashboard or the SQL editor. Do not commit the statement or the secret.
-Deploy with `verify_jwt` off, same as the other sheet crons. This note
-does not deploy it.
+`0 * * * *` UTC (hourly). Add that cron in the dashboard or the SQL
+editor. Do not commit the statement or the secret. Deploy with
+`verify_jwt` off, same as the other sheet crons. This note does not
+deploy it.
+
+Hourly, server-side only (Loh, 8 Dec 2026): the schedule is pg_cron
+`net.http_post` to the edge function — deterministic data movement, no
+Muse agent, no tokens. A sheet edit shows in the hub within the hour;
+there is deliberately no Apps Script webhook. To move the existing
+daily job (`0 21 * * *` UTC) to hourly, alter it in place in the SQL
+editor — find its id with `select jobid, jobname, schedule from cron.job;`
+then `select cron.alter_job(<jobid>, schedule := '0 * * * *');` — do not
+add a second job, and do not change the command/headers. The function
+is idempotent, so frequency changes need no code change.
 
 Replace the whole object (fake numbers only):
 
@@ -1359,12 +1370,51 @@ Anya's childcare, `state.childcare`. Upcoming closures join key dates.
 ```
 
 Household net worth on Money, `state.netWorth`. The link text is "Open Balances sheet".
-Synced daily by `sync-fixed-costs` (same 05:00 SGT job as fixed costs and insurance)
+Synced hourly by `sync-fixed-costs` (same job as fixed costs, plan and insurance)
 from TeoLoh Financial Planning > Balances: the latest month column where all three
 blocks are filled and Overall Total matches their sum. `byPerson` is Wei Liang,
 Zhen Ling and Joint (each block's Total, CPF included). If no column passes, the
 previous figures stay. Written only through `set_familyhub_net_worth`
 (`shared/sync-fixed-costs.sql`); logs carry the date, never amounts.
+
+Under the total, the card shows month movement and earmarked joint
+funds (Household Ledger folded into the hub, 8 Dec 2026; the ledger
+Space is retired once this is verified live):
+
+```json
+{
+  "earmarked": {
+    "childInvestment": 2, "pregnancyFund": 1, "stupidFund": 1,
+    "travel": 8, "miscFund": 8, "jointTotal": 20, "bucketList": 95
+  },
+  "movement": { "amount": -3, "vsMonth": "2026-11-01" }
+}
+```
+
+Earmarked rows are read label-driven from the JOINT ACCOUNT block of
+the same Balances column (Child Investment / Pregnancy / Stupid /
+Travel / Misc; `jointTotal` is the block Total). `movement` is Overall
+Total minus the previous complete month column. `bucketList` is the
+latest `bucket_list_total` in the Household Ledger workbook, read only
+when the `HOUSEHOLD_LEDGER_SHEET_ID` function secret is set (tab from
+`HOUSEHOLD_LEDGER_TAB`, default `Data`; same service account needs
+reader access). Without that secret the previous `bucketList` on the
+row is preserved across runs, so a one-off hand seed survives hourly
+syncs. Any missing figure drops its row; no `earmarked` hides the
+section.
+
+Category planned vs actual sits on the Money category bars.
+`state.moneyPlanned` is synced hourly from Saving/Spending variable
+items, label-driven: `food` = Grocery + Empress Porridge, `transport`
+= Petrol + Clinic Taxi + Car cashcard, `bills` = Electricity/Water,
+`housekeeping` = HouseKeeping, `buffer` = Buffer row. Shape:
+`{ "source", "asOf", "syncedAt", "food", "transport", "bills",
+"housekeeping", "buffer" }`, written only through
+`set_familyhub_money_planned`. Actuals are the combined category
+totals; categories with no plan (Shopping, Health, anything else) are
+labelled unplanned and measured together against `buffer`. Fixed
+items stay out of both sides. No `moneyPlanned` = bars stay
+actual-only.
 
 ```json
 {

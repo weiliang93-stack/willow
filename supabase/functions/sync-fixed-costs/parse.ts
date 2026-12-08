@@ -110,3 +110,88 @@ export function parseFixedMonthlyExpense(grid: unknown[][], asOf: string): Fixed
     variableAllocations: summaries.variableAllocations as number,
   };
 }
+
+// Category planned figures from the same Saving/Spending grid, found by
+// label inside the Fixed Monthly Expense table (never fixed cells):
+//   food         = Grocery + Empress Porridge
+//   transport    = Petrol + Clinic Taxi + Car cashcard
+//   bills        = Electricity/Water
+//   housekeeping = HouseKeeping
+//   buffer       = Buffer row (unplanned categories measure against it)
+// A missing label throws, so the caller keeps the previous planned
+// figures; fixed costs themselves are parsed separately and still sync.
+export type MoneyPlannedSnapshot = {
+  source: "TeoLoh Financial Planning";
+  asOf: string;
+  syncedAt: string;
+  food: number;
+  transport: number;
+  bills: number;
+  housekeeping: number;
+  buffer: number;
+};
+
+const PLANNED_LABELS: [keyof Omit<MoneyPlannedSnapshot, "source" | "asOf" | "syncedAt">, RegExp[]][] = [
+  ["food", [/^grocery\b/, /^empress\b/]],
+  ["transport", [/^petrol\b/, /clinic taxi/, /cashcard/]],
+  ["bills", [/^electricity/]],
+  ["housekeeping", [/^house ?keeping\b/]],
+  ["buffer", [/^buffer$/]],
+];
+
+export function parseMoneyPlanned(grid: unknown[][], asOf: string, syncedAt: string): MoneyPlannedSnapshot {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("asOf must be YYYY-MM-DD");
+  const amounts = new Map<string, number>();
+  for (const row of grid) {
+    const cells = row || [];
+    for (let col = 0; col < cells.length; col++) {
+      const label = cellText(cells[col]).toLowerCase();
+      if (!label) continue;
+      for (const [key, patterns] of PLANNED_LABELS) {
+        for (const pattern of patterns) {
+          const slot = `${key}:${pattern.source}`;
+          if (pattern.test(label) && !amounts.has(slot)) {
+            const amount = amountToTheRight(cells, col);
+            if (amount !== null) amounts.set(slot, amount);
+          }
+        }
+      }
+    }
+  }
+  const planned = { source: "TeoLoh Financial Planning", asOf, syncedAt } as MoneyPlannedSnapshot;
+  for (const [key, patterns] of PLANNED_LABELS) {
+    let sum = 0;
+    for (const pattern of patterns) {
+      const value = amounts.get(`${key}:${pattern.source}`);
+      if (value === undefined) throw new Error(`planned ${key} is missing a row matching ${pattern}`);
+      sum += value;
+    }
+    planned[key] = Math.round(sum * 100) / 100;
+  }
+  return planned;
+}
+
+// Bucket List total from the Household Ledger workbook: a header row
+// carrying a bucket_list_total column; the latest (last) row with a
+// number in that column wins. Returns null when the column or any
+// value is absent, so the caller can preserve the previous figure.
+export function parseBucketList(grid: unknown[][]): number | null {
+  let col = -1;
+  let headerRow = -1;
+  for (let r = 0; r < grid.length; r++) {
+    const cells = grid[r] || [];
+    const found = cells.findIndex((c) => cellText(c).toLowerCase().replace(/\s+/g, "_") === "bucket_list_total");
+    if (found >= 0) {
+      col = found;
+      headerRow = r;
+      break;
+    }
+  }
+  if (col < 0) return null;
+  let latest: number | null = null;
+  for (let r = headerRow + 1; r < grid.length; r++) {
+    const value = asNumber((grid[r] || [])[col]);
+    if (value !== null) latest = value;
+  }
+  return latest === null ? null : Math.round(latest * 100) / 100;
+}

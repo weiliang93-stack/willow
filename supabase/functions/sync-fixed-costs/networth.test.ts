@@ -30,8 +30,11 @@ function grid(): unknown[][] {
     ["", "Total", 262, 262, 272.505, 0],
     [],
     ["", "Updated On", OCT, NOV, DEC, JAN],
-    ["JOINT ACCOUNT", "Child Investment", 20, 20, 20, ""],
-    ["", "Misc Fund", "", 4, 5, ""],
+    ["JOINT ACCOUNT", "Child Investment", 2, 2, 2, ""],
+    ["", "Pregnancy Fund", 1, 1, 1, ""],
+    ["", "Stupid Fund", 1, 1, 1, ""],
+    ["", "Travel", 8, 8, 8, ""],
+    ["", "Misc Fund", 8, 12, 13, ""],
     ["", "Total", 20, 24, 25, 0],
     [],
     ["Overall Total", "", 398, 413, 435.505, 0],
@@ -64,14 +67,14 @@ test("a month where Wei Liang's inputs are not all filled is skipped", () => {
 
 test("a month whose Overall Total disagrees with the blocks is skipped", () => {
   const g = grid();
-  g[23][4] = 999;
+  g[26][4] = 999;
   assert.equal(parseNetWorth(g, URL, AT).asOf, "2026-11-01");
 });
 
 test("formatted strings are read as numbers", () => {
   const g = grid();
   g[9][4] = "$138";
-  g[23][4] = "$435.505";
+  g[26][4] = "$435.505";
   assert.equal(parseNetWorth(g, URL, AT).total, 435.51);
 });
 
@@ -82,4 +85,15 @@ test("missing block or no usable column throws, so nothing is written", () => {
   assert.throws(() => parseNetWorth(z, URL, AT), /no complete month/);
   const noOverall = grid().filter((row) => (row as unknown[])[0] !== "Overall Total");
   assert.throws(() => parseNetWorth(noOverall, URL, AT), /Overall Total/);
+});
+
+test("earmarked joint funds and month movement from the same column", () => {
+  const snap = parseNetWorth(grid(), URL, AT);
+  assert.deepEqual(snap.earmarked, {
+    childInvestment: 2, pregnancyFund: 1, stupidFund: 1,
+    travel: 8, miscFund: 13, jointTotal: 25, bucketList: null,
+  });
+  // Dec overall 435.505 vs Nov 413.
+  assert.equal(snap.movement.amount, 22.51);
+  assert.equal(snap.movement.vsMonth, "2026-11-01");
 });

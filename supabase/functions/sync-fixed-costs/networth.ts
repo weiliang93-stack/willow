@@ -15,13 +15,39 @@
 // so the hub keeps its previous figures. Amounts are rounded to cents.
 
 export type NetWorthPerson = { name: string; amount: number };
+// Earmarked joint funds, read label-driven from the JOINT ACCOUNT block
+// of the same Balances column as the net-worth total. bucketList comes
+// from the Household Ledger workbook (see index.ts); parseNetWorth
+// leaves it null and the caller fills or preserves it.
+export type EarmarkedFunds = {
+  childInvestment: number | null;
+  pregnancyFund: number | null;
+  stupidFund: number | null;
+  travel: number | null;
+  miscFund: number | null;
+  jointTotal: number | null;
+  bucketList: number | null;
+};
 export type NetWorthSnapshot = {
   asOf: string;
   total: number;
   byPerson: NetWorthPerson[];
+  earmarked: EarmarkedFunds;
+  // Change in Overall Total vs the previous complete month column;
+  // vsMonth is that column's date (YYYY-MM-DD). Null when there is no
+  // earlier complete column.
+  movement: { amount: number; vsMonth: string } | null;
   sourceUrl: string;
   syncedAt: string;
 };
+
+const EARMARKED_LABELS: [keyof EarmarkedFunds, string[]][] = [
+  ["childInvestment", ["child investment"]],
+  ["pregnancyFund", ["pregnancy", "pregnancy fund"]],
+  ["stupidFund", ["stupid", "stupid fund"]],
+  ["travel", ["travel", "travel fund"]],
+  ["miscFund", ["misc", "misc fund"]],
+];
 
 type Grid = unknown[][];
 
@@ -95,6 +121,7 @@ export function parseNetWorth(grid: Grid, sourceUrl: string, syncedAt: string): 
   if (overallRow < 0) throw new Error('no "Overall Total" row on the Balances tab');
 
   const width = Math.max(0, ...grid.map((row) => (row || []).length));
+  const complete: { col: number; date: number }[] = [];
   let best: { col: number; date: number } | null = null;
   for (let c = 2; c < width; c++) {
     const date = num(cell(grid, wl.header, c));
@@ -107,15 +134,43 @@ export function parseNetWorth(grid: Grid, sourceUrl: string, syncedAt: string): 
     if (overall == null) continue;
     const sum = (totals as number[]).reduce((a, b) => a + b, 0);
     if (Math.abs(sum - overall) > 1) continue;
+    complete.push({ col: c, date });
     if (!best || date > best.date) best = { col: c, date };
   }
   if (!best) throw new Error("no complete month column on the Balances tab");
 
   const byPerson = blocks.map((b) => ({ name: b.name, amount: round2(num(cell(grid, b.total, best!.col)) as number) }));
+  const total = round2(num(cell(grid, overallRow, best.col)) as number);
+  const previous = complete.filter((c) => c.date < best!.date).sort((a, b) => b.date - a.date)[0];
+  const movement = previous
+    ? {
+      amount: round2(total - (num(cell(grid, overallRow, previous.col)) as number)),
+      vsMonth: serialToISO(previous.date),
+    }
+    : null;
+  const joint = blocks[2];
+  const earmarked = {
+    childInvestment: null,
+    pregnancyFund: null,
+    stupidFund: null,
+    travel: null,
+    miscFund: null,
+    jointTotal: round2(num(cell(grid, joint.total, best.col)) as number),
+    bucketList: null,
+  } as EarmarkedFunds;
+  for (const [key, labels] of EARMARKED_LABELS) {
+    const row = labels.map((label) => joint.rows[label]).find((r) => r !== undefined);
+    if (row !== undefined) {
+      const value = num(cell(grid, row, best.col));
+      earmarked[key] = value === null ? null : round2(value);
+    }
+  }
   return {
     asOf: serialToISO(best.date),
-    total: round2(num(cell(grid, overallRow, best.col)) as number),
+    total,
     byPerson,
+    earmarked,
+    movement,
     sourceUrl,
     syncedAt,
   };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFixedMonthlyExpense } from "./parse.ts";
+import { parseBucketList, parseFixedMonthlyExpense, parseMoneyPlanned } from "./parse.ts";
 
 // Layout copied from the 22 Nov 2026 Saving/Spending tab: the table is
 // mid-grid, Buffer sits between Total and the summaries, and the Total
@@ -29,7 +29,7 @@ const SNAPSHOT_ROWS: unknown[][] = [
   ["", "", "Empress Porridge Dinner (WL Solitaire)", 766],
   ["", "", "Pest Control", 49],
   ["", "", "Total", 5899.22],
-  ["", "", "Buffer", 100],
+  ["", "", "Buffer", 40],
   ["", "", "Monthly contribution", 6500],
   ["", "", "Household fixed costs", 2997.22],
   ["", "", "Variable allocations", 2902],
@@ -95,4 +95,27 @@ test("fails when an item has no amount", () => {
     ["Variable allocations", 6],
   ];
   assert.throws(() => parseFixedMonthlyExpense(grid, "2026-01-15"), /Amount missing for Example rent/);
+});
+
+test("category planned figures are label-driven sums of variable items", () => {
+  const planned = parseMoneyPlanned(SNAPSHOT_ROWS, "2026-11-22", "2026-11-22T05:00:00+08:00");
+  assert.equal(planned.food, 1266);
+  assert.equal(planned.transport, 1060);
+  assert.equal(planned.bills, 350);
+  assert.equal(planned.housekeeping, 226);
+  assert.equal(planned.buffer, 40);
+  const missing = SNAPSHOT_ROWS.filter((row) => !String(row[2]).startsWith("Petrol"));
+  assert.throws(() => parseMoneyPlanned(missing, "2026-11-22", AT), /planned transport/);
+});
+const AT = "2026-11-22T05:00:00+08:00";
+
+test("bucket list reads the latest bucket_list_total value", () => {
+  const grid = [
+    ["month", "bucket_list_total", "other"],
+    ["2026-10", 90, 1],
+    ["2026-11", 95, 2],
+    ["2026-12", "", 3],
+  ];
+  assert.equal(parseBucketList(grid), 95);
+  assert.equal(parseBucketList([["month", "other"], ["2026-11", 1]]), null);
 });

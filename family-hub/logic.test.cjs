@@ -445,7 +445,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261208d/);
+  assert.match(html, /script\.js\?v=20261208e/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1801,4 +1801,51 @@ test("net worth staleness uses syncedAt, monthly threshold without it", () => {
   assert.equal(logic.needsAttention(trulyStale, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 1);
   const deadSync = { netWorth: { asOf: "2026-12-01", syncedAt: "2026-11-20T21:00:00.000Z", total: 1 } };
   assert.equal(logic.needsAttention(deadSync, "2026-12-08").filter((i) => i.id === "sync-stale-netWorth").length, 1);
+});
+
+test("net worth earmarked funds and movement view, missing data hides rows", () => {
+  const view = logic.netWorthView({
+    asOf: "2026-12-01", total: 1000, byPerson: [{ name: "Joint", amount: 100 }],
+    earmarked: { childInvestment: 20, pregnancyFund: 9, stupidFund: 1, travel: 18, miscFund: 8, jointTotal: 56, bucketList: 95 },
+    movement: { amount: -25.5, vsMonth: "2026-11-01" },
+  }, "2026-12-08");
+  assert.deepEqual(view.earmarked.map((r) => r.label),
+    ["Child Investment", "Pregnancy Fund", "Stupid Fund", "Travel", "Misc Fund", "Joint Total", "Bucket List"]);
+  assert.equal(view.earmarked[6].amount, 95);
+  assert.equal(view.movement.amount, -25.5);
+  assert.equal(view.movement.down, true);
+  assert.equal(view.movement.up, false);
+  const up = logic.netWorthView({ total: 1, movement: { amount: 3, vsMonth: "2026-11-01" } }, "2026-12-08");
+  assert.equal(up.movement.up, true);
+  assert.deepEqual(up.earmarked, []);
+  const bare = logic.netWorthView({ total: 1, earmarked: { travel: null, bucketList: "x" } }, "2026-12-08");
+  assert.deepEqual(bare.earmarked, []);
+  assert.equal(bare.movement, null);
+});
+
+test("category planned vs actual: over, under, unplanned vs buffer, missing plan", () => {
+  const planned = { asOf: "2026-12-08", food: 100, transport: 50, bills: 30, housekeeping: 20, buffer: 40 };
+  const view = logic.plannedVsActual(
+    [{ name: "Food", amount: 130 }, { name: "Transport", amount: 40 }, { name: "Shopping", amount: 55 }, { name: "Health", amount: 10 }],
+    planned
+  );
+  assert.equal(view.available, true);
+  const food = view.rows.find((r) => r.name === "Food");
+  assert.equal(food.planned, 100);
+  assert.equal(food.diff, 30);
+  assert.equal(food.over, true);
+  const transport = view.rows.find((r) => r.name === "Transport");
+  assert.equal(transport.diff, -10);
+  assert.equal(transport.over, false);
+  // Planned categories with no spend still appear at zero.
+  assert.equal(view.rows.find((r) => r.name === "Bills").amount, 0);
+  assert.equal(view.rows.find((r) => r.name === "Housekeeping").diff, -20);
+  assert.equal(view.unplanned.total, 65);
+  assert.equal(view.unplanned.diff, 25);
+  assert.equal(view.unplanned.over, true);
+  const missing = logic.plannedVsActual([{ name: "Food", amount: 10 }], null);
+  assert.equal(missing.available, false);
+  assert.equal(missing.rows[0].planned, undefined);
+  const empty = logic.plannedVsActual([{ name: "Food", amount: 10 }], {});
+  assert.equal(empty.available, false);
 });
