@@ -1428,22 +1428,68 @@
   // only), past-due active insurance, past snapshot dates (MCST, car,
   // warranties), stale daily syncs, and hotel gaps on trips starting
   // within 90 days. Deduped across sources, oldest/most urgent first.
-  // Developmental milestone catalogue by age band (months). Generic
-  // CDC-style items, plain labels — a prompt list for the parents,
-  // not a clinical record. Stored ticks match a catalogue item by
-  // catalogueId, by stable id, or by normalised text, so the
-  // starter items already in live state migrate without losing
-  // their ticks. A ticked item with no doneOn keeps no date —
-  // achieved dates are never invented.
+  // Developmental milestone catalogue by age band (months), from
+  // the HPB Child Health Booklet developmental checklists (Denver
+  // Developmental Screening Test, Singapore): each item sits in
+  // the first band at or after the booklet age by which 90% of
+  // Singapore children achieve it (see HANDOVER for the per-item
+  // ages and edition). Plain labels — a prompt list for the
+  // parents, not a clinical record. Stored ticks match a
+  // catalogue item by catalogueId, stable id, normalised text, or
+  // a legacy alias (the pre-HPB starter labels), so existing
+  // ticks migrate without breaking. A ticked item with no doneOn
+  // keeps no date — achieved dates are never invented.
   const MILESTONE_CATALOGUE = [
-    { months: 6, items: ["Sits steadily on her own", "Rolls both ways", "Babbles back and forth", "Passes a toy from hand to hand"] },
-    { months: 9, items: ["Crawls and cruises furniture", "Pulls to stand", "Picks up small food with thumb and finger", "Waves bye-bye"] },
-    { months: 12, items: ["First clear words", "Walking independently", "Stacks 2 blocks", "Scribbles with a crayon", "Puts objects into a container"] },
-    { months: 15, items: ["Walks well on her own", "Says 3 or more words besides mama/dada", "Drinks from a cup with some spilling", "Points to ask for something"] },
-    { months: 18, items: ["Runs stiffly", "Says 10 or more words", "Stacks 4 blocks", "Feeds herself with a spoon", "Copies household chores"] },
-    { months: 24, items: ["Kicks a ball", "Puts 2 words together", "Stacks 6 blocks", "Turns book pages one at a time", "Runs well without falling often"] },
-    { months: 30, items: ["Jumps with both feet", "Names pictures in a book", "Turns a doorknob", "Plays alongside other children"] },
-    { months: 36, items: ["Pedals a tricycle", "Speaks in 3-word sentences", "Copies a circle", "Takes turns in games", "Climbs well"] },
+    { months: 6, items: ["Laughs out loud", "Rolls over", "Gets excited at an attractive toy", "Looks at small objects like a raisin", "Bears weight on legs when held"] },
+    { months: 9, items: [
+      { text: "Sits alone without support", aliases: ["Sits steadily on her own", "ms-6-sits-steadily-on-her-own"] },
+      "Passes a cube from hand to hand",
+      "Turns towards a sound",
+      "Works for a toy out of reach",
+    ] },
+    { months: 12, items: [
+      "Waves bye-bye",
+      "Claps hands",
+      { text: "Pulls to stand", aliases: ["Crawls and cruises furniture", "ms-9-crawls-and-cruises-furniture", "ms-9-pulls-to-stand"] },
+      "Picks up small things with thumb and finger",
+      "Says single syllables like ba, da",
+      "Bangs two blocks together",
+    ] },
+    { months: 15, items: [
+      { text: "Indicates wants by pointing or gestures", aliases: ["Points to ask for something", "ms-15-points-to-ask-for-something"] },
+      "Pincer grasp (thumb and index fingertips)",
+      { text: "Says Papa/Mama specifically", aliases: ["First clear words", "ms-12-first-clear-words"] },
+      "Stands alone",
+    ] },
+    { months: 18, items: [
+      "Stoops to pick up a toy",
+      { text: "Walks well with good balance", aliases: ["Walking independently", "Walks well on her own", "ms-12-walking-independently", "ms-15-walks-well-on-her-own"] },
+      { text: "Scribbles", aliases: ["Scribbles with a crayon", "ms-12-scribbles-with-a-crayon"] },
+      { text: "Copies household activities", aliases: ["Copies household chores", "ms-18-copies-household-chores"] },
+      { text: "Builds a tower of 2 cubes", aliases: ["Stacks 2 blocks", "ms-12-stacks-2-blocks"] },
+      { text: "Drinks from a cup", aliases: ["Drinks from a cup with some spilling", "ms-15-drinks-from-a-cup-with-some-spilling"] },
+    ] },
+    { months: 24, items: [
+      { text: "Says 3 words other than Papa/Mama", aliases: ["Says 3 or more words besides mama/dada", "ms-15-says-3-or-more-words-besides-mama-dada"] },
+      "Walks up steps",
+      { text: "Uses a spoon to feed herself", aliases: ["Feeds herself with a spoon", "ms-18-feeds-herself-with-a-spoon"] },
+      { text: "Builds a tower of 4 cubes", aliases: ["Stacks 4 blocks", "ms-18-stacks-4-blocks"] },
+      "Removes a garment",
+    ] },
+    { months: 30, items: [
+      "Plays imaginatively, like combing a doll's hair",
+      "Walks down steps",
+      { text: "Kicks a ball forward", aliases: ["Kicks a ball", "ms-24-kicks-a-ball"] },
+      { text: "Combines 2 words", aliases: ["Puts 2 words together", "ms-24-puts-2-words-together"] },
+      { text: "Builds a tower of 6 cubes", aliases: ["Stacks 6 blocks", "ms-24-stacks-6-blocks"] },
+      { text: "Names 2 pictures", aliases: ["Names pictures in a book", "ms-30-names-pictures-in-a-book"] },
+    ] },
+    { months: 36, items: [
+      { text: "Jumps up with both feet", aliases: ["Jumps with both feet", "ms-30-jumps-with-both-feet"] },
+      "Puts on clothing",
+      "Builds a tower of 8 cubes",
+      "Names 4 pictures",
+    ] },
   ];
 
   function milestoneSlug(text) {
@@ -1453,8 +1499,10 @@
   function milestoneCatalogueItems() {
     const out = [];
     for (const band of MILESTONE_CATALOGUE) {
-      for (const text of band.items) {
-        out.push({ id: `ms-${band.months}-${milestoneSlug(text)}`, text, months: band.months });
+      for (const entry of band.items) {
+        const text = typeof entry === "string" ? entry : entry.text;
+        const aliases = typeof entry === "string" ? [] : entry.aliases || [];
+        out.push({ id: `ms-${band.months}-${milestoneSlug(text)}`, text, months: band.months, aliases });
       }
     }
     return out;
@@ -1475,6 +1523,10 @@
     for (const item of catalogue) {
       byKey.set(item.id, item);
       byKey.set(milestoneSlug(item.text), item);
+      for (const alias of item.aliases || []) {
+        byKey.set(alias, item);
+        byKey.set(milestoneSlug(alias), item);
+      }
     }
     const matched = new Map(); // catalogue id -> stored row
     const custom = [];

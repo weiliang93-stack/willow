@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209c/);
+  assert.match(html, /script\.js\?v=20261209d/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1985,12 +1985,17 @@ test("milestones: age bands, migration, achieved, prompts", () => {
       { id: "c1", text: "Claps hands", done: true, doneOn: "2026-12-01" },
     ],
   };
-  // At 12 months + a few days: 12mo band current, 15mo upcoming.
+  // At 12 months + a few days: HPB 12mo band current, 15mo upcoming.
+  // Legacy labels migrate via aliases but keep their stored text:
+  // "First clear words" is the unticked 15mo Papa/Mama item and
+  // "Walking independently" the unticked 18mo walks-well item, so
+  // neither is current at 12 months.
   const view = logic.milestoneView(kid, "2026-12-09");
   const currentTexts = view.current.map((i) => i.text);
-  assert.ok(currentTexts.includes("First clear words"));
-  assert.ok(currentTexts.includes("Walking independently"));
-  assert.ok(currentTexts.includes("Stacks 2 blocks"), "unticked catalogue item appears by age");
+  assert.equal(currentTexts.includes("First clear words"), false, "Papa/Mama specifically is a 15mo HPB item");
+  assert.equal(currentTexts.includes("Walking independently"), false, "walks well is an 18mo HPB item");
+  assert.ok(currentTexts.includes("Waves bye-bye"), "unticked catalogue item appears by age");
+  assert.ok(view.upcoming.map((i) => i.text).includes("First clear words"), "legacy unticked row previews in its HPB band");
   assert.equal(currentTexts.includes("Sits steadily on her own"), false, "ticked leaves main list");
   assert.ok(view.upcoming.length && view.upcoming.every((i) => i.months === 15), "next band preview only");
   // Migration: starter ticks preserved in Achieved, no invented dates.
@@ -2015,6 +2020,11 @@ test("milestones: age bands, migration, achieved, prompts", () => {
   assert.ok(later.length >= 1 && later.length <= 2, "capped at 2");
   assert.match(later[0].title, /^Anya: .+ yet\?$/);
   assert.equal(later[0].childId, "anya");
+  // HPB catalogue: bands and counts, source line in the UI.
+  assert.deepEqual(logic.MILESTONE_CATALOGUE.map((b) => b.months), [6, 9, 12, 15, 18, 24, 30, 36]);
+  for (const band of logic.MILESTONE_CATALOGUE) assert.ok(band.items.length >= 4 && band.items.length <= 6);
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(script, /Based on HPB Child Health Booklet developmental checklists \(90% of Singapore children by this age\)/);
 });
 
 test("Trips tab: nav order, Kids has no trip section, home/calendar link through", () => {

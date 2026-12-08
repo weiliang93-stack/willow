@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209c";
+const APP_VERSION = "20261209d";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -1360,7 +1360,7 @@ function milestonesHtml(day, kid) {
         "milestone"
       )}</details>`
     : "";
-  return `<div class="card list-card">${current}${upcoming}${inlineAdd("milestone", "", "Add a milestone")}${achieved}</div>`;
+  return `<div class="card list-card">${current}${upcoming}${inlineAdd("milestone", "", "Add a milestone")}${achieved}<p class="milestone-source">Based on HPB Child Health Booklet developmental checklists (90% of Singapore children by this age) — not a clinical record.</p></div>`;
 }
 
 function bornChildHtml(day, kid) {
