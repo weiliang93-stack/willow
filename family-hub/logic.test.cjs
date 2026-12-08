@@ -1893,13 +1893,17 @@ test("month-end checklist rolls Dec to Jan and stale unticked steps flag in Need
   assert.equal(logic.moneyChecklistView(AUTO, {}, "2026-12-31", "current").month, "2026-12");
 
   const money = { autoState: AUTO, expensesState: null, cards: [] };
-  // 6 Dec: November ended 6 days ago, too early to flag.
-  assert.equal(logic.needsAttention({}, "2026-12-06", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
-  // 9 Dec: both steps unticked, both flag.
-  const stale = logic.needsAttention({}, "2026-12-09", 8, money).filter((i) => i.source === "moneyChecklist");
+  // 2 Dec: inside the 3-day grace, no flag. Current month never flags.
+  assert.equal(logic.needsAttention({}, "2026-12-02", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
+  // 3 Dec (month-end +3): both steps unticked, both flag, reclaim amount shown, first in list.
+  const staleAll = logic.needsAttention({}, "2026-12-03", 8, money);
+  const stale = staleAll.filter((i) => i.source === "moneyChecklist");
+  assert.equal(staleAll[0].source, "moneyChecklist");
+  assert.equal(stale.find((i) => i.id.endsWith("reclaim")).amount, 350.35);
+  assert.match(stale.find((i) => i.id.endsWith("reclaim")).subtitle, /350\.35/);
   assert.deepEqual(stale.map((i) => i.id).sort(), ["month-end-2026-11-pay", "month-end-2026-11-reclaim"]);
   // Ticked steps do not flag; no money context never flags.
   const hub = { moneyChecklist: { months: { "2026-11": { pay: true, reclaim: true } }, settledIds: [] } };
-  assert.equal(logic.needsAttention(hub, "2026-12-09", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
-  assert.equal(logic.needsAttention({}, "2026-12-09").filter((i) => i.source === "moneyChecklist").length, 0);
+  assert.equal(logic.needsAttention(hub, "2026-12-03", 8, money).filter((i) => i.source === "moneyChecklist").length, 0);
+  assert.equal(logic.needsAttention({}, "2026-12-03").filter((i) => i.source === "moneyChecklist").length, 0);
 });

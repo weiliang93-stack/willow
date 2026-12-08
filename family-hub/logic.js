@@ -1515,14 +1515,14 @@
       }
     }
 
-    // Month-end checklist left unticked more than 7 days after the
+    // Month-end checklist left unticked from 3 days after the
     // month ended (last month only, never the current month). Only
     // judged when the expense log is loaded, so a derived reclaim
     // tick is honoured and an unread log never false-flags.
     if (money && money.autoState) {
       const view = moneyChecklistView(money.autoState, hub, today, "last", money.cards, money.expensesState);
       const monthEnd = addDays(`${view.month}-01`, 32).slice(0, 8) + "01";
-      if (view.found && diffDays(monthEnd, today) > 7) {
+      if (view.found && diffDays(monthEnd, today) + 1 >= 3) {
         for (const step of view.steps) {
           if (step.done) continue;
           items.push({
@@ -1532,9 +1532,10 @@
             kind: "task",
             source: "moneyChecklist",
             daysOverdue: diffDays(monthEnd, today),
-            subtitle: step.id === "reclaim" && step.remaining > 0 && step.reclaimed > 0
-              ? `${formatMoney(step.remaining)} left to reclaim`
-              : overdueLabel(diffDays(monthEnd, today)),
+            amount: step.id === "reclaim" ? step.remaining : null,
+            subtitle: step.id === "reclaim"
+              ? `${formatMoney(step.remaining)} to reclaim from the joint account`
+              : "Pay the card bills from your own account",
           });
         }
       }
@@ -1542,7 +1543,11 @@
 
     const seen = new Set();
     return items
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .sort((a, b) =>
+        (a.source === "moneyChecklist" ? 0 : 1) - (b.source === "moneyChecklist" ? 0 : 1) ||
+        String(a.date).localeCompare(String(b.date)) ||
+        String(a.title).localeCompare(String(b.title))
+      )
       .filter((item) => {
         const key = needsDedupeKey(item);
         if (seen.has(key)) return false;
@@ -1612,7 +1617,11 @@
     const extra = upcomingReminders(state, today, 120).filter((item) => !agendaIds.has(item.id));
     return hub
       .concat(renewals, extra)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.title).localeCompare(String(b.title)))
+      .sort((a, b) =>
+        (a.source === "moneyChecklist" ? 0 : 1) - (b.source === "moneyChecklist" ? 0 : 1) ||
+        String(a.date).localeCompare(String(b.date)) ||
+        String(a.title).localeCompare(String(b.title))
+      )
       .slice(0, limit || 8);
   }
 

@@ -393,10 +393,12 @@ left, unticked; an over-matching total is ambiguous and also
 never ticks. Combined/trip/wife_personal rows never count as
 evidence, and the same row in both logs counts once. Convention:
 when a reclaim transfer is logged, its note must say "joint
-account reclaim". A hand tick always wins. If last month's pay or
-reclaim step is still unticked more than 7 days after the month
-ended, Needs you flags it (only judged when the expense log
-loaded, so a derived tick is honoured). Below it,
+account reclaim". A hand tick always wins. From 3 days after
+month end, last month's unticked pay and reclaim steps each sit
+prominently at the top of Needs you (reclaim with its amount),
+tappable through to the Money tab checklist; the current month
+never flags, and hand/derived ticks never flag. Only judged when
+the expense log loaded, so a derived tick is honoured. Below it,
 **Money owed by Zhen Ling** auto-nets (`moneyChecklistView` in
 `logic.js`, called with `expensesState.cards`). Only positive
 `type === "wife_personal"` charges whose `cardId` is in the expense

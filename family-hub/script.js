@@ -1024,6 +1024,7 @@ function dateButton(item, long) {
   const inner = `<i class="dot" style="background:${dotColor(item.kind)}"></i>
     <span class="date-title">${esc(item.title)}${item.subtitle ? `<small>${esc(item.subtitle)}</small>` : ""}</span>
     <span class="date-when">${esc(when)}</span>`;
+  if (item.source === "moneyChecklist") return `<button type="button" class="date-row" data-action="goto-money-checklist">${inner}</button>`;
   if (item.source === "trip" && item.tripId) return `<button type="button" class="date-row" data-edit="trip" data-id="${esc(item.tripId)}">${inner}</button>`;
   if (item.source === "snapshot" || item.source === "insurance" || item.source === "sync" || item.source === "trip") return `<div class="date-row">${inner}</div>`;
   return `<button type="button" class="date-row" data-edit="keyDate" data-id="${esc(item.id)}">${inner}</button>`;
@@ -1175,7 +1176,7 @@ function moneyChecklistHtml(day) {
     })
     .join("");
   return `${sectionHead("Month-end checklist", `<span class="aside">${esc(view.title)}</span>`)}
-    <section class="card budget-card">
+    <section class="card budget-card" id="month-end-checklist">
       ${switcher}
       <div class="list-card">${steps}</div>
       ${owedLine}
@@ -1688,6 +1689,13 @@ function onClick(event) {
       if (L.hasOpenListItem(target.items, text)) return;
       target.items.push({ id: uid(), text, done: false });
     });
+    return;
+  }
+  if (actionEl.dataset.action === "goto-money-checklist") {
+    ui.tab = "money";
+    ui.moneyMonth = "last";
+    render();
+    document.getElementById("month-end-checklist")?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   if (actionEl.dataset.action === "clear-home") {
