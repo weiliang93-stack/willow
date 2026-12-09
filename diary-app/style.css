@@ -127,7 +127,7 @@ button.secondary:hover {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px; /* iOS Safari auto-zooms on focus below 16px */
   width: 100%;
   font-family: inherit;
   resize: vertical;
@@ -211,7 +211,7 @@ button.secondary:hover {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px;
   width: 100%;
 }
 
@@ -464,7 +464,7 @@ button.secondary:hover {
   display: block;
   width: 100%;
   margin: 4px 0 10px;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 /* Cloud sync */
@@ -520,7 +520,7 @@ button.secondary:hover {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px;
   width: 100%;
 }
 
@@ -550,3 +550,6 @@ button.secondary:hover {
   padding-left: 0.3rem;
   padding-right: 0.3rem;
 }
+
+/* Unstyled otherwise; 16px stops iOS Safari zooming on focus */
+#meal-tally-note { font-size: 16px; }

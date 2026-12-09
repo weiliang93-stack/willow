@@ -107,7 +107,7 @@
 .ct-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .ct-form input, .ct-form select, .ct-draft input, .ct-draft textarea {
   font: inherit;
-  font-size: 14px;
+  font-size: 16px; /* iOS Safari auto-zooms on focus below 16px */
   padding: 5px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line-strong);

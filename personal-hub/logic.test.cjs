@@ -174,7 +174,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(html, /\?v=20261207a/);
   assert.match(html, /script\.js\?v=20261211/);
   assert.match(html, /logic\.js\?v=20261211/);
-  assert.match(html, /style\.css\?v=20261211/);
+  assert.match(html, /style\.css\?v=20261212/);
   assert.match(html, /seed\.js\?v=20261211/);
 });
 
