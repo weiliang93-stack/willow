@@ -31,9 +31,7 @@ const FAMILY_HUB_SEED = {
   keyDates: [
     { id: "anya-birthday-1", title: "Anya's birthday", date: "2026-11-27", kind: "birthday", recur: "annual", child: "anya" },
     { id: "mcst-dec", title: "MCST bill due", date: "2026-12-01", kind: "bill", recur: "quarterly", notes: "Approximate due date, quarterly." },
-    { id: "icloud-renew", title: "iCloud+ renews", date: "2026-12-07", kind: "subscription", recur: "annual" },
     { id: "grok-renew", title: "Grok Bot Premium ends (cancelled)", date: "2026-12-13", kind: "subscription", endsOn: "2026-12-13" },
-    { id: "instarem-useby", title: "Instarem amaze card — use by, to stay active", date: "2026-12-14", kind: "task" },
     { id: "anya-shield-renew", title: "Anya's Singlife Shield + Health Plus renewal", date: "2026-12-29", kind: "renewal", recur: "annual", child: "anya" },
     {
       id: "anya-cancer-renew",
@@ -45,8 +43,6 @@ const FAMILY_HUB_SEED = {
       notes: "Paid by cash, so it will not auto-deduct.",
     },
     { id: "baby2-due", title: "Anna due", date: "2027-05-10", kind: "family" },
-    { id: "bcls-expiry", title: "BCLS+AED certification expires", date: "2027-08-09", kind: "professional" },
-    { id: "smc-pc-expiry", title: "SMC Practising Certificate expires", date: "2027-12-31", kind: "professional" },
     { id: "coe-expiry", title: "Car COE expires", date: "2034-10-27", kind: "car" },
   ],
   recurring: [

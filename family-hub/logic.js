@@ -1415,9 +1415,12 @@
   function markerKindForEvent(event) {
     if (!event) return null;
     if (event.kind === "trip") return "trip";
+    // Insurance renewals get no star (10 Dec 2026, Loh: GIRO-auto
+    // policies are not actionable and only add mental clutter).
+    // They still show in the day agenda and Money/Docs insurance.
+    if (event.source === "insurance") return null;
     if (
       event.source === "keyDate" ||
-      event.source === "insurance" ||
       event.source === "snapshot" ||
       event.kind === "birthday"
     ) {
@@ -2062,15 +2065,19 @@
     return nowMs - lastMs >= interval;
   }
 
+  // Key dates lists (Home upcoming, Calendar Key dates / Further
+  // ahead) deliberately exclude insurance policies (10 Dec 2026,
+  // Loh: GIRO-auto renewals are not actionable, just clutter).
+  // Insurance data, Money bills and the Docs insurance view are
+  // unaffected; Needs-you already excludes auto-paid policies.
   function upcomingKeyDates(state, today, limit) {
     const agendaIds = new Set(homeAgenda(state, today).filter((ev) => ev.source === "keyDate").map((ev) => ev.sourceId));
     const hub = effectiveKeyDates(state, today)
       .filter((item) => item.date >= today && diffDays(today, item.date) <= 120 && !agendaIds.has(item.id))
       .map((item) => ({ ...item, source: "keyDate" }));
-    const renewals = insuranceReminders(state.insurance, today, 60).filter((item) => !agendaIds.has(item.id));
     const extra = upcomingReminders(state, today, 120).filter((item) => !agendaIds.has(item.id));
     return hub
-      .concat(renewals, extra)
+      .concat(extra)
       .sort((a, b) =>
         (a.source === "moneyChecklist" ? 0 : 1) - (b.source === "moneyChecklist" ? 0 : 1) ||
         String(a.date).localeCompare(String(b.date)) ||
@@ -2083,10 +2090,9 @@
     const hub = effectiveKeyDates(state, addDays(afterDate, 1))
       .filter((item) => item.date > afterDate)
       .map((item) => ({ id: item.id, title: item.title, date: item.date, kind: item.kind || "date", source: "keyDate" }));
-    const renewals = insuranceReminders(state.insurance, afterDate, 800).filter((item) => item.date > afterDate);
     const extra = upcomingReminders(state, addDays(afterDate, 1), 800);
     return hub
-      .concat(renewals, extra)
+      .concat(extra)
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   }
 
