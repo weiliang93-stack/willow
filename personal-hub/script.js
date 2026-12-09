@@ -16,7 +16,7 @@ const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "work", "health", "diary", "workout", "money", "budget"];
+const TABS = ["week", "work", "health", "diary", "workout", "money", "docs", "budget"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
@@ -705,6 +705,20 @@ function renderMoneySummary() {
   if (ui.tab === "money") render();
 }
 
+function renderDocs() {
+  const docs = (state.docs || []).filter((d) => d && d.title && L.safeUrl(d.url));
+  const groups = [];
+  for (const d of docs) {
+    const name = d.group || "Documents";
+    let g = groups.find((x) => x.name === name);
+    if (!g) { g = { name, items: [] }; groups.push(g); }
+    g.items.push(d);
+  }
+  const body = groups.length ? groups.map((g) => `${sectionHead(g.name)}<div class="card list-card">${g.items.map((d) => `<div class="date-row"><a class="date-title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}${d.subtitle ? `<small>${esc(d.subtitle)}</small>` : ""}</a><button type="button" class="text-btn" data-edit="doc" data-id="${esc(d.id)}" aria-label="Edit ${esc(d.title)}">Edit</button></div>`).join("")}</div>`).join("")
+    : '<div class="card empty-card">No documents linked yet.</div>';
+  return `${header("Docs")}${sectionHead("Important documents", '<span class="aside">Drive links</span>', plusButton("doc"))}${body}<p class="footnote">Links only — documents stay in Drive.</p>`;
+}
+
 function render() {
   const embed = isEmbedTab(ui.tab);
   const work = ui.tab === "work";
@@ -728,7 +742,7 @@ function render() {
     ensureWork();
   } else if (state) {
     const day = today();
-    const pages = { week: renderWeek, health: renderHealth, money: renderMoney };
+    const pages = { week: renderWeek, health: renderHealth, money: renderMoney, docs: renderDocs };
     const banner = editsPaused ? '<p class="banner">Edits are paused until the hub can be read. <button type="button" data-action="reload">Reload</button></p>' : "";
     main.innerHTML = banner + pages[ui.tab](day);
   }
@@ -769,9 +783,9 @@ function openEditor(mode, id) {
   del.hidden = true;
   const title = document.getElementById("editor-title");
   if (mode === "doc") {
-    const item = state.docs.find((d) => d.id === id) || { title: "", subtitle: "", url: "" };
+    const item = state.docs.find((d) => d.id === id) || { title: "", subtitle: "", url: "", group: "" };
     title.textContent = id ? "Edit link" : "Add a Drive link";
-    fields.append(field("title", "text", "Name", item.title), field("subtitle", "text", "Short note", item.subtitle), field("url", "url", "Link", item.url));
+    fields.append(field("title", "text", "Name", item.title), field("group", "text", "Group", item.group || ""), field("subtitle", "text", "Short note", item.subtitle), field("url", "url", "Link", item.url));
     del.hidden = !id;
   } else if (mode === "scan") {
     title.textContent = "Add a full scale scan";
@@ -816,7 +830,7 @@ function onEditorSubmit(event) {
   document.getElementById("editor").close();
   commit((draft) => {
     if (mode === "doc") {
-      const item = { id: id || uid(), title: data.title || "Link", subtitle: data.subtitle, url: data.url };
+      const item = { id: id || uid(), title: data.title || "Link", group: data.group || "Documents", subtitle: data.subtitle, url: data.url };
       const i = draft.docs.findIndex((d) => d.id === id);
       if (i >= 0) draft.docs[i] = item;
       else draft.docs.push(item);
