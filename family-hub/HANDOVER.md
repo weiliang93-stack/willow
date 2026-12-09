@@ -263,8 +263,8 @@ from the title; all-day events carry `start`/`end` null and
 
 How the hub uses it (`scheduleBlocksOn`/`scheduleFresh`/
 `scheduleView`/`isOffDay` in `logic.js`): blocks appear in the Home
-and Calendar agendas with a WL (green) or ZL (navy) owner pill —
-the member colours — plus the time range and kind label, and they
+and Calendar agendas with an owner pill in the one calendar
+palette (below) plus the time range and kind label, and they
 feed the week-strip dots. Dedupe happens at display time in
 `eventsOn`, so the agenda never doubles: a clinic/cover block
 yields to the roster (a fresh roster owns clinic/cover; with no
@@ -367,8 +367,16 @@ shows when nothing else explains the day), **Zhen Ling** rose
 events and Family calendar extras). Trip days keep the pale
 green wash with no dot, key dates (including insurance and
 snapshot reminders) are a small star, and childcare has **no
-marker** — it is a given. The day detail below the grid keeps
-the detailed pills. The roster still owns clinic/cover when
+marker** — it is a given. **One palette everywhere** (10 Dec
+2026, Loh: agenda pills must match the dots): `--cal-*` variables
+in `style.css` — WL working navy, cover hollow navy, WL off/out
+light green (dark text), Zhen Ling rose `#b94f60` (white text,
+4.8:1), together/Family amber (dark text), trip wash, key-date
+star. Month dots, legend, week-strip dots, header member pills
+and agenda/day-detail pills all read it; `pillFor` in `script.js`
+derives its class from `markerKindForEvent` in `logic.js`, the
+same function behind the dots, so they cannot drift apart. Only
+pill labels stay detailed (Clinic / Cover / WL / ZL / Family). The roster still owns clinic/cover when
 fresh and schedule copies still dedupe against the roster and
 the Family calendar. **No new sync and no data-shape change** —
 the grid reads the existing `roster` / `schedule` / `recurring`
