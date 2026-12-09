@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209e/);
+  assert.match(html, /script\.js\?v=20261209g/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2081,4 +2081,147 @@ test("groupDocs: Identity/Family/Home & car/Archive order, inference, Other fall
   assert.deepEqual(groups[2].docs.map((d) => d.id), ["d-car", "d-home"]);
   assert.deepEqual(logic.groupDocs([]), []);
   assert.deepEqual(logic.groupDocs(null), []);
+});
+
+// ---- Month view (Calendar tab) --------------------------------------
+
+test("month grid: Mon-first blanks, month lengths, leap February", () => {
+  const flat = (month) => logic.monthGridDates(month).flat();
+  const days = (month) => flat(month).filter(Boolean);
+  // Dec 2026 starts on a Tuesday: one leading blank, 31 days,
+  // three trailing blanks to finish the last Mon-first week.
+  const dec = logic.monthGridDates("2026-12");
+  assert.equal(dec.length, 5);
+  assert.deepEqual(dec[0], [null, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
+  assert.deepEqual(dec[4].slice(4), [null, null, null]);
+  assert.equal(days("2026-12").length, 31);
+  assert.equal(days("2026-12")[30], "2026-12-31");
+  // A month starting on Sunday needs six leading blanks (Nov 2026).
+  assert.deepEqual(logic.monthGridDates("2026-11")[0].slice(0, 6), [null, null, null, null, null, null]);
+  assert.equal(logic.monthGridDates("2026-11").length, 6);
+  assert.equal(days("2026-11").length, 30);
+  // Feb 2027 starts on a Monday and has 28 days: four exact weeks.
+  assert.equal(logic.monthGridDates("2027-02").length, 4);
+  assert.equal(flat("2027-02").includes(null), false);
+  assert.equal(days("2027-02")[27], "2027-02-28");
+  // Leap year: Feb 2028 has a 29th.
+  assert.equal(days("2028-02").length, 29);
+  assert.equal(days("2028-02")[28], "2028-02-29");
+  // 30-day month, and invalid input never invents a grid.
+  assert.equal(days("2027-04").length, 30);
+  assert.deepEqual(logic.monthGridDates("2026-13"), []);
+  assert.deepEqual(logic.monthGridDates(""), []);
+  // A full ISO date names its month too.
+  assert.deepEqual(logic.monthGridDates("2026-12-19"), dec);
+});
+
+test("month navigation arithmetic rolls the year both ways", () => {
+  assert.equal(logic.shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(logic.shiftMonth("2027-01", -1), "2026-12");
+  assert.equal(logic.shiftMonth("2026-12", 12), "2027-12");
+  assert.equal(logic.shiftMonth("2026-12", -13), "2025-11");
+  assert.equal(logic.shiftMonth("2026-12-19", 1), "2027-01");
+  assert.equal(logic.shiftMonth("bogus", 1), null);
+});
+
+const MONTH_STATE = {
+  ...SCHEDULE_STATE,
+  recurring: [
+    ...SCHEDULE_STATE.recurring,
+    { id: "childcare-dropoff", title: "Childcare drop-off", rruleNote: "Weekday mornings (typical school day)" },
+  ],
+  keyDates: [{ id: "kd-bill", title: "Example bill due", date: "2026-12-15", kind: "bill" }],
+  trips: [{ id: "example-trip", title: "Example trip", start: "2026-12-21", end: "2026-12-24" }],
+};
+const markersOn = (iso, extras) => logic.monthMarkersOn(MONTH_STATE, iso, extras || [], "2026-12-08");
+
+test("month markers: clinic, cover, telemed, off, out and ZL from the display merge", () => {
+  // Mon 14 Dec: roster clinic (the schedule clinic copy dedupes
+  // away) plus the telemed block and weekday childcare.
+  assert.deepEqual(markersOn("2026-12-14"), ["clinic", "telemed", "childcare"]);
+  // Thu 17 Dec: cover standby is its own marker, never clinic.
+  assert.ok(markersOn("2026-12-17").includes("cover"));
+  assert.equal(markersOn("2026-12-17").includes("clinic"), false);
+  // Sat 19 Dec: WL out blocks, a ZL block (one navy marker), and
+  // an off day — out does not cancel off.
+  assert.deepEqual(markersOn("2026-12-19"), ["off", "out", "zl"]);
+  // A Family calendar extra is its own marker on the same day.
+  assert.ok(markersOn("2026-12-19", [{ date: "2026-12-19", title: "Grandparents visiting", allDay: true }]).includes("family"));
+});
+
+test("month markers: childcare, key dates and every trip day", () => {
+  // Tue 15 Dec: childcare drop-off and the key date.
+  assert.ok(markersOn("2026-12-15").includes("childcare"));
+  assert.ok(markersOn("2026-12-15").includes("keydate"));
+  // Mid-trip Tue 22 Dec: trip marker, and childcare is suppressed
+  // while away even though it is a weekday.
+  assert.ok(markersOn("2026-12-22").includes("trip"));
+  assert.equal(markersOn("2026-12-22").includes("childcare"), false);
+  // Fly-out and back days carry the trip marker too.
+  assert.ok(markersOn("2026-12-21").includes("trip"));
+  assert.ok(markersOn("2026-12-24").includes("trip"));
+});
+
+test("month view: today, selection, prev/next and honest schedule coverage", () => {
+  const view = logic.monthView(MONTH_STATE, "2026-12", [], "2026-12-09", "2026-12-19");
+  assert.equal(view.title, "December 2026");
+  assert.equal(view.prev, "2026-11");
+  assert.equal(view.next, "2027-01");
+  const cells = view.weeks.flat().filter(Boolean);
+  assert.equal(cells.find((cell) => cell.date === "2026-12-09").isToday, true);
+  assert.equal(cells.find((cell) => cell.date === "2026-12-19").isSelected, true);
+  assert.equal(cells.filter((cell) => cell.isToday).length, 1);
+  // December ends inside the synced schedule window but starts
+  // before it (the sync runs from 8 Dec).
+  assert.equal(view.beyondSchedule, false);
+  assert.equal(view.beforeSchedule, true);
+  assert.equal(view.scheduleTo, "2027-02-06");
+  // March 2027 is past the ~60-day schedule: labelled as beyond,
+  // and its days show recurring/key-date markers only — no off or
+  // telemed claim from a sync that does not reach there.
+  const later = {
+    recurring: seed.recurring,
+    keyDates: [{ id: "kd-mar", title: "Example March date", date: "2027-03-15", kind: "task" }],
+    trips: [],
+    schedule: SCHEDULE_STATE.schedule,
+  };
+  const march = logic.monthView(later, "2027-03", [], "2026-12-09", null);
+  assert.equal(march.beyondSchedule, true);
+  const mar15 = march.weeks.flat().find((cell) => cell && cell.date === "2027-03-15");
+  assert.ok(mar15.markers.includes("childcare"));
+  assert.ok(mar15.markers.includes("keydate"));
+  assert.equal(mar15.markers.includes("off"), false);
+  assert.equal(mar15.markers.includes("telemed"), false);
+  // No schedule at all reports no coverage rather than a blank.
+  assert.equal(logic.monthView({ trips: [] }, "2026-12", [], "2026-12-09", null).scheduleTo, "");
+});
+
+test("month selected-day detail is the agenda, plus a mid-trip row", () => {
+  const view = logic.monthView(MONTH_STATE, "2026-12", [], "2026-12-09", "2026-12-19");
+  assert.equal(view.detail.date, "2026-12-19");
+  assert.equal(view.detail.offDay, true);
+  const titles = view.detail.events.map((event) => event.title);
+  assert.ok(titles.includes("Badminton - Example Hall"));
+  assert.ok(titles.includes("Example meeting")); // Zhen Ling's block, in full
+  // Mid-trip detail names the trip even though eventsOn only lists
+  // fly-out and back days.
+  const midTrip = logic.monthDayDetail(MONTH_STATE, "2026-12-22", [], "2026-12-09");
+  assert.equal(midTrip.events[0].kind, "trip");
+  assert.equal(midTrip.events[0].title, "Example trip");
+  // Paging away from the selection invents no detail.
+  assert.equal(logic.monthView(MONTH_STATE, "2027-01", [], "2026-12-09", "2026-12-19").detail, null);
+  assert.equal(logic.monthDayDetail(MONTH_STATE, "bogus", [], "2026-12-09"), null);
+});
+
+test("calendar tab offers the Month/Week toggle with a tappable grid", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  const calendar = src.slice(src.indexOf("function renderCalendar"), src.indexOf("function familyWindowCovers"));
+  assert.match(calendar, /data-action="cal-mode" data-value="month"/);
+  assert.match(calendar, /data-action="cal-mode" data-value="week"/);
+  assert.match(calendar, /monthView\(state, month, familyEvents, day, selected\)/);
+  assert.match(src, /data-month-day=/);
+  assert.match(src, /data-month="-1"/);
+  assert.match(src, /data-month="1"/);
+  // Coverage is labelled, not implied.
+  assert.match(src, /days outside that show roster, recurring, trips and key dates only/);
 });
