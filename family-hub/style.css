@@ -483,6 +483,7 @@ main {
 .pill.note { background: #f0ebe3; color: var(--soft); }
 .pill.owner-wl { background: #3f6b4f; color: #fff; }
 .pill.owner-zl { background: #2c3b4d; color: #fff; }
+.pill.owner-both { background: linear-gradient(90deg, #3f6b4f 50%, #2c3b4d 50%); color: #fff; }
 .pill.off-day { background: #e5f2e4; color: #3d6848; }
 
 .check-row input {

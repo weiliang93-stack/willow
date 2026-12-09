@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209h";
+const APP_VERSION = "20261209i";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -604,7 +604,7 @@ function whenBlock(iso, day) {
 function pillFor(event, day) {
   // Synced calendar blocks carry their owner: WL (green) or ZL
   // (navy), matching the member pills in the header.
-  if (event.source === "schedule") return [event.owner === "ZL" ? "owner-zl" : "owner-wl", event.owner || "WL"];
+  if (event.source === "schedule") return [event.owner === "WL+ZL" ? "owner-both" : event.owner === "ZL" ? "owner-zl" : "owner-wl", event.owner || "WL"];
   if (event.kind === "family") return ["family", "Family"];
   if (event.kind === "routine") return ["today", event.date === day ? "Today" : "Drop-off"];
   if (event.kind === "clinic") return ["clinic", "Clinic"];
