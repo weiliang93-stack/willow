@@ -347,6 +347,12 @@ main {
 }
 .month-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .month-legend i { width: 7px; height: 7px; border-radius: 50%; display: block; }
+.month-day .dots { display: inline-flex; align-items: center; gap: 3px; }
+.month-day .dots i.marker-ring, .month-legend i.marker-ring { background: transparent; border: 1.5px solid; box-sizing: border-box; }
+.month-day .dots i.marker-ring { width: 7px; height: 7px; }
+.month-legend i.marker-wash { border-radius: 2px; width: 10px; height: 10px; }
+.marker-star { color: #8a7a5c; font-size: 9px; line-height: 1; font-weight: 700; }
+.month-legend .marker-star { font-size: 11px; }
 .month-coverage { margin: 0 2px 12px; color: var(--soft); font-size: 13px; }
 
 .week-nav {

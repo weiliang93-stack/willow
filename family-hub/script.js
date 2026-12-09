@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209j";
+const APP_VERSION = "20261210a";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -532,23 +532,19 @@ function weekStrip(start, selected, today) {
 }
 
 
-// Month view markers (9 Dec 2026, Zhen Ling's ask): WL kinds keep
-// the week-strip dot colours, ZL is her navy member colour, WL work
-// is his green. Labels feed the legend and each cell's aria-label,
-// so the dots are never colour-only.
+// Month view markers (simplified 10 Dec 2026): four dot colours
+// max — WL working navy (cover-only hollow ring), WL off/out light
+// green, ZL rose, together/Family amber. Trip is the green wash,
+// key date a star, childcare no marker. Labels feed the legend
+// and each cell's aria-label, so markers are never colour-only.
 const MONTH_MARKERS = {
-  clinic: ["#7f8cc4", "WL clinic"],
-  cover: ["#b8a6c9", "WL cover"],
-  telemed: ["#4f7d6a", "WL telemed"],
-  off: ["#9dbb8f", "WL off"],
-  out: ["#c46a4a", "WL out"],
-  work: ["#3f6b4f", "WL work"],
-  zl: ["#2c3b4d", "ZL"],
-  childcare: ["#e0a15a", "Childcare"],
-  trip: ["#6e9a78", "Trip"],
-  keydate: ["#d07a56", "Key date"],
-  family: ["#b9837a", "Family"],
-  other: ["#c4b8a8", "Other"],
+  "wl-work": ["#2c3b4d", "WL working"],
+  "wl-cover": ["#2c3b4d", "WL cover standby"],
+  "wl-free": ["#9dbb8f", "WL off / out"],
+  zl: ["#c96f7d", "Zhen Ling"],
+  together: ["#e0a15a", "Together / Family"],
+  trip: ["#e7f1e4", "Trip"],
+  keydate: ["#8a7a5c", "Key date"],
 };
 
 function monthGridHtml(view) {
@@ -559,12 +555,14 @@ function monthGridHtml(view) {
     .flat()
     .map((cell) => {
       if (!cell) return '<span class="month-blank" aria-hidden="true"></span>';
-      const markers = cell.markers.slice(0, 4);
-      const labels = cell.markers.map((kind) => (MONTH_MARKERS[kind] || MONTH_MARKERS.other)[1]);
+      const markers = cell.markers.filter((kind) => kind !== "trip" && kind !== "keydate").slice(0, 4);
+      const labels = cell.markers.map((kind) => MONTH_MARKERS[kind][1]);
       const aria = `${L.formatWeekdayDayMonth(cell.date)}${cell.isToday ? ", today" : ""}${labels.length ? `: ${labels.join(", ")}` : ""}`;
       const dots = markers
-        .map((kind) => `<i style="background:${(MONTH_MARKERS[kind] || MONTH_MARKERS.other)[0]}"></i>`)
-        .join("");
+        .map((kind) => kind === "wl-cover"
+          ? `<i class="marker-ring" style="border-color:${MONTH_MARKERS[kind][0]}"></i>`
+          : `<i style="background:${MONTH_MARKERS[kind][0]}"></i>`)
+        .join("") + (cell.markers.includes("keydate") ? '<b class="marker-star" aria-hidden="true">★</b>' : "");
       const classes = [
         "month-day",
         cell.isSelected ? "is-selected" : "",
@@ -578,8 +576,13 @@ function monthGridHtml(view) {
     })
     .join("");
   const legend = Object.entries(MONTH_MARKERS)
-    .filter(([kind]) => kind !== "other")
-    .map(([, [color, label]]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`)
+    .map(([kind, [color, label]]) => kind === "wl-cover"
+      ? `<span><i class="marker-ring" style="border-color:${color}"></i>${esc(label)}</span>`
+      : kind === "keydate"
+        ? `<span><b class="marker-star" aria-hidden="true">★</b>${esc(label)}</span>`
+        : kind === "trip"
+          ? `<span><i class="marker-wash" style="background:${color}"></i>${esc(label)}</span>`
+          : `<span><i style="background:${color}"></i>${esc(label)}</span>`)
     .join("");
   // Honest coverage: synced calendar blocks run about 60 days, so
   // days outside that window show roster/recurring/trips/key dates
