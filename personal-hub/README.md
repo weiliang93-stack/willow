@@ -1,6 +1,6 @@
 # Personal Hub
 
-Wei Liang's own phone page, a sibling of the Loh Family Hub. Seven tabs, in this order: Week, Work, Health, Diary, Workout, Money, Budget.
+Wei Liang's own phone page, a sibling of the Loh Family Hub. Eight tabs, in this order: Week, Work, Health, Diary, Workout, Money, Docs, Budget.
 
 | Tab | Shows | Source |
 |---|---|---|
@@ -12,7 +12,7 @@ Wei Liang's own phone page, a sibling of the Loh Family Hub. Seven tabs, in this
 | Money | The read-only summary cards (savings and investments, IBKR holdings, bucket list fund, monthly amount and breakdown, miles) and the Sync now button. | `money.*` snapshots in this app's own row |
 | Budget | The existing expense tracker, embedded unchanged in its own tab (it used to sit under the Money cards). | `../expense-tracker/` iframe; that app owns the `expenses` row |
 
-The Renewals tab and the Week tab's **Needs you** card are gone. Dates that used to live in `state.renewals` now live in Google Tasks (for example "Renew passport"); the `renewals` key is still kept in the row so a whole-state save never drops it, but the page no longer shows or edits it. `docs` are still kept in the row but not shown. An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
+The Renewals tab and the Week tab's **Needs you** card are gone. Dates that used to live in `state.renewals` now live in Google Tasks (for example "Renew passport"); the `renewals` key is still kept in the row so a whole-state save never drops it, but the page no longer shows or edits it. `docs` are shown on the Docs tab as grouped Drive links (title/group/subtitle/url only; personal documents, never in the Family Hub). An old saved tab of `renewals` opens Week; an old `budget` opens the Budget tab.
 
 **Week** shows **Today** in time order, then the next-shift card, **Today's tasks** (open Google Tasks due today or overdue, with an open count and Refresh), and the two weeks. A future-dated task appears here once it is due or overdue.
 
