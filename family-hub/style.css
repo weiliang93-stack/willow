@@ -466,6 +466,7 @@ main {
 .date-when b, .date-when small { display: block; }
 .date-when b { color: var(--ink); font-size: 14px; }
 .date-row { cursor: pointer; border-radius: 16px; }
+.agenda-row.is-tappable { cursor: pointer; font: inherit; color: inherit; border-radius: 16px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 .pill {

@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209i";
+const APP_VERSION = "20261209j";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -37,7 +37,7 @@ let familyFrom = "";
 let familyLoadingFrom = "";
 let toastTimer = 0;
 
-const editor = { mode: "", id: "", listId: "" };
+const editor = { mode: "", id: "", listId: "", request: null };
 
 function esc(value) {
   return String(value ?? "")
@@ -88,7 +88,7 @@ function normalize(raw) {
   if (!s.version) s.version = 1;
   if (!s.family || typeof s.family !== "object") s.family = clone(SEED.family);
   if (!Array.isArray(s.family.members)) s.family.members = clone(SEED.family.members);
-  for (const key of ["trips", "keyDates", "recurring", "lists", "docs"]) {
+  for (const key of ["trips", "keyDates", "recurring", "lists", "docs", "editRequests"]) {
     if (!Array.isArray(s[key])) s[key] = [];
   }
   if (!s.anya || typeof s.anya !== "object") s.anya = {};
@@ -620,13 +620,48 @@ function agendaCard(events, day) {
   return `<div class="card list-card">${events
     .map((event) => {
       const [pillClass, pillLabel] = pillFor(event, day);
-      return `<div class="agenda-row">
+      const inner = `
         ${whenBlock(event.date, day)}
         <span class="agenda-copy"><b>${esc(event.title)}</b>${event.subtitle ? `<small>${esc(event.subtitle)}</small>` : ""}</span>
-        <span class="pill ${pillClass}">${esc(pillLabel)}</span>
-      </div>`;
+        <span class="pill ${pillClass}">${esc(pillLabel)}</span>`;
+      // Synced calendar events are tappable: the tap queues a change
+      // request for Willow (see editRequestsHtml), it never edits
+      // Google Calendar from the app.
+      const owner = L.editRequestOwner(event);
+      if (!owner) return `<div class="agenda-row">${inner}</div>`;
+      return `<button type="button" class="agenda-row is-tappable" data-action="request-change"
+        data-title="${esc(event.title)}" data-date="${esc(event.date)}" data-owner="${esc(owner)}"
+        data-start="${esc(event.start || "")}" aria-label="Request a change to ${esc(event.title)}">${inner}</button>`;
     })
     .join("")}</div>`;
+}
+
+const EDIT_REQUEST_NOTE =
+  "Tap a calendar event to request a change. Willow applies requests to Google Calendar — Wei Liang's, Zhen Ling's or the Family calendar — usually at the next morning sync.";
+
+function editRequestsHtml() {
+  const view = L.editRequestsView(state);
+  const row = (request, aside) => `<div class="agenda-row">
+      <span class="agenda-copy"><b>${esc(L.editRequestLabel(request))}</b>${request.note ? `<small>${esc(request.note)}</small>` : ""}${request.reason ? `<small>${esc(request.reason)}</small>` : ""}</span>
+      ${aside}
+    </div>`;
+  const pending = view.pending
+    .map((request) =>
+      row(request, `<button type="button" class="text-btn" data-action="withdraw-request" data-id="${esc(request.id)}">Withdraw</button>`)
+    )
+    .join("");
+  const recent = view.recent
+    .map((request) =>
+      row(request, `<span class="pill ${request.status === "applied" ? "family" : "bill"}">${request.status === "applied" ? "Applied" : "Couldn't apply"}</span>`)
+    )
+    .join("");
+  const body = pending || recent
+    ? `<div class="card list-card">${pending}${recent}</div>`
+    : '<div class="card empty-card">No change requests yet.</div>';
+  return `
+    ${sectionHead("Calendar changes", view.pendingCount ? `<span class="aside">${view.pendingCount} pending</span>` : "", '<button type="button" class="text-btn" data-action="request-add">+ Add event</button>')}
+    <p class="family-note">${esc(EDIT_REQUEST_NOTE)}</p>
+    ${body}`;
 }
 
 function checkRows(items, kind, listId) {
@@ -929,6 +964,7 @@ function renderHome(day) {
     ${scheduleNote(day)}
     ${sectionHead(ui.homeDay ? L.formatWeekdayDayMonth(ui.homeDay) : "Today & coming up", `${offDayBadge(ui.homeDay || day, day)}${filterNote}`)}
     ${agendaCard(events, day)}
+    ${L.pendingEditRequests(state).length ? editRequestsHtml() : ""}
     ${sectionHead("Key dates", '<span class="aside">Upcoming</span>', plusButton("keyDate"))}
     ${datesHtml}
     ${sectionHead("Shopping list", list && list.shared ? '<span class="aside">Shared</span>' : "")}
@@ -1055,6 +1091,7 @@ function renderCalendar(day) {
     </header>
     ${toggle}
     ${body}
+    ${editRequestsHtml()}
     ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>')}
     <button type="button" class="card trips-link" data-action="goto-trips"><span class="date-title">Open the Trips tab<small>Itineraries, stays, flights and the trip checklist</small></span></button>
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
@@ -1873,6 +1910,26 @@ function onClick(event) {
     document.getElementById("month-end-checklist")?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
+  if (actionEl.dataset.action === "request-change") {
+    openRequestEditor({
+      eventTitle: actionEl.dataset.title || "",
+      eventDate: actionEl.dataset.date || today(),
+      owner: actionEl.dataset.owner || "WL",
+      eventStart: actionEl.dataset.start || "",
+    });
+    return;
+  }
+  if (actionEl.dataset.action === "request-add") {
+    openRequestEditor(null);
+    return;
+  }
+  if (actionEl.dataset.action === "withdraw-request") {
+    const requestId = actionEl.dataset.id || "";
+    commit((draft) => {
+      L.withdrawEditRequest(draft, requestId);
+    });
+    return;
+  }
   if (actionEl.dataset.action === "clear-home") {
     ui.homeDay = null;
     render();
@@ -2125,6 +2182,47 @@ function findTripPart(source, id) {
   return Array.isArray(list) ? list.find((row) => row.id === itemId) || null : null;
 }
 
+// Request-change / add-event sheet. Reuses the editor dialog; the
+// save queues state.editRequests via commit (the normal save path).
+function openRequestEditor(event) {
+  editor.mode = event ? "requestChange" : "requestAdd";
+  editor.id = "";
+  editor.listId = "";
+  editor.request = event || null;
+  const dialog = document.getElementById("editor");
+  const fields = document.getElementById("editor-fields");
+  const title = document.getElementById("editor-title");
+  const del = document.getElementById("editor-delete");
+  fields.replaceChildren();
+  del.hidden = true;
+  const note = document.createElement("p");
+  note.className = "family-note";
+  note.textContent = EDIT_REQUEST_NOTE;
+  fields.append(note);
+  if (event) {
+    title.textContent = "Request a change";
+    const what = document.createElement("p");
+    what.className = "family-note";
+    what.textContent = `${event.eventTitle} · ${L.formatWeekdayDayMonth(event.eventDate)}${event.eventStart ? ` · ${event.eventStart}` : ""} · ${event.owner === "ZL" ? "Zhen Ling" : event.owner === "Family" ? "Family" : "Wei Liang"}`;
+    fields.append(what);
+    fields.append(selectField("reqType", "What", "edit", [["edit", "Change it"], ["cancel", "Cancel it"]]));
+    fields.append(field("newTitle", "text", "New title", event.eventTitle));
+    fields.append(field("newDate", "date", "New date", event.eventDate));
+    fields.append(field("newTime", "time", "New start time", event.eventStart || ""));
+    fields.append(area("note", "Note for Willow (optional)", ""));
+  } else {
+    title.textContent = "Add an event";
+    fields.append(field("title", "text", "Title", ""));
+    fields.append(field("date", "date", "Date", ui.calDay || today()));
+    fields.append(field("time", "time", "Start time (optional)", ""));
+    fields.append(selectField("who", "Whose calendar", "Family", [["Family", "Family"], ["WL", "Wei Liang"], ["ZL", "Zhen Ling"]]));
+    fields.append(area("note", "Note for Willow (optional)", ""));
+  }
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  const first = fields.querySelector("input, textarea, select");
+  if (first) first.focus();
+}
+
 function openEditor(mode, id, listId) {
   if (mode === "fixedItem" || mode === "insurance") return;
   editor.mode = mode;
@@ -2297,6 +2395,34 @@ function onEditorSubmit(event) {
   const listId = editor.listId;
   if (mode === "fixedItem" || mode === "insurance") {
     document.getElementById("editor").close();
+    return;
+  }
+  if (mode === "requestChange" || mode === "requestAdd") {
+    const base = editor.request || {};
+    const input =
+      mode === "requestAdd"
+        ? { type: "add", owner: text("who"), eventTitle: text("title"), eventDate: text("date"), newTime: text("time"), note: text("note") }
+        : {
+            type: text("reqType") === "cancel" ? "cancel" : "edit",
+            owner: base.owner,
+            eventTitle: base.eventTitle,
+            eventDate: base.eventDate,
+            eventStart: base.eventStart,
+            newTitle: text("newTitle"),
+            newDate: text("newDate"),
+            newTime: text("newTime"),
+            note: text("note"),
+          };
+    const built = L.buildEditRequest(input, uid(), new Date().toISOString());
+    if (built.error) {
+      flash(built.error);
+      return; // keep the sheet open so the fix is one field away
+    }
+    commit((draft) => {
+      L.addEditRequest(draft, built.request);
+    });
+    document.getElementById("editor").close();
+    flash("Saved — Willow will apply it, usually at the next morning sync.");
     return;
   }
   if (mode === "trip" || mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {

@@ -1252,6 +1252,9 @@
         subtitle: when,
         kind: "family",
         date: iso,
+        start: extra.allDay ? null : extra.start || null,
+        end: extra.allDay ? null : extra.end || null,
+        allDay: Boolean(extra.allDay),
       });
     }
     // Synced calendar blocks (Wei Liang, and Zhen Ling once hers is
@@ -1319,6 +1322,9 @@
         subtitle: kindLabel ? `${when} · ${kindLabel}` : when,
         kind: block.kind,
         date: iso,
+        start: block.allDay ? null : block.start || null,
+        end: block.allDay ? null : block.end || null,
+        allDay: Boolean(block.allDay),
       };
       shownSchedule.push({ block, event });
       events.push(event);
@@ -3378,6 +3384,133 @@
     return lists.find((list) => list.id === "shopping") || lists.find((list) => list.shared) || lists[0] || null;
   }
 
+
+  // ---- Calendar edit requests (9 Dec 2026) -------------------------
+  // The hub calendar is a read-only mirror; tapping an event queues a
+  // change in state.editRequests instead of editing Google Calendar
+  // from the app (no Google OAuth in a public static page). The daily
+  // sync job applies requests via the connector to the owning
+  // calendar (WL primary, Family, or Zhen Ling's — she granted edit
+  // access 9 Dec 2026; her primary is writer, sub-calendars reader,
+  // so a reader-owned event fails with that reason), then re-syncs
+  // so the hub reflects the result. Never the Inspire calendar.
+  const EDIT_REQUEST_OWNERS = ["WL", "ZL", "Family"];
+  function editRequestOwner(event) {
+    if (!event) return "";
+    if (event.source === "family") return "Family";
+    if (event.source === "schedule") return event.owner === "ZL" ? "ZL" : "WL";
+    return "";
+  }
+  function cleanRequestText(value, max) {
+    return String(value || "").trim().slice(0, max || 200);
+  }
+  function validRequestDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
+    const dt = parseISO(value);
+    return !Number.isNaN(dt.getTime()) && sgToday(dt) !== "" && dt.toISOString().slice(0, 10) === value;
+  }
+  function validRequestTime(value) {
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
+  }
+  // input: {type, owner, eventTitle, eventDate, eventStart?,
+  // newTitle?, newDate?, newTime?, note?}. Returns {request} or
+  // {error}. Only fields that actually change are stored.
+  function buildEditRequest(input, id, createdAt) {
+    const src = input || {};
+    const type = ["edit", "cancel", "add"].includes(src.type) ? src.type : "";
+    if (!type) return { error: "Choose what to change." };
+    const owner = EDIT_REQUEST_OWNERS.includes(src.owner) ? src.owner : type === "add" ? "WL" : "";
+    if (!owner) return { error: "This event can't be changed from the hub." };
+    const eventTitle = cleanRequestText(src.eventTitle, 160);
+    const eventDate = cleanRequestText(src.eventDate, 10);
+    if (!eventTitle) return { error: type === "add" ? "Give the event a title." : "This event has no title to match on." };
+    if (!validRequestDate(eventDate)) return { error: "Pick a valid date." };
+    const request = {
+      id: cleanRequestText(id, 80) || `req-${createdAt || ""}`,
+      createdAt: cleanRequestText(createdAt, 40),
+      type,
+      eventTitle,
+      eventDate,
+      owner,
+      status: "pending",
+    };
+    if (validRequestTime(src.eventStart)) request.eventStart = src.eventStart;
+    const note = cleanRequestText(src.note, 400);
+    if (note) request.note = note;
+    if (type === "add") {
+      if (src.newTime) {
+        if (!validRequestTime(src.newTime)) return { error: "Pick a valid time." };
+        request.newTime = src.newTime;
+      }
+      return { request };
+    }
+    if (type === "cancel") return { request };
+    const newTitle = cleanRequestText(src.newTitle, 160);
+    if (newTitle && newTitle !== eventTitle) request.newTitle = newTitle;
+    if (src.newDate && src.newDate !== eventDate) {
+      if (!validRequestDate(src.newDate)) return { error: "Pick a valid new date." };
+      request.newDate = src.newDate;
+    }
+    if (src.newTime && src.newTime !== (src.eventStart || "")) {
+      if (!validRequestTime(src.newTime)) return { error: "Pick a valid new time." };
+      request.newTime = src.newTime;
+    }
+    if (!request.newTitle && !request.newDate && !request.newTime && !request.note) {
+      return { error: "Change the title, date or time — or add a note saying what to do." };
+    }
+    return { request };
+  }
+  function editRequestsOf(state) {
+    return state && Array.isArray(state.editRequests) ? state.editRequests.filter((r) => r && r.id) : [];
+  }
+  function pendingEditRequests(state) {
+    return editRequestsOf(state).filter((r) => r.status === "pending");
+  }
+  function editRequestLabel(request) {
+    const r = request || {};
+    const who = r.owner === "ZL" ? "Zhen Ling" : r.owner === "Family" ? "Family" : "Wei Liang";
+    const when = validRequestDate(r.eventDate) ? formatWeekdayDayMonth(r.eventDate) : r.eventDate || "";
+    if (r.type === "add") return `Add “${r.eventTitle}” · ${when}${r.newTime ? ` ${r.newTime}` : ""} · ${who}`;
+    if (r.type === "cancel") return `Cancel “${r.eventTitle}” · ${when} · ${who}`;
+    const bits = [];
+    if (r.newTitle) bits.push(`rename to “${r.newTitle}”`);
+    if (r.newDate) bits.push(`move to ${formatWeekdayDayMonth(r.newDate)}`);
+    if (r.newTime) bits.push(`at ${r.newTime}`);
+    if (!bits.length && r.note) bits.push("see note");
+    return `Change “${r.eventTitle}” · ${when} · ${bits.join(", ")} · ${who}`;
+  }
+  function editRequestsView(state) {
+    const all = editRequestsOf(state);
+    const byNewest = (a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+    const pending = all.filter((r) => r.status === "pending").sort(byNewest);
+    const recent = all
+      .filter((r) => r.status === "applied" || r.status === "failed")
+      .sort(byNewest)
+      .slice(0, 5);
+    return { pending, recent, pendingCount: pending.length };
+  }
+  function addEditRequest(draft, request) {
+    if (!draft || !request) return draft;
+    if (!Array.isArray(draft.editRequests)) draft.editRequests = [];
+    draft.editRequests.push(request);
+    // Keep the queue bounded: pending always stays, resolved
+    // history trims to the newest 30.
+    const resolved = draft.editRequests.filter((r) => r.status === "applied" || r.status === "failed");
+    if (resolved.length > 30) {
+      const drop = new Set(resolved.slice(0, resolved.length - 30).map((r) => r.id));
+      draft.editRequests = draft.editRequests.filter((r) => !drop.has(r.id));
+    }
+    return draft;
+  }
+  // Withdraw is pending-only: once Willow has applied a
+  // request, removing it here would rewrite history.
+  function withdrawEditRequest(draft, id) {
+    if (!draft || !Array.isArray(draft.editRequests)) return false;
+    const before = draft.editRequests.length;
+    draft.editRequests = draft.editRequests.filter((r) => !(r.id === id && r.status === "pending"));
+    return draft.editRequests.length !== before;
+  }
+
   return {
     TZ,
     sgToday,
@@ -3441,6 +3574,15 @@
     scheduleFresh,
     scheduleView,
     scheduleTitlesSimilar,
+    EDIT_REQUEST_OWNERS,
+    editRequestOwner,
+    buildEditRequest,
+    editRequestsOf,
+    pendingEditRequests,
+    editRequestLabel,
+    editRequestsView,
+    addEditRequest,
+    withdrawEditRequest,
     isOffDay,
     SG_PUBLIC_HOLIDAYS,
     publicHolidayOn,
