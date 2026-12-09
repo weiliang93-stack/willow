@@ -1035,6 +1035,19 @@
   // Title similarity for dedupe against the Family calendar: same
   // date plus identical normalised titles, one containing the
   // other, or strong token overlap.
+  // Generic event words carry no identity: "Eli & BQ" and "Lunch
+  // Eli Biquan" are the same lunch, "Alex Lunch" and "Sam lunch"
+  // are not. Similarity is judged on the distinctive tokens left
+  // after dropping these (and only ever combined with a same-date
+  // time overlap at display time, so a shared name alone at
+  // different times never merges two events).
+  const SCHEDULE_GENERIC_WORDS = new Set([
+    "s", "the", "a", "an", "and", "with", "at", "for", "of", "to",
+    "lunch", "dinner", "breakfast", "brunch", "meeting", "gathering",
+    "party", "session", "appointment", "visit", "catch", "up",
+    "date", "day", "event", "family",
+  ]);
+
   function scheduleTitleTokens(title) {
     return new Set(
       String(title || "")
@@ -1042,17 +1055,41 @@
         .replace(/[^a-z0-9]+/g, " ")
         .trim()
         .split(" ")
-        .filter((word) => word && word !== "s")
+        .filter((word) => word && !SCHEDULE_GENERIC_WORDS.has(word))
     );
   }
 
   function scheduleTitlesSimilar(a, b) {
     const left = scheduleTitleTokens(a);
     const right = scheduleTitleTokens(b);
-    if (!left.size || !right.size) return false;
+    if (!left.size || !right.size) {
+      // Nothing distinctive left (e.g. both just "Lunch"): only an
+      // identical normalised title counts.
+      const norm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      return Boolean(norm(a)) && norm(a) === norm(b);
+    }
     const shared = [...left].filter((word) => right.has(word)).length;
+    if (!shared) return false;
+    // A single shared word inside a longer title is not identity
+    // ("Badminton - Example Hall" vs "Example meeting").
+    if (Math.min(left.size, right.size) === 1) return left.size === right.size;
     if (shared === left.size || shared === right.size) return true;
-    return shared / (left.size + right.size - shared) >= 0.67;
+    // Half of the shorter title's distinctive tokens shared
+    // ("eli" of {eli, bq} vs {eli, biquan}); word order and
+    // punctuation never matter.
+    return shared / Math.min(left.size, right.size) >= 0.5;
+  }
+
+  // Do two same-date blocks overlap in time? Both all-day counts,
+  // identical starts count even without ends, back-to-back does
+  // not. An all-day block never swallows a timed one.
+  function scheduleBlocksOverlap(a, b) {
+    if (a.allDay || b.allDay) return Boolean(a.allDay && b.allDay);
+    if (!a.start || !b.start) return a.start === b.start;
+    if (a.start === b.start) return true;
+    const aEnd = a.end || a.start;
+    const bEnd = b.end || b.start;
+    return a.start < bEnd && b.start < aEnd;
   }
 
   // Wei Liang's off day: the schedule is fresh and covers the
@@ -1113,11 +1150,6 @@
     const rosterActive = rosterFresh(state, today || sgToday(), iso);
     const rosterDay = rosterActive ? rosterOn(state, iso) : null;
     for (const item of state.recurring || []) {
-      // Childcare drop-off is a given, not an agenda item (removed
-      // 9 Dec 2026 at Zhen Ling's request). Skip it even if a stale
-      // recurring entry survives in saved state; the month grid
-      // still marks childcare days (monthMarkersOn).
-      if (item.id === "childcare-dropoff" || /childcare.*drop-?off/i.test(item.title || "")) continue;
       if (!occursOn(item, iso)) continue;
       // Place-bound routines do not happen while the family is away:
       // no childcare drop-off or clinic day mid-trip. Bills and other
@@ -1228,30 +1260,41 @@
     // roster owns clinic/cover; otherwise to a rotation clinic
     // event already listed), blocks matching a Family calendar
     // event that day yield to it, and the same event on both
-    // owners' calendars shows once (Wei Liang's copy). Away blocks
+    // owners' calendars shows once, labelled WL+ZL together. Away blocks
     // are suppressed mid-trip; telemedicine/work blocks are not —
     // Needs you flags those as trip conflicts instead.
     const familyTitles = events
       .filter((event) => event.source === "family")
       .map((event) => event.title);
     const clinicListed = events.some((event) => event.kind === "clinic");
-    const shownSchedule = [];
+    const shownSchedule = []; // { block, event } already listed
     for (const block of scheduleBlocksOn(state, iso)) {
       if (away && block.kind === "out") continue;
       if (block.kind === "clinic" && (rosterActive || clinicListed)) continue;
       if (block.kind === "cover" && rosterActive) continue;
       if (familyTitles.some((title) => scheduleTitlesSimilar(title, block.title))) continue;
-      if (
-        shownSchedule.some(
-          (shown) =>
-            shown.title.toLowerCase() === block.title.toLowerCase() &&
-            shown.start === block.start &&
-            shown.end === block.end
-        )
-      ) {
+      // The same event on both calendars (similar title, overlapping
+      // time, different owners) shows once, labelled together —
+      // never duplicated under WL and ZL. Exact copies from the
+      // same owner still just drop.
+      const dup = shownSchedule.find(
+        (shown) =>
+          scheduleBlocksOverlap(shown.block, block) &&
+          scheduleTitlesSimilar(shown.block.title, block.title)
+      );
+      if (dup) {
+        if (dup.block.owner !== block.owner && dup.event.owner !== "WL+ZL") {
+          dup.event.owner = "WL+ZL";
+          dup.event.owners = ["WL", "ZL"];
+          dup.event.subtitle = `${dup.event.subtitle} · Together`;
+          // Wei Liang's wording wins for the merged row.
+          if (block.owner === "WL") {
+            dup.event.title = block.title;
+            dup.event.kind = block.kind;
+          }
+        }
         continue;
       }
-      shownSchedule.push(block);
       const when = block.allDay
         ? "All day"
         : block.end
@@ -1266,24 +1309,28 @@
         family: "Family",
         other: "",
       }[block.kind];
-      events.push({
+      const event = {
         id: `schedule:${iso}:${block.owner}:${block.title}:${block.start || ""}`,
         source: "schedule",
         sourceId: "schedule",
         owner: block.owner,
+        owners: [block.owner],
         title: block.title,
         subtitle: kindLabel ? `${when} · ${kindLabel}` : when,
         kind: block.kind,
         date: iso,
-      });
+      };
+      shownSchedule.push({ block, event });
+      events.push(event);
     }
     return events;
   }
 
   // Today through Sunday, every event on each day. Weekday routines
-  // repeat through the week: hiding them after today made the week
-  // view under-report the days ahead. Childcare drop-off is not an
-  // agenda item (a given); childcare days show as a month marker.
+  // (childcare drop-off) repeat through the week: hiding them after
+  // today made the week view under-report the days ahead. Public
+  // holidays, closures and trip days already suppress childcare in
+  // eventsOn, so what repeats here is real.
   function homeAgenda(state, today, extras) {
     const end = addDays(weekStart(today), 6);
     const out = [];
@@ -1367,7 +1414,6 @@
     if (event.kind === "work") return "work";
     if (event.kind === "trip") return "trip";
     if (event.source === "family") return "family";
-    if (/childcare closed/i.test(event.title || "")) return "keydate";
     if (/childcare/i.test(event.title || "")) return "childcare";
     if (event.kind === "routine") return "childcare";
     if (
@@ -1408,22 +1454,6 @@
         iso <= trip.end
     );
     if (onTrip) kinds.add("trip");
-    // Childcare day marker without a drop-off agenda item: weekday,
-    // not a trip day / public holiday / centre closure, and the hub
-    // knows a childcare arrangement (config or a legacy entry).
-    const hasChildcare =
-      Boolean(hub.childcare) ||
-      (hub.kids || []).some((kid) => kid && kid.childcare) ||
-      (hub.recurring || []).some((item) => item && /childcare/i.test(item.title || ""));
-    if (
-      hasChildcare &&
-      weekdayMon0(iso) < 5 &&
-      !onTrip &&
-      !publicHolidayOn(iso) &&
-      !childcareClosedOn(hub, iso)
-    ) {
-      kinds.add("childcare");
-    }
     if (isOffDay(hub, iso, today)) kinds.add("off");
     return MONTH_MARKER_ORDER.filter((kind) => kinds.has(kind));
   }

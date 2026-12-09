@@ -272,7 +272,11 @@ fresh roster, a clinic block yields to the rotation clinic event
 already listed), a block matching a Family calendar event that day
 (same date, identical/contained/strongly-overlapping title,
 `scheduleTitlesSimilar`) yields to the Family event, and the same
-event on both owners' calendars shows once. Away (`out`) blocks are
+event on both owners' calendars shows once, labelled WL+ZL
+"together" (similar distinctive title tokens — generic words like
+lunch/meeting ignored, word order irrelevant — plus overlapping
+time that date; distinct same-time events and similar titles at
+different times stay separate). Away (`out`) blocks are
 suppressed mid-trip; telemedicine/work blocks are not — Needs you
 flags a WL telemedicine/work block inside a trip as
 "Telemedicine scheduled during <trip title>" (or "Work scheduled
@@ -619,20 +623,17 @@ Place-bound recurring items are suppressed while the family is away.
 Clinic: after a trip's departure day through its return day
 inclusive (`awayOnTrip` in `logic.js`), so no clinic day shows
 mid-trip, and departure morning still counts. Childcare drop-off is
-**not an agenda item** (removed 9 Dec 2026 at Zhen Ling's request —
-"that's a given"; live recurring entry deleted, seed entry removed,
-and `eventsOn` skips any stale drop-off entry). Childcare days
-still show as a month-grid marker: weekdays except trip days
-(including departure), Singapore public holidays
-(`SG_PUBLIC_HOLIDAYS` in `logic.js`, MOM 2026–2027 lists including
-observed Mondays; Hari Raya dates are subject to moon-sighting
-confirmation — add 2028 when MOM publishes it), and centre closure
-days (`state.childcare.closures`, or a kid's own
+off for the whole trip including departure day, on Singapore public
+holidays (`SG_PUBLIC_HOLIDAYS` in `logic.js`, MOM 2026–2027 lists
+including observed Mondays; Hari Raya dates are subject to
+moon-sighting confirmation — add 2028 when MOM publishes it), and on
+centre closure days (`state.childcare.closures`, or a kid's own
 `childcare.closures`); the closure itself still shows as a
 "Childcare closed" event. Clinic is **not** suppressed on a public
 holiday — a clinic day that falls on one is still a clinic day.
 Bills, key dates and Family events are unchanged. The Home week
-agenda repeats weekday routines through the week. Clinic comes from the synced roster when it
+agenda repeats weekday routines through the week (it used to hide
+childcare after today). Clinic comes from the synced roster when it
 is fresh (cover shows as standby, never as clinic) and from the
 rotation periods described under The data otherwise; see "Clinic
 roster sync" above.
@@ -910,6 +911,12 @@ select 'USER_ID_HERE', 'familyhub', $hub$
     }
   ],
   "recurring": [
+    {
+      "id": "childcare-dropoff",
+      "title": "Childcare drop-off",
+      "where": "Skool4Kidz",
+      "rruleNote": "Weekday mornings (typical school day)"
+    },
     {
       "id": "clinic-mon-wed-2026",
       "title": "Clinic at Inspire Medical",
