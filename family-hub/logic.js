@@ -2512,6 +2512,34 @@
     return groups;
   }
 
+  const DOC_GROUPS = ["Identity", "Family", "Home & car", "Archive"];
+  const DOC_GROUP_BY_ID = {
+    "d-car": "Home & car", "d-insurance": "Home & car", "d-home": "Home & car",
+    "d-archive": "Archive", "d-archive-sheet": "Archive",
+  };
+  // Docs tab grouping: explicit `group` field wins; known legacy ids are
+  // inferred; anything else falls back to "Other" (shown last). Groups
+  // render in DOC_GROUPS order, empty groups omitted, doc order preserved.
+  function groupDocs(docs) {
+    if (!Array.isArray(docs) || !docs.length) return [];
+    const buckets = new Map();
+    for (const doc of docs) {
+      if (!doc || !doc.title) continue;
+      let group = DOC_GROUPS.includes(doc.group) ? doc.group : DOC_GROUP_BY_ID[doc.id];
+      if (!group) {
+        const id = String(doc.id || "");
+        if (/passport|nric|licence|license/.test(id)) group = "Identity";
+        else if (/birth|marriage|lpa/.test(id)) group = "Family";
+        else group = "Other";
+      }
+      if (!buckets.has(group)) buckets.set(group, []);
+      buckets.get(group).push(doc);
+    }
+    return [...DOC_GROUPS, "Other"]
+      .filter((group) => buckets.has(group))
+      .map((group) => ({ group, docs: buckets.get(group) }));
+  }
+
   function safeUrl(url) {
     try {
       const parsed = new URL(String(url || "").trim());
@@ -3185,6 +3213,8 @@
     netWorthView,
     plannedVsActual,
     docLinkGroups,
+    groupDocs,
+    DOC_GROUPS,
     safeUrl,
     shoppingList,
     normalizeKids,

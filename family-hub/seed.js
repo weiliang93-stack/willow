@@ -110,20 +110,20 @@ const FAMILY_HUB_SEED = {
   },
   docs: [
     {
-      id: "d-archive",
+      id: "d-archive", group: "Archive",
       title: "Life Archive",
       subtitle: "Index in Drive — add the folder link",
       url: "",
     },
     {
-      id: "d-archive-sheet",
+      id: "d-archive-sheet", group: "Archive",
       title: "Life Archive Index",
       subtitle: "Spreadsheet — add the link",
       url: "",
     },
-    { id: "d-car", title: "Car", subtitle: "Insurance and road tax — add the Drive folder link", url: "" },
-    { id: "d-insurance", title: "Insurance", subtitle: "Family cover — add the Drive folder link", url: "" },
-    { id: "d-home", title: "Home", subtitle: "Loan and MCST — add the Drive folder link", url: "" },
+    { id: "d-car", group: "Home & car", title: "Car", subtitle: "Insurance and road tax — add the Drive folder link", url: "" },
+    { id: "d-insurance", group: "Home & car", title: "Insurance", subtitle: "Family cover — add the Drive folder link", url: "" },
+    { id: "d-home", group: "Home & car", title: "Home", subtitle: "Loan and MCST — add the Drive folder link", url: "" },
   ],
 };
 
