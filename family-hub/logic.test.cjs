@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210c/);
+  assert.match(html, /script\.js\?v=20261210d/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2065,9 +2065,9 @@ test("tripsPageView splits upcoming and past, itinerary kept, no refs", () => {
   assert.deepEqual(logic.tripsPageView({}, "2026-12-07"), { upcoming: [], past: [] });
 });
 
-test("groupDocs: Identity/Family/Home & car/Archive order, inference, Other fallback", () => {
+test("groupDocs: Identity/Family/Kids & travel/Home & car order, inference, Other fallback", () => {
   const docs = [
-    { id: "d-archive", title: "Life Archive" },
+    { id: "d-s4k", title: "S4K" },
     { id: "x1", title: "Mystery" },
     { id: "d-passport-wl", title: "Passport", group: "Identity" },
     { id: "d-car", title: "Car" },
@@ -2076,9 +2076,10 @@ test("groupDocs: Identity/Family/Home & car/Archive order, inference, Other fall
     { id: "d-home", title: "Home", group: "Bogus" },
   ];
   const groups = logic.groupDocs(docs);
-  assert.deepEqual(groups.map((g) => g.group), ["Identity", "Family", "Home & car", "Archive", "Other"]);
+  assert.deepEqual(groups.map((g) => g.group), ["Identity", "Family", "Kids & travel", "Home & car", "Other"]);
   assert.deepEqual(groups[0].docs.map((d) => d.id), ["d-passport-wl", "d-nric-wl-front"]);
-  assert.deepEqual(groups[2].docs.map((d) => d.id), ["d-car", "d-home"]);
+  assert.deepEqual(groups[2].docs.map((d) => d.id), ["d-s4k"]);
+  assert.deepEqual(groups[3].docs.map((d) => d.id), ["d-car", "d-home"]);
   assert.deepEqual(logic.groupDocs([]), []);
   assert.deepEqual(logic.groupDocs(null), []);
 });

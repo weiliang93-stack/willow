@@ -660,7 +660,7 @@ due". The `baby2` object key and the `baby2-due` id stay as they are
 for compatibility with rows already saved.
 
 Docs tab document links (`state.docs`) render grouped — Identity /
-Family / Home & car / Archive, then Other — via `groupDocs` in
+Family / Kids & travel / Home & car, then Other — via `groupDocs` in
 `logic.js`: an entry's `group` field wins, known legacy ids are
 inferred, anything else lands in Other. Passports, NRIC, driving
 licence, birth/marriage certificates and the LPA were linked
@@ -668,7 +668,14 @@ licence, birth/marriage certificates and the LPA were linked
 Caution: the hub login is shared, so anyone with the login sees
 these links; the files themselves stay gated by Drive permissions —
 keep sensitive scans unshared in Drive and never commit their URLs
-or numbers to the repo.
+or numbers to the repo. Docs declutter 10 Dec 2026: Life Archive +
+Index removed from the hub (files stay in Drive; a second index goes
+stale), and the Folder links section retired — marriage certificate
+already in Docs, TeoLoh/Household Expenses already linked from Money,
+ledger superseded by the Money sync, Anna support checklist dropped
+at Loh's request; S4K and the travel packing list moved into Docs
+Kids & travel (`d-s4k`, `d-travel-packing`; Trips packing link reads
+from Docs). `state.docLinks` is cleared live and no longer rendered.
 
 
 ### Auto-refresh, trips and the trip card

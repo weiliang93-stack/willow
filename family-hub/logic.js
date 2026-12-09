@@ -2784,10 +2784,10 @@
     return groups;
   }
 
-  const DOC_GROUPS = ["Identity", "Family", "Home & car", "Archive"];
+  const DOC_GROUPS = ["Identity", "Family", "Kids & travel", "Home & car"];
   const DOC_GROUP_BY_ID = {
     "d-car": "Home & car", "d-insurance": "Home & car", "d-home": "Home & car",
-    "d-archive": "Archive", "d-archive-sheet": "Archive",
+    "d-s4k": "Kids & travel", "d-travel-packing": "Kids & travel",
   };
   // Docs tab grouping: explicit `group` field wins; known legacy ids are
   // inferred; anything else falls back to "Other" (shown last). Groups
