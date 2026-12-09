@@ -1289,6 +1289,207 @@
     return out;
   }
 
+// ---- Month view (Calendar tab, added 9 Dec 2026) ------------------
+  // A month grid on top of the weekly view, from the same display
+  // merge as eventsOn: roster / schedule / recurring / trips /
+  // keyDates / snapshot reminders / Family extras. No new sync and
+  // no new state shape. The schedule only covers about 60 days and
+  // the Family extras about 14, so a month further out honestly
+  // shows roster, recurring, trip and key-date markers only;
+  // monthView reports that coverage instead of implying a blank day
+  // is a free day. Weeks start Monday, like the week strip.
+
+  // "2026-12" (or any ISO date in the month) -> the month key, or
+  // null when the input is not a real month.
+  function normalizeMonthKey(value) {
+    const text = String(value || "").slice(0, 7);
+    const match = /^(\d{4})-(\d{2})$/.exec(text);
+    if (!match) return null;
+    const month = Number(match[2]);
+    if (month < 1 || month > 12) return null;
+    return text;
+  }
+
+  // Month arithmetic for prev/next navigation: Dec -> Jan rolls the
+  // year, Jan -> Dec rolls it back, larger steps work too.
+  function shiftMonth(month, delta) {
+    const key = normalizeMonthKey(month);
+    if (!key) return null;
+    const [year, mon] = key.split("-").map(Number);
+    const total = year * 12 + (mon - 1) + Math.trunc(Number(delta) || 0);
+    const nextYear = Math.floor(total / 12);
+    const nextMonth = (total % 12) + 1;
+    return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
+  }
+
+  // The grid dates for one month: whole Mon-first weeks, with null
+  // blanks before the 1st and after the last day (never neighbouring
+  // months' dates, so a tap can never land outside the month shown).
+  function monthGridDates(month) {
+    const key = normalizeMonthKey(month);
+    if (!key) return [];
+    const [year, mon] = key.split("-").map(Number);
+    const first = `${key}-01`;
+    const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < weekdayMon0(first); i += 1) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      cells.push(`${key}-${String(day).padStart(2, "0")}`);
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    return weeks;
+  }
+
+  // Marker kinds, in display priority order. WL clinic/cover/
+  // telemed/off/out and ZL blocks keep the member colours in the
+  // UI (WL green, ZL navy); the rest reuse the week-strip dot
+  // colours. One marker per kind per day, however many events.
+  const MONTH_MARKER_ORDER = [
+    "clinic", "cover", "telemed", "off", "out", "work", "zl",
+    "childcare", "trip", "keydate", "family", "other",
+  ];
+
+  function markerKindForEvent(event) {
+    if (!event) return null;
+    // Zhen Ling's blocks are one navy marker whatever their kind;
+    // the day detail below the grid lists each block in full.
+    if (event.source === "schedule" && event.owner === "ZL") return "zl";
+    if (event.kind === "clinic") return "clinic";
+    if (event.kind === "cover") return "cover";
+    if (event.kind === "telemed") return "telemed";
+    if (event.kind === "out") return "out";
+    if (event.kind === "work") return "work";
+    if (event.kind === "trip") return "trip";
+    if (event.source === "family") return "family";
+    if (/childcare/i.test(event.title || "")) return "childcare";
+    if (event.kind === "routine") return "childcare";
+    if (
+      event.source === "keyDate" ||
+      event.source === "insurance" ||
+      event.source === "snapshot"
+    ) {
+      return "keydate";
+    }
+    if (event.source === "schedule") return event.kind === "family" ? "family" : "other";
+    if (event.kind === "family" || event.kind === "birthday") return "keydate";
+    return "other";
+  }
+
+  // Every marker kind on one date, priority-ordered. Derived from
+  // eventsOn so the grid can never disagree with the agenda: the
+  // roster owns clinic/cover when fresh, schedule copies dedupe
+  // against the roster and the Family calendar, childcare drops on
+  // trip/holiday/closure days. Two additions eventsOn does not
+  // carry: a trip marker for every day of the trip (eventsOn only
+  // lists fly-out and back days) and the off-day marker (isOffDay,
+  // which already requires a fresh schedule covering the date, so
+  // days beyond the ~60-day sync never claim to be off).
+  function monthMarkersOn(state, iso, extras, today) {
+    const hub = state || {};
+    if (!isValidIso(iso)) return [];
+    const kinds = new Set();
+    for (const event of eventsOn(hub, iso, extras, today)) {
+      const kind = markerKindForEvent(event);
+      if (kind) kinds.add(kind);
+    }
+    const onTrip = (hub.trips || []).some(
+      (trip) =>
+        trip &&
+        isoOrEmpty(trip.start) &&
+        isoOrEmpty(trip.end) &&
+        trip.start <= iso &&
+        iso <= trip.end
+    );
+    if (onTrip) kinds.add("trip");
+    if (isOffDay(hub, iso, today)) kinds.add("off");
+    return MONTH_MARKER_ORDER.filter((kind) => kinds.has(kind));
+  }
+
+  // The day detail under the grid: the same agenda rows eventsOn
+  // gives the weekly view, plus a trip row on mid-trip days (where
+  // eventsOn lists neither fly-out nor back) so tapping a trip day
+  // always says which trip it is.
+  function monthDayDetail(state, iso, extras, today) {
+    const hub = state || {};
+    if (!isValidIso(iso)) return null;
+    const events = eventsOn(hub, iso, extras, today);
+    for (const trip of hub.trips || []) {
+      if (
+        !trip ||
+        !isoOrEmpty(trip.start) ||
+        !isoOrEmpty(trip.end) ||
+        iso <= trip.start ||
+        iso >= trip.end
+      ) {
+        continue;
+      }
+      events.unshift({
+        id: `${trip.id}:mid`,
+        source: "trip",
+        sourceId: trip.id,
+        title: trip.title || tripPlace(trip),
+        subtitle: `${formatDayMonth(trip.start)} – ${formatDayMonthYear(trip.end)}`,
+        kind: "trip",
+        date: iso,
+      });
+    }
+    return {
+      date: iso,
+      events,
+      markers: monthMarkersOn(hub, iso, extras, today),
+      offDay: isOffDay(hub, iso, today),
+    };
+  }
+
+  // One month ready to render: grid cells with markers, today and
+  // selection flags, prev/next month keys, the selected day's
+  // detail (only when the selection is inside this month — paging
+  // to another month never invents a selection), and schedule
+  // coverage so the UI can label months past the ~60-day sync.
+  function monthView(state, month, extras, today, selected) {
+    const hub = state || {};
+    const day = isValidIso(today) ? today : sgToday();
+    const key = normalizeMonthKey(month) || monthKey(day);
+    const weeks = monthGridDates(key).map((week) =>
+      week.map((iso) =>
+        iso
+          ? {
+              date: iso,
+              day: Number(iso.slice(8, 10)),
+              isToday: iso === day,
+              isSelected: iso === selected,
+              markers: monthMarkersOn(hub, iso, extras, day),
+            }
+          : null
+      )
+    );
+    const schedule = hub.schedule && typeof hub.schedule === "object" ? hub.schedule : null;
+    const scheduleFrom = schedule && isValidIso(schedule.from) ? schedule.from : "";
+    const scheduleTo = schedule && isValidIso(schedule.to) ? schedule.to : "";
+    const monthStart = `${key}-01`;
+    const monthEnd = addDays(`${shiftMonth(key, 1)}-01`, -1);
+    return {
+      month: key,
+      title: monthTitle(key),
+      prev: shiftMonth(key, -1),
+      next: shiftMonth(key, 1),
+      weeks,
+      detail:
+        isValidIso(selected) && monthKey(selected) === key
+          ? monthDayDetail(hub, selected, extras, day)
+          : null,
+      // True when any of this month sits past the synced calendar
+      // blocks (or before them): those days show roster, recurring,
+      // trips and key dates only.
+      beyondSchedule: Boolean(scheduleTo && monthEnd > scheduleTo),
+      beforeSchedule: Boolean(scheduleFrom && monthStart < scheduleFrom),
+      scheduleFrom,
+      scheduleTo,
+    };
+  }
+
   function insuranceOnDate(insurance, iso) {
     return insuranceReminders(insurance, iso, 0).map((item) => ({
       id: item.id,
@@ -3166,6 +3367,12 @@
     tripStayGaps,
     eventsOn,
     homeAgenda,
+    shiftMonth,
+    monthGridDates,
+    monthMarkersOn,
+    monthDayDetail,
+    monthView,
+    MONTH_MARKER_ORDER,
     needsAttention,
     MILESTONE_CATALOGUE,
     milestoneView,

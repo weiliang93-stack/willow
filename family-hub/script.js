@@ -15,11 +15,11 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209e";
+const APP_VERSION = "20261209g";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
-const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, showCancelled: false, moneyMonth: "last", restockMore: false };
+const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, calMode: "month", calMonth: null, showCancelled: false, moneyMonth: "last", restockMore: false };
 let state = null;
 let currentUser = null;
 let editsPaused = false;
@@ -531,6 +531,69 @@ function weekStrip(start, selected, today) {
   return `<div class="week" role="group" aria-label="Week">${days.join("")}</div>`;
 }
 
+
+// Month view markers (9 Dec 2026, Zhen Ling's ask): WL kinds keep
+// the week-strip dot colours, ZL is her navy member colour, WL work
+// is his green. Labels feed the legend and each cell's aria-label,
+// so the dots are never colour-only.
+const MONTH_MARKERS = {
+  clinic: ["#7f8cc4", "WL clinic"],
+  cover: ["#b8a6c9", "WL cover"],
+  telemed: ["#4f7d6a", "WL telemed"],
+  off: ["#9dbb8f", "WL off"],
+  out: ["#c46a4a", "WL out"],
+  work: ["#3f6b4f", "WL work"],
+  zl: ["#2c3b4d", "ZL"],
+  childcare: ["#e0a15a", "Childcare"],
+  trip: ["#6e9a78", "Trip"],
+  keydate: ["#d07a56", "Key date"],
+  family: ["#b9837a", "Family"],
+  other: ["#c4b8a8", "Other"],
+};
+
+function monthGridHtml(view) {
+  const head = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    .map((label) => `<span class="month-wd" aria-hidden="true">${label}</span>`)
+    .join("");
+  const cells = view.weeks
+    .flat()
+    .map((cell) => {
+      if (!cell) return '<span class="month-blank" aria-hidden="true"></span>';
+      const markers = cell.markers.slice(0, 4);
+      const labels = cell.markers.map((kind) => (MONTH_MARKERS[kind] || MONTH_MARKERS.other)[1]);
+      const aria = `${L.formatWeekdayDayMonth(cell.date)}${cell.isToday ? ", today" : ""}${labels.length ? `: ${labels.join(", ")}` : ""}`;
+      const dots = markers
+        .map((kind) => `<i style="background:${(MONTH_MARKERS[kind] || MONTH_MARKERS.other)[0]}"></i>`)
+        .join("");
+      const classes = [
+        "month-day",
+        cell.isSelected ? "is-selected" : "",
+        cell.isToday ? "is-today" : "",
+        cell.markers.includes("trip") ? "has-trip" : "",
+      ].filter(Boolean).join(" ");
+      return `<button type="button" class="${classes}" data-month-day="${cell.date}" aria-pressed="${cell.isSelected}" aria-label="${esc(aria)}">
+        <span class="month-num">${cell.day}</span>
+        <span class="dots">${dots}</span>
+      </button>`;
+    })
+    .join("");
+  const legend = Object.entries(MONTH_MARKERS)
+    .filter(([kind]) => kind !== "other")
+    .map(([, [color, label]]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`)
+    .join("");
+  // Honest coverage: synced calendar blocks run about 60 days, so
+  // days outside that window show roster/recurring/trips/key dates
+  // only — a blank cell there is "not synced", not "free".
+  const coverage = !view.scheduleTo
+    ? '<p class="month-coverage">Calendar blocks are not synced yet — roster, recurring, trips and key dates only.</p>'
+    : view.beyondSchedule || view.beforeSchedule
+      ? `<p class="month-coverage">Calendar blocks synced ${esc(L.formatDayMonthYear(view.scheduleFrom))} – ${esc(L.formatDayMonthYear(view.scheduleTo))} — days outside that show roster, recurring, trips and key dates only.</p>`
+      : "";
+  return `<div class="month-grid" role="group" aria-label="${esc(view.title)}">${head}${cells}</div>
+    <div class="month-legend" aria-hidden="true">${legend}</div>
+    ${coverage}`;
+}
+
 function whenBlock(iso, day) {
   const dt = L.parseISO(iso);
   const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getUTCDay()];
@@ -919,13 +982,6 @@ function renderCalendar(day) {
   const start = ui.calWeek || L.weekStart(day);
   const weekEndForFetch = L.addDays(start, 6);
   if (!familyWindowCovers(familyFrom, start, weekEndForFetch)) loadFamily(start);
-  const selected = ui.calDay;
-  const events = [];
-  for (let i = 0; i < 7; i += 1) {
-    const iso = L.addDays(start, i);
-    if (selected && iso !== selected) continue;
-    events.push(...L.eventsOn(state, iso, familyEvents, day));
-  }
   const weekEnd = L.addDays(start, 6);
   const later = L.remindersAfter(state, weekEnd);
   const soon = later.filter((item) => L.diffDays(day, item.date) <= 400).slice(0, 8);
@@ -938,11 +994,48 @@ function renderCalendar(day) {
           )
           .join("")}</div>`
       : "";
-  return `
-    <header class="top">
-      <p class="kicker">Loh Family Hub</p>
-      <div class="title-row"><h1>Calendar</h1></div>
-    </header>
+  // Month on top of the weekly view (Zhen Ling, 9 Dec 2026): a
+  // Week/Month toggle, Month first. Both read the same merged
+  // display data; the selected day is shared, so tapping a month
+  // day then switching to Week lands on that week.
+  const mode = ui.calMode === "week" ? "week" : "month";
+  const toggle = `<div class="kid-switch" role="tablist" aria-label="Calendar view">
+      <button type="button" data-action="cal-mode" data-value="month" role="tab" aria-selected="${mode === "month"}" class="${mode === "month" ? "is-on" : ""}">Month</button>
+      <button type="button" data-action="cal-mode" data-value="week" role="tab" aria-selected="${mode === "week"}" class="${mode === "week" ? "is-on" : ""}">Week</button>
+    </div>`;
+  let body;
+  if (mode === "month") {
+    const month = ui.calMonth || L.monthKey(day);
+    // Detail defaults to today in the current month; paging to
+    // another month shows no detail until a day is tapped.
+    const selected =
+      ui.calDay && L.monthKey(ui.calDay) === month
+        ? ui.calDay
+        : L.monthKey(day) === month
+          ? day
+          : null;
+    const view = L.monthView(state, month, familyEvents, day, selected);
+    body = `
+    <div class="week-nav">
+      <button type="button" class="nav-arrow" data-month="-1" aria-label="Previous month">‹</button>
+      <button type="button" class="text-btn" data-month="0" aria-label="Back to this month">${esc(view.title)}</button>
+      <button type="button" class="nav-arrow" data-month="1" aria-label="Next month">›</button>
+    </div>
+    ${monthGridHtml(view)}
+    <a class="calendar-link" href="${CALENDAR_URL}" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
+    ${familyNote()}
+    ${scheduleNote(day)}
+    ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "Tap a day", selected ? offDayBadge(selected, day) : "")}
+    ${view.detail ? agendaCard(view.detail.events, day) : '<div class="card empty-card">Tap a day in the month to see what is on.</div>'}`;
+  } else {
+    const selected = ui.calDay;
+    const events = [];
+    for (let i = 0; i < 7; i += 1) {
+      const iso = L.addDays(start, i);
+      if (selected && iso !== selected) continue;
+      events.push(...L.eventsOn(state, iso, familyEvents, day));
+    }
+    body = `
     <div class="week-nav">
       <button type="button" class="nav-arrow" data-week="-1" aria-label="Previous week">‹</button>
       <button type="button" class="text-btn" data-week="0">${esc(L.formatWeekSpan(start))}</button>
@@ -953,7 +1046,15 @@ function renderCalendar(day) {
     ${familyNote()}
     ${scheduleNote(day)}
     ${sectionHead(selected ? L.formatWeekdayDayMonth(selected) : "This week", selected ? `${offDayBadge(selected, day)}<button type="button" class="text-btn" data-action="clear-cal">Whole week</button>` : "")}
-    ${agendaCard(events, day)}
+    ${agendaCard(events, day)}`;
+  }
+  return `
+    <header class="top">
+      <p class="kicker">Loh Family Hub</p>
+      <div class="title-row"><h1>Calendar</h1></div>
+    </header>
+    ${toggle}
+    ${body}
     ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>')}
     <button type="button" class="card trips-link" data-action="goto-trips"><span class="date-title">Open the Trips tab<small>Itineraries, stays, flights and the trip checklist</small></span></button>
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
@@ -1686,7 +1787,7 @@ function onClick(event) {
     render();
     return;
   }
-  const actionEl = event.target.closest("[data-action], [data-day], [data-week], [data-add], [data-edit], [data-vax]");
+  const actionEl = event.target.closest("[data-action], [data-day], [data-week], [data-month], [data-month-day], [data-add], [data-edit], [data-vax]");
   if (!actionEl) return;
   if (actionEl.dataset.action === "reload") {
     location.reload();
@@ -1694,6 +1795,31 @@ function onClick(event) {
   }
   if (actionEl.dataset.action === "refresh-money") {
     loadMoney();
+    return;
+  }
+  if (actionEl.dataset.action === "cal-mode") {
+    ui.calMode = actionEl.dataset.value === "week" ? "week" : "month";
+    if (ui.calMode === "week" && ui.calDay) ui.calWeek = L.weekStart(ui.calDay);
+    render();
+    return;
+  }
+  if (actionEl.dataset.monthDay) {
+    ui.calDay = actionEl.dataset.monthDay;
+    ui.calMonth = L.monthKey(ui.calDay);
+    ui.calWeek = L.weekStart(ui.calDay);
+    render();
+    return;
+  }
+  if (actionEl.dataset.month != null && actionEl.dataset.month !== "") {
+    const step = Number(actionEl.dataset.month);
+    if (step === 0) {
+      ui.calMonth = L.monthKey(today());
+      ui.calDay = today();
+      ui.calWeek = L.weekStart(today());
+    } else {
+      ui.calMonth = L.shiftMonth(ui.calMonth || L.monthKey(today()), step);
+    }
+    render();
     return;
   }
   if (actionEl.dataset.action === "money-month") {

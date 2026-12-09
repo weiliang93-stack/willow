@@ -329,6 +329,54 @@ Sync procedure (extend the daily roster job; silent on success):
    Sun 20 Dec shows a 12:00 lunch and the 19:30 Christmas open
    house; clinic days show one clinic entry (roster), not two.
 
+### Month view (Calendar tab)
+
+Zhen Ling asked for a monthly view on top of the weekly one
+(9 Dec 2026). The Calendar tab now opens on a **Month / Week
+toggle**, Month first; Week is the old week strip and agenda,
+unchanged. Month is a Monday-first grid (blank cells before the
+1st and after the last day, never neighbouring months' dates)
+with prev/next month arrows; tapping the month title returns to
+the current month and selects today. Today carries a sage ring,
+the selected day is ink-filled like the week strip, and trip days
+carry a pale green wash. Tapping a day shows that day's agenda
+below the grid (the same rows as the weekly view, plus a trip row
+on mid-trip days, where `eventsOn` only lists fly-out and back
+days, and the Off day badge where it applies). The selected day
+is shared between the two views: tap a month day, switch to Week,
+and that week is shown with the day selected. Paging to another
+month invents no selection — the detail area asks for a tap,
+except in the current month, where it defaults to today. Trips
+and Key dates sections sit below both views, as before.
+
+Per-day markers (up to four dots, legend under the grid, full
+labels in each cell's aria-label) come from `monthMarkersOn` /
+`monthView` in `logic.js`, derived from `eventsOn` so the grid
+can never disagree with the agenda: WL clinic / cover / telemed /
+off / out / work, ZL blocks (one navy marker, her member colour;
+the detail lists each block), childcare, trips (every day of the
+trip, not just fly-out/back), key dates (including insurance and
+snapshot reminders), Family calendar extras, and other. The
+roster still owns clinic/cover when fresh, schedule copies still
+dedupe against the roster and the Family calendar, and childcare
+still drops on trip, public-holiday and closure days. **No new
+sync and no data-shape change** — the grid reads the existing
+`roster` / `schedule` / `recurring` / `trips` / `keyDates` state
+plus the Family extras already merged at display.
+
+Coverage is labelled honestly under the grid. Synced calendar
+blocks run about 60 days and Family extras about 14, so a month
+outside the schedule window says so ("Calendar blocks synced
+<from> – <to> — days outside that show roster, recurring, trips
+and key dates only"); with no schedule synced it says that
+instead. A blank cell beyond the sync is "not synced", not
+"free" — in particular the off marker never appears there,
+because `isOffDay` already requires a fresh schedule covering
+the date, and telemed/out/ZL markers only exist where blocks
+were synced. Roster markers run about 120 days, after which the
+rotation recurring clinic items take over exactly as in the
+weekly view.
+
 ### Kids renewals; Trips tab and trip checklist
 
 Renewals live on the Kids tab. Everything trip-related — upcoming and
