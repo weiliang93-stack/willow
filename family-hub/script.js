@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210c";
+const APP_VERSION = "20261210d";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -803,18 +803,6 @@ function netWorthHtml(day) {
     ${view.byPerson.map((person) => moneyLine(person.name, person.amount)).join("")}
     ${view.earmarked.length ? `<h3 class="subhead">Earmarked</h3>${view.earmarked.map((row) => moneyLine(row.label, row.amount)).join("")}` : ""}
   </section>`;
-}
-
-function docLinksHtml() {
-  const groups = L.docLinkGroups(state.docLinks);
-  if (!groups.length) return `${sectionHead("Folder links", "")}<div class="card empty-card">No extra folder links yet.</div>`;
-  return `${sectionHead("Folder links", "")}<div class="card list-card">${groups
-    .map(
-      (group) => `<h3 class="subhead">${esc(group.group)}</h3>${group.links
-        .map((link) => link.url ? `<a class="date-row" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer"><span class="date-title">${esc(link.label)}</span></a>` : `<div class="date-row"><span class="date-title">${esc(link.label)}</span></div>`)
-        .join("")}`
-    )
-    .join("")}</div>`;
 }
 
 function bookingRefButton(tripId, kind, itemId, ref) {
@@ -1632,11 +1620,10 @@ function unbornChildHtml(day, kid) {
 }
 
 function travelLinksHtml() {
-  const group = L.docLinkGroups(state.docLinks).find((row) => row.group === "Travel");
-  if (!group) return "";
-  return group.links
-    .filter((link) => link.url)
-    .map((link) => `<a class="text-btn" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`)
+  // Packing list lives in Docs (Kids & travel) since Folder links retired.
+  return (Array.isArray(state.docs) ? state.docs : [])
+    .filter((doc) => doc && /packing/i.test(doc.title || "") && L.safeUrl(doc.url))
+    .map((doc) => `<a class="text-btn" href="${esc(L.safeUrl(doc.url))}" target="_blank" rel="noopener noreferrer">${esc(doc.title)}</a>`)
     .join("");
 }
 
@@ -1798,7 +1785,7 @@ function renderDocs(day) {
         return `<div class="doc-card"><a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>${edit}</div>`;
       })
       .join("")}</div>`).join("")}
-    ${docLinksHtml()}`;
+`;
 }
 
 function render() {
