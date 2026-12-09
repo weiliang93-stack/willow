@@ -161,7 +161,7 @@ h2 {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px; /* iOS Safari auto-zooms on focus below 16px */
   width: 100%;
 }
 
@@ -280,7 +280,7 @@ button.secondary:hover {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px; /* iOS Safari auto-zooms on focus below 16px */
   width: 100%;
 }
 
@@ -471,7 +471,7 @@ button.secondary:hover {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #fff;
-  font-size: 14px;
+  font-size: 16px; /* iOS Safari auto-zooms on focus below 16px */
   width: 100%;
 }
 
