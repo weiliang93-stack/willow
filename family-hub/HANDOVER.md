@@ -401,9 +401,14 @@ weekly view.
 The hub never edits Google Calendar directly (no Google OAuth in a
 public static page). Tapping a synced agenda event (schedule block or
 Family calendar event; roster/trip/key-date rows are not tappable)
-opens a "Request a change" sheet — change title/date/start time,
-cancel, or a note — and "+ Add event" in the Calendar tab's Calendar
-changes section queues a new event (title/date/time/whose calendar).
+opens a "Request a change" sheet — change title/date/start/end
+time, cancel, or a note — and "+ Add event" in the Calendar tab's
+Calendar changes section queues a new event (title/date/start/end
+time/whose calendar). End time (10 Dec 2026): the sheet prefills
+the current end from the schedule block (`eventEnd`); only a
+changed end is stored (`newEndTime`, validated after the effective
+start). Moving only the start preserves duration — the apply step
+shifts the end by the same delta; the sheet says so.
 Requests save through the normal conditional-write path into
 `state.editRequests`:
 
@@ -416,7 +421,8 @@ Requests save through the normal conditional-write path into
 
 `type` is `edit|cancel|add`; `owner` is `WL|ZL|Family`; only fields
 that actually change are stored (`newTitle`/`newDate`/`newTime`/
-`note`). Pure helpers in `logic.js`: `editRequestOwner`,
+`newEndTime`/`note`; `eventStart`/`eventEnd` record the current
+times for matching). Pure helpers in `logic.js`: `editRequestOwner`,
 `buildEditRequest` (validates; a no-op edit is rejected, a note-only
 edit is allowed), `editRequestsView`, `addEditRequest` (resolved
 history trims to 30, pending never trimmed), `withdrawEditRequest`

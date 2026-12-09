@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210d";
+const APP_VERSION = "20261210e";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -645,7 +645,7 @@ function agendaCard(events, day) {
       if (!owner) return `<div class="agenda-row">${inner}</div>`;
       return `<button type="button" class="agenda-row is-tappable" data-action="request-change"
         data-title="${esc(event.title)}" data-date="${esc(event.date)}" data-owner="${esc(owner)}"
-        data-start="${esc(event.start || "")}" aria-label="Request a change to ${esc(event.title)}">${inner}</button>`;
+        data-start="${esc(event.start || "")}" data-end="${esc(event.end || "")}" aria-label="Request a change to ${esc(event.title)}">${inner}</button>`;
     })
     .join("")}</div>`;
 }
@@ -1917,6 +1917,7 @@ function onClick(event) {
       eventDate: actionEl.dataset.date || today(),
       owner: actionEl.dataset.owner || "WL",
       eventStart: actionEl.dataset.start || "",
+      eventEnd: actionEl.dataset.end || "",
     });
     return;
   }
@@ -2204,18 +2205,24 @@ function openRequestEditor(event) {
     title.textContent = "Request a change";
     const what = document.createElement("p");
     what.className = "family-note";
-    what.textContent = `${event.eventTitle} · ${L.formatWeekdayDayMonth(event.eventDate)}${event.eventStart ? ` · ${event.eventStart}` : ""} · ${event.owner === "ZL" ? "Zhen Ling" : event.owner === "Family" ? "Family" : "Wei Liang"}`;
+    what.textContent = `${event.eventTitle} · ${L.formatWeekdayDayMonth(event.eventDate)}${event.eventStart ? ` · ${event.eventStart}${event.eventEnd ? `–${event.eventEnd}` : ""}` : ""} · ${event.owner === "ZL" ? "Zhen Ling" : event.owner === "Family" ? "Family" : "Wei Liang"}`;
     fields.append(what);
     fields.append(selectField("reqType", "What", "edit", [["edit", "Change it"], ["cancel", "Cancel it"]]));
     fields.append(field("newTitle", "text", "New title", event.eventTitle));
     fields.append(field("newDate", "date", "New date", event.eventDate));
     fields.append(field("newTime", "time", "New start time", event.eventStart || ""));
+    fields.append(field("newEndTime", "time", "New end time", event.eventEnd || ""));
+    const endHint = document.createElement("p");
+    endHint.className = "family-note";
+    endHint.textContent = "Moving only the start keeps the same duration — the end shifts with it.";
+    fields.append(endHint);
     fields.append(area("note", "Note for Willow (optional)", ""));
   } else {
     title.textContent = "Add an event";
     fields.append(field("title", "text", "Title", ""));
     fields.append(field("date", "date", "Date", ui.calDay || today()));
     fields.append(field("time", "time", "Start time (optional)", ""));
+    fields.append(field("endTime", "time", "End time (optional)", ""));
     fields.append(selectField("who", "Whose calendar", "Family", [["Family", "Family"], ["WL", "Wei Liang"], ["ZL", "Zhen Ling"]]));
     fields.append(area("note", "Note for Willow (optional)", ""));
   }
@@ -2402,16 +2409,18 @@ function onEditorSubmit(event) {
     const base = editor.request || {};
     const input =
       mode === "requestAdd"
-        ? { type: "add", owner: text("who"), eventTitle: text("title"), eventDate: text("date"), newTime: text("time"), note: text("note") }
+        ? { type: "add", owner: text("who"), eventTitle: text("title"), eventDate: text("date"), newTime: text("time"), newEndTime: text("endTime"), note: text("note") }
         : {
             type: text("reqType") === "cancel" ? "cancel" : "edit",
             owner: base.owner,
             eventTitle: base.eventTitle,
             eventDate: base.eventDate,
             eventStart: base.eventStart,
+            eventEnd: base.eventEnd,
             newTitle: text("newTitle"),
             newDate: text("newDate"),
             newTime: text("newTime"),
+            newEndTime: text("newEndTime"),
             note: text("note"),
           };
     const built = L.buildEditRequest(input, uid(), new Date().toISOString());

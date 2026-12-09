@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210d/);
+  assert.match(html, /script\.js\?v=20261210e/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2318,6 +2318,42 @@ test("edit requests: build edit/cancel/add, only real changes stored", () => {
   assert.match(logic.buildEditRequest({ type: "add", eventTitle: "", eventDate: "2026-12-21" }, "r6", "").error, /title/);
   assert.match(logic.buildEditRequest({ type: "add", eventTitle: "X", eventDate: "2026-02-30" }, "r7", "").error, /valid date/);
   assert.match(logic.buildEditRequest({ type: "edit", owner: "", eventTitle: "X", eventDate: "2026-12-21", note: "y" }, "r8", "").error, /can't be changed/);
+});
+
+test("edit requests: end time edit/add, validation, duration-preserved start move", () => {
+  const base = { type: "edit", owner: "WL", eventTitle: "Lunch", eventDate: "2026-12-20", eventStart: "12:00", eventEnd: "13:00" };
+  const endOnly = logic.buildEditRequest({ ...base, newTime: "12:00", newEndTime: "14:30" }, "e1", "").request;
+  assert.equal(endOnly.eventEnd, "13:00");
+  assert.equal(endOnly.newEndTime, "14:30");
+  assert.equal(endOnly.newTime, undefined);
+  assert.match(logic.editRequestLabel(endOnly), /ends 14:30/);
+  // Unchanged end is not stored; start-only move past old end is
+  // allowed (end shifts by same delta at apply time).
+  const startOnly = logic.buildEditRequest({ ...base, newTime: "13:30", newEndTime: "13:00" }, "e2", "").request;
+  assert.equal(startOnly.newTime, "13:30");
+  assert.equal(startOnly.newEndTime, undefined);
+  // End at/before effective start is rejected.
+  assert.match(logic.buildEditRequest({ ...base, newEndTime: "12:00" }, "e3", "").error, /after the start/);
+  assert.match(logic.buildEditRequest({ ...base, newTime: "15:00", newEndTime: "14:00" }, "e4", "").error, /after the start/);
+  assert.match(logic.buildEditRequest({ ...base, newEndTime: "25:00" }, "e5", "").error, /valid new end/);
+  // Missing current end (all-day/unsynced) still accepts a new end.
+  const noEnd = logic.buildEditRequest(
+    { type: "edit", owner: "ZL", eventTitle: "X", eventDate: "2026-12-20", eventStart: "09:00", newEndTime: "10:00" }, "e6", ""
+  ).request;
+  assert.equal(noEnd.newEndTime, "10:00");
+  assert.equal(noEnd.eventEnd, undefined);
+  // Add with range; end without start or before start rejected.
+  const add = logic.buildEditRequest(
+    { type: "add", owner: "Family", eventTitle: "Play", eventDate: "2026-12-21", newTime: "10:00", newEndTime: "11:30" }, "e7", ""
+  ).request;
+  assert.equal(add.newEndTime, "11:30");
+  assert.match(logic.editRequestLabel(add), /10:00–11:30/);
+  assert.match(logic.buildEditRequest(
+    { type: "add", eventTitle: "Play", eventDate: "2026-12-21", newEndTime: "11:30" }, "e8", ""
+  ).error, /start time as well/);
+  assert.match(logic.buildEditRequest(
+    { type: "add", eventTitle: "Play", eventDate: "2026-12-21", newTime: "11:30", newEndTime: "10:00" }, "e9", ""
+  ).error, /after the start/);
 });
 
 test("edit requests: view splits pending/recent, withdraw is pending-only", () => {
