@@ -381,6 +381,50 @@ were synced. Roster markers run about 120 days, after which the
 rotation recurring clinic items take over exactly as in the
 weekly view.
 
+### Calendar edit requests (9 Dec 2026)
+
+The hub never edits Google Calendar directly (no Google OAuth in a
+public static page). Tapping a synced agenda event (schedule block or
+Family calendar event; roster/trip/key-date rows are not tappable)
+opens a "Request a change" sheet — change title/date/start time,
+cancel, or a note — and "+ Add event" in the Calendar tab's Calendar
+changes section queues a new event (title/date/time/whose calendar).
+Requests save through the normal conditional-write path into
+`state.editRequests`:
+
+```json
+[{ "id": "…", "createdAt": "2026-12-09T12:00:00.000Z",
+   "type": "edit", "eventTitle": "Badminton", "eventDate": "2026-12-19",
+   "eventStart": "08:00", "owner": "WL", "newDate": "2026-12-20",
+   "newTime": "09:00", "status": "pending" }]
+```
+
+`type` is `edit|cancel|add`; `owner` is `WL|ZL|Family`; only fields
+that actually change are stored (`newTitle`/`newDate`/`newTime`/
+`note`). Pure helpers in `logic.js`: `editRequestOwner`,
+`buildEditRequest` (validates; a no-op edit is rejected, a note-only
+edit is allowed), `editRequestsView`, `addEditRequest` (resolved
+history trims to 30, pending never trimmed), `withdrawEditRequest`
+(pending-only). The queue shows in the Calendar tab (pending count,
+Withdraw on pending, applied/failed history) and on Home
+while anything is pending. UI copy states the deal plainly: Willow
+applies requests to Google Calendar, usually at the next morning
+sync, to the owning calendar — Wei Liang's primary, the Family
+calendar, or Zhen Ling's (she granted edit access 9 Dec 2026; her
+primary calendar is writer, her Personal/Work/Calendar/Wei Liang/
+Anya School sub-calendars are still reader, so an event living on
+one of those fails with that reason in the queue).
+
+Applying them is step 0 of the daily roster/schedule sync job
+(`familyhub-roster-sync-daily`): read pending requests, apply
+edits/adds/cancels via the Google Calendar connector to the owning
+calendar (WL primary, Family, or Zhen Ling's — search hers for the
+unique title + date match; never the Inspire Medical Doctor
+calendar), mark each `applied`/`failed` (with `reason`) in state,
+then run the normal sync so the hub
+reflects the result. The sync reports applied requests only when
+there were any.
+
 ### Kids renewals; Trips tab and trip checklist
 
 Renewals live on the Kids tab. Everything trip-related — upcoming and

@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209i/);
+  assert.match(html, /script\.js\?v=20261209j/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2264,4 +2264,81 @@ test("shared WL+ZL events show once, labelled together", () => {
   ]), "2026-12-20", [], "2026-12-08");
   assert.equal(markers.includes("zl"), false);
   assert.equal(markers.filter((m) => m === "out").length, 1);
+});
+
+test("edit requests: owner from event source, roster/trip rows not tappable", () => {
+  assert.equal(logic.editRequestOwner({ source: "schedule", owner: "WL" }), "WL");
+  assert.equal(logic.editRequestOwner({ source: "schedule", owner: "ZL" }), "ZL");
+  assert.equal(logic.editRequestOwner({ source: "schedule" }), "WL");
+  assert.equal(logic.editRequestOwner({ source: "schedule", owner: "WL+ZL" }), "WL", "shared event requests target the WL copy");
+  assert.equal(logic.editRequestOwner({ source: "family" }), "Family");
+  assert.equal(logic.editRequestOwner({ source: "roster" }), "");
+  assert.equal(logic.editRequestOwner({ source: "trip" }), "");
+  assert.equal(logic.editRequestOwner(null), "");
+});
+
+test("edit requests: build edit/cancel/add, only real changes stored", () => {
+  const edit = logic.buildEditRequest(
+    { type: "edit", owner: "WL", eventTitle: "Badminton", eventDate: "2026-12-19", eventStart: "08:00", newTitle: "Badminton", newDate: "2026-12-20", newTime: "09:00" },
+    "r1", "2026-12-09T12:00:00.000Z"
+  ).request;
+  assert.deepEqual(edit, {
+    id: "r1", createdAt: "2026-12-09T12:00:00.000Z", type: "edit",
+    eventTitle: "Badminton", eventDate: "2026-12-19", owner: "WL",
+    status: "pending", eventStart: "08:00", newDate: "2026-12-20", newTime: "09:00",
+  });
+  // No-op edit is rejected, note-only edit is allowed.
+  assert.match(logic.buildEditRequest(
+    { type: "edit", owner: "WL", eventTitle: "Lunch", eventDate: "2026-12-20", newTitle: "Lunch", newDate: "2026-12-20" }, "r2", ""
+  ).error, /Change the title/);
+  assert.equal(logic.buildEditRequest(
+    { type: "edit", owner: "ZL", eventTitle: "Lunch", eventDate: "2026-12-20", note: "Add Anya" }, "r3", ""
+  ).request.note, "Add Anya");
+  const cancel = logic.buildEditRequest(
+    { type: "cancel", owner: "Family", eventTitle: "Dinner", eventDate: "2026-12-20" }, "r4", ""
+  ).request;
+  assert.equal(cancel.type, "cancel");
+  assert.equal(cancel.newTitle, undefined);
+  const add = logic.buildEditRequest(
+    { type: "add", owner: "Family", eventTitle: "Play date", eventDate: "2026-12-21", newTime: "10:00" }, "r5", ""
+  ).request;
+  assert.equal(add.newTime, "10:00");
+  assert.match(logic.buildEditRequest({ type: "add", eventTitle: "", eventDate: "2026-12-21" }, "r6", "").error, /title/);
+  assert.match(logic.buildEditRequest({ type: "add", eventTitle: "X", eventDate: "2026-02-30" }, "r7", "").error, /valid date/);
+  assert.match(logic.buildEditRequest({ type: "edit", owner: "", eventTitle: "X", eventDate: "2026-12-21", note: "y" }, "r8", "").error, /can't be changed/);
+});
+
+test("edit requests: view splits pending/recent, withdraw is pending-only", () => {
+  const state = { editRequests: [
+    { id: "a", createdAt: "2026-12-09T01:00:00Z", type: "edit", eventTitle: "A", eventDate: "2026-12-19", owner: "WL", newTime: "09:00", status: "pending" },
+    { id: "b", createdAt: "2026-12-09T02:00:00Z", type: "cancel", eventTitle: "B", eventDate: "2026-12-20", owner: "ZL", status: "failed", reason: "Reader-only calendar" },
+    { id: "c", createdAt: "2026-12-08T02:00:00Z", type: "add", eventTitle: "C", eventDate: "2026-12-21", owner: "Family", status: "applied" },
+    { id: "d", createdAt: "2026-12-08T01:00:00Z", type: "edit", eventTitle: "D", eventDate: "2026-12-21", owner: "WL", status: "failed", reason: "No match" },
+  ] };
+  const view = logic.editRequestsView(state);
+  assert.equal(view.pendingCount, 1);
+  assert.equal(view.pending[0].id, "a");
+  assert.deepEqual(view.recent.map((r) => r.id), ["b", "c", "d"]);
+  assert.match(logic.editRequestLabel(state.editRequests[0]), /Change “A”/);
+  assert.match(logic.editRequestLabel(state.editRequests[1]), /Cancel “B”.*Zhen Ling/);
+  assert.equal(logic.withdrawEditRequest(state, "c"), false, "applied history stays");
+  assert.equal(logic.withdrawEditRequest(state, "a"), true);
+  assert.equal(logic.pendingEditRequests(state).length, 0);
+  // Add keeps queue bounded, pending never trimmed.
+  const draft = { editRequests: [] };
+  for (let i = 0; i < 35; i += 1) {
+    logic.addEditRequest(draft, { id: `x${i}`, status: "applied", type: "add", eventTitle: "X", eventDate: "2026-12-21", owner: "WL" });
+  }
+  assert.equal(draft.editRequests.length, 30);
+});
+
+test("edit requests: hub wires tappable rows, sheet, queue and note", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(src, /data-action="request-change"/);
+  assert.match(src, /data-action="request-add"/);
+  assert.match(src, /data-action="withdraw-request"/);
+  assert.match(src, /Willow applies requests to Google Calendar/);
+  assert.doesNotMatch(src, /needs-zhenling|read-only to Willow/);
+  assert.match(src, /L\.addEditRequest\(draft, built\.request\)/);
+  assert.equal(Array.isArray(seed.editRequests), true);
 });
