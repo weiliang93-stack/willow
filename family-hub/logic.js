@@ -1404,8 +1404,10 @@
   // cover-only is a hollow navy ring so standby never reads as a
   // clinic day), WL off/out (light green), ZL (rose), and
   // together/Family (amber). Trip is the green day wash, key dates
-  // are a star, childcare has no marker (it is a given). The day
-  // detail below keeps the detailed pills.
+  // are a star, childcare has no marker (it is a given). This one
+  // marker kind also drives the agenda pills (pillFor in script.js
+  // via markerKindForEvent), so month dots, legend, week strip and
+  // day-detail pills can never disagree on colour.
   const MONTH_MARKER_ORDER = [
     "wl-work", "wl-cover", "wl-free", "zl", "together", "trip", "keydate",
   ];
@@ -3560,6 +3562,7 @@
     shiftMonth,
     monthGridDates,
     monthMarkersOn,
+    markerKindForEvent,
     monthDayDetail,
     monthView,
     MONTH_MARKER_ORDER,

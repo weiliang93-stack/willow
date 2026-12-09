@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210a/);
+  assert.match(html, /script\.js\?v=20261210b/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2146,6 +2146,20 @@ test("month markers: four colours max — WL work/cover/free, ZL, together", () 
   assert.deepEqual(markersOn("2026-12-19"), ["wl-free", "zl"]);
   // A Family calendar extra is the amber together marker.
   assert.ok(markersOn("2026-12-19", [{ date: "2026-12-19", title: "Grandparents visiting", allDay: true }]).includes("together"));
+});
+
+test("markerKindForEvent: pill colour kind matches the month dot kind", () => {
+  // pillFor (script.js) colours agenda pills from this same kind,
+  // so these mappings are the colour-consistency contract.
+  assert.equal(logic.markerKindForEvent({ source: "schedule", owner: "WL", kind: "telemed", title: "FHG TM" }), "wl-work");
+  assert.equal(logic.markerKindForEvent({ source: "schedule", owner: "WL", kind: "cover", title: "Inspire cover" }), "wl-cover");
+  assert.equal(logic.markerKindForEvent({ source: "schedule", owner: "WL", kind: "out", title: "Badminton" }), "wl-free");
+  assert.equal(logic.markerKindForEvent({ source: "schedule", owner: "ZL", kind: "work", title: "PM retreat" }), "zl");
+  assert.equal(logic.markerKindForEvent({ source: "schedule", owner: "WL+ZL", kind: "out", title: "Lunch together" }), "together");
+  assert.equal(logic.markerKindForEvent({ source: "family", kind: "family", title: "Helpling" }), "together");
+  assert.equal(logic.markerKindForEvent({ kind: "clinic", title: "Inspire clinic" }), "wl-work");
+  assert.equal(logic.markerKindForEvent({ kind: "trip", title: "Fly out" }), "trip");
+  assert.equal(logic.markerKindForEvent({ source: "keyDate", kind: "bill", title: "Example bill due" }), "keydate");
 });
 
 test("month markers: no childcare dot, key-date star, trip wash every day", () => {
