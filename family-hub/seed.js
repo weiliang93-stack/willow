@@ -50,7 +50,6 @@ const FAMILY_HUB_SEED = {
     { id: "coe-expiry", title: "Car COE expires", date: "2034-10-27", kind: "car" },
   ],
   recurring: [
-    { id: "childcare-dropoff", title: "Childcare drop-off", where: "Skool4Kidz", rruleNote: "Weekday mornings (typical school day)" },
     // Inspire clinic rotation, one item per period. COVER standby days
     // are not clinic days and are deliberately not listed here.
     { id: "clinic-mon-wed-2026", title: "Clinic at Inspire Medical", where: "Inspire Medical", rruleNote: "Mondays and Wednesdays", notes: "Lina taxi", start: "2026-11-01", end: "2027-01-31" },
@@ -77,6 +76,7 @@ const FAMILY_HUB_SEED = {
       items: [],
     },
   ],
+  childcare: { centre: "Skool4Kidz", closures: [] },
   anya: {
     born: "2025-11-27",
     sleep: {

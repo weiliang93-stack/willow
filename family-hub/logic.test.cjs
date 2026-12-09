@@ -41,7 +41,7 @@ test("baby #2 is week 16 with 24 weeks to go on 23 Nov 2026", () => {
   assert.equal(pregnancy.trimester, "Second");
 });
 
-test("home week follows the Mon/Wed clinic rotation and repeats childcare on weekdays", () => {
+test("home week follows the Mon/Wed clinic rotation; childcare drop-off is not an agenda item", () => {
   const titlesOn = (iso) => logic.eventsOn(seed, iso).map((event) => event.title);
   // Nov 2026–Jan 2027 rotation is Mon/Wed: Mon 23 and Wed 25 Nov are
   // clinic days; Thu 26 Nov is not, and neither is Sun 29 Nov (Japan
@@ -49,17 +49,17 @@ test("home week follows the Mon/Wed clinic rotation and repeats childcare on wee
   assert.ok(titlesOn("2026-11-23").includes("Clinic at Inspire Medical"));
   assert.ok(titlesOn("2026-11-25").includes("Clinic at Inspire Medical"));
   assert.equal(titlesOn("2026-11-26").includes("Clinic at Inspire Medical"), false);
-  assert.ok(titlesOn("2026-11-26").includes("Childcare drop-off"));
+  assert.equal(titlesOn("2026-11-26").includes("Childcare drop-off"), false);
   assert.ok(titlesOn("2026-11-29").includes("Fly to Japan"));
   assert.equal(titlesOn("2026-11-29").includes("Clinic at Inspire Medical"), false);
   assert.equal(titlesOn("2026-12-13").includes("Clinic at Inspire Medical"), false);
 
   const home = logic.homeAgenda(seed, TODAY);
-  const childcare = home.filter((event) => event.sourceId === "childcare-dropoff");
-  // Mon 23 to Fri 27 Nov: drop-off every weekday, not just today.
-  assert.deepEqual(childcare.map((event) => event.date),
-    ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]);
-  assert.equal(childcare[0].subtitle, "Morning");
+  // Drop-off is a given (removed 9 Dec 2026): never an agenda item,
+  // but the month grid still marks childcare days.
+  assert.equal(home.some((event) => event.sourceId === "childcare-dropoff"), false);
+  assert.ok(logic.monthMarkersOn(seed, "2026-11-26", [], TODAY).includes("childcare"));
+  assert.equal(logic.monthMarkersOn(seed, "2026-11-28", [], TODAY).includes("childcare"), false);
   assert.ok(home.some((event) => event.date === "2026-11-23" && event.kind === "clinic"));
   assert.ok(home.some((event) => event.date === "2026-11-25" && event.kind === "clinic"));
   assert.equal(home.some((event) => event.date === "2026-11-26" && event.kind === "clinic"), false);
@@ -232,7 +232,7 @@ test("family calendar events join this week without replacing hub items", () => 
   assert.equal(swim.kind, "family");
   assert.equal(swim.subtitle, "16:00–17:00");
   assert.equal(home.some((event) => event.title === "Too far"), false);
-  assert.equal(home.filter((event) => event.sourceId === "childcare-dropoff").length, 5);
+  assert.equal(home.some((event) => event.sourceId === "childcare-dropoff"), false);
 });
 
 test("doc links only allow http(s)", () => {
@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209g/);
+  assert.match(html, /script\.js\?v=20261209h/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -855,7 +855,7 @@ test("auto-refresh throttle: once per interval, first refresh always", () => {
   assert.equal(logic.shouldRefresh(100000, 131000), true, "default interval is 30s");
 });
 
-test("place-bound recurring is suppressed mid-trip; childcare also off on departure day", () => {
+test("place-bound recurring is suppressed mid-trip; drop-off never an agenda item", () => {
   const recurring = [
     { id: "childcare", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
     { id: "clinic", title: "Clinic at Inspire Medical", rruleNote: "Weekdays" },
@@ -882,16 +882,13 @@ test("place-bound recurring is suppressed mid-trip; childcare also off on depart
   assert.ok(mid.includes("Mid-trip date"));
   assert.ok(mid.includes("Family lunch"));
 
-  // Return day (Fri 4 Dec) is still travel; the next weekday is back.
+  // Return day (Fri 4 Dec) is still travel; clinic is back Mon 7th.
+  // Drop-off never shows, even from a stale recurring entry.
   assert.equal(titles("2026-12-04").includes("Childcare drop-off"), false);
-  assert.ok(titles("2026-12-07").includes("Childcare drop-off"));
+  assert.equal(titles("2026-12-07").includes("Childcare drop-off"), false);
   assert.ok(titles("2026-12-07").includes("Clinic at Inspire Medical"));
-
-  // No trip, or a trip with unusable dates, changes nothing.
   const noTrip = { recurring, trips: [] };
-  assert.ok(logic.eventsOn(noTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
-  const badTrip = { recurring, trips: [{ id: "x", title: "Someday", start: "soon", end: "later" }] };
-  assert.ok(logic.eventsOn(badTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"));
+  assert.equal(logic.eventsOn(noTrip, "2026-12-02").some((event) => event.title === "Childcare drop-off"), false);
 });
 
 test("money owed auto-nets repayments and ignores her own card", () => {
@@ -1087,7 +1084,7 @@ test("bills: insurance and MCST snapshot included, deduped, monthly dayOfMonth d
 // ---- PR #5: childcare PH/closures, Anna prep merge, sync badges,
 // code freshness, antenatal expiry, member pill ----
 
-test("childcare is off on public holidays and closures; clinic still runs on a PH", () => {
+test("childcare marker off on public holidays and closures; clinic still runs on a PH", () => {
   const state = {
     recurring: [
       { id: "childcare-dropoff", title: "Childcare drop-off", rruleNote: "Weekday mornings" },
@@ -1114,9 +1111,14 @@ test("childcare is off on public holidays and closures; clinic still runs on a P
   assert.equal(logic.childcareClosedOn(state, "2026-12-04"), true);
   assert.equal(titles("2026-12-04").includes("Childcare drop-off"), false);
   assert.ok(titles("2026-12-04").some((title) => title.startsWith("Childcare closed")));
-  // A normal weekday has drop-off; the weekend never does.
-  assert.ok(titles("2026-12-24").includes("Childcare drop-off"));
-  assert.equal(titles("2026-12-26").includes("Childcare drop-off"), false);
+  // No drop-off agenda item on a normal weekday either; the month
+  // marker carries the childcare day, off on PH/closure/weekend.
+  assert.equal(titles("2026-12-24").includes("Childcare drop-off"), false);
+  const marker = (iso) => logic.monthMarkersOn(state, iso, [], "2026-12-01").includes("childcare");
+  assert.equal(marker("2026-12-24"), true);
+  assert.equal(marker("2026-12-25"), false);
+  assert.equal(marker("2026-12-04"), false);
+  assert.equal(marker("2026-12-26"), false);
 });
 
 test("Anna prep merge dedupes by id and text and is idempotent", () => {
@@ -2181,6 +2183,7 @@ test("month view: today, selection, prev/next and honest schedule coverage", () 
   // telemed claim from a sync that does not reach there.
   const later = {
     recurring: seed.recurring,
+    childcare: seed.childcare,
     keyDates: [{ id: "kd-mar", title: "Example March date", date: "2027-03-15", kind: "task" }],
     trips: [],
     schedule: SCHEDULE_STATE.schedule,

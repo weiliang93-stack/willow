@@ -1113,6 +1113,11 @@
     const rosterActive = rosterFresh(state, today || sgToday(), iso);
     const rosterDay = rosterActive ? rosterOn(state, iso) : null;
     for (const item of state.recurring || []) {
+      // Childcare drop-off is a given, not an agenda item (removed
+      // 9 Dec 2026 at Zhen Ling's request). Skip it even if a stale
+      // recurring entry survives in saved state; the month grid
+      // still marks childcare days (monthMarkersOn).
+      if (item.id === "childcare-dropoff" || /childcare.*drop-?off/i.test(item.title || "")) continue;
       if (!occursOn(item, iso)) continue;
       // Place-bound routines do not happen while the family is away:
       // no childcare drop-off or clinic day mid-trip. Bills and other
@@ -1276,10 +1281,9 @@
   }
 
   // Today through Sunday, every event on each day. Weekday routines
-  // (childcare drop-off) repeat through the week: hiding them after
-  // today made the week view under-report the days ahead. Public
-  // holidays, closures and trip days already suppress childcare in
-  // eventsOn, so what repeats here is real.
+  // repeat through the week: hiding them after today made the week
+  // view under-report the days ahead. Childcare drop-off is not an
+  // agenda item (a given); childcare days show as a month marker.
   function homeAgenda(state, today, extras) {
     const end = addDays(weekStart(today), 6);
     const out = [];
@@ -1363,6 +1367,7 @@
     if (event.kind === "work") return "work";
     if (event.kind === "trip") return "trip";
     if (event.source === "family") return "family";
+    if (/childcare closed/i.test(event.title || "")) return "keydate";
     if (/childcare/i.test(event.title || "")) return "childcare";
     if (event.kind === "routine") return "childcare";
     if (
@@ -1403,6 +1408,22 @@
         iso <= trip.end
     );
     if (onTrip) kinds.add("trip");
+    // Childcare day marker without a drop-off agenda item: weekday,
+    // not a trip day / public holiday / centre closure, and the hub
+    // knows a childcare arrangement (config or a legacy entry).
+    const hasChildcare =
+      Boolean(hub.childcare) ||
+      (hub.kids || []).some((kid) => kid && kid.childcare) ||
+      (hub.recurring || []).some((item) => item && /childcare/i.test(item.title || ""));
+    if (
+      hasChildcare &&
+      weekdayMon0(iso) < 5 &&
+      !onTrip &&
+      !publicHolidayOn(iso) &&
+      !childcareClosedOn(hub, iso)
+    ) {
+      kinds.add("childcare");
+    }
     if (isOffDay(hub, iso, today)) kinds.add("off");
     return MONTH_MARKER_ORDER.filter((kind) => kinds.has(kind));
   }
