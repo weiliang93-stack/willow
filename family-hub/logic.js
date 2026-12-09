@@ -1399,50 +1399,52 @@
     return weeks;
   }
 
-  // Marker kinds, in display priority order. WL clinic/cover/
-  // telemed/off/out and ZL blocks keep the member colours in the
-  // UI (WL green, ZL navy); the rest reuse the week-strip dot
-  // colours. One marker per kind per day, however many events.
+  // Simplified markers (10 Dec 2026, Loh: eleven colours were too
+  // many to tell apart). At most four dots: WL working (navy;
+  // cover-only is a hollow navy ring so standby never reads as a
+  // clinic day), WL off/out (light green), ZL (rose), and
+  // together/Family (amber). Trip is the green day wash, key dates
+  // are a star, childcare has no marker (it is a given). The day
+  // detail below keeps the detailed pills.
   const MONTH_MARKER_ORDER = [
-    "clinic", "cover", "telemed", "off", "out", "work", "zl",
-    "childcare", "trip", "keydate", "family", "other",
+    "wl-work", "wl-cover", "wl-free", "zl", "together", "trip", "keydate",
   ];
 
   function markerKindForEvent(event) {
     if (!event) return null;
-    // Zhen Ling's blocks are one navy marker whatever their kind;
-    // the day detail below the grid lists each block in full.
-    if (event.source === "schedule" && event.owner === "ZL") return "zl";
-    if (event.kind === "clinic") return "clinic";
-    if (event.kind === "cover") return "cover";
-    if (event.kind === "telemed") return "telemed";
-    if (event.kind === "out") return "out";
-    if (event.kind === "work") return "work";
     if (event.kind === "trip") return "trip";
-    if (event.source === "family") return "family";
-    if (/childcare/i.test(event.title || "")) return "childcare";
-    if (event.kind === "routine") return "childcare";
     if (
       event.source === "keyDate" ||
       event.source === "insurance" ||
-      event.source === "snapshot"
+      event.source === "snapshot" ||
+      event.kind === "birthday"
     ) {
       return "keydate";
     }
-    if (event.source === "schedule") return event.kind === "family" ? "family" : "other";
-    if (event.kind === "family" || event.kind === "birthday") return "keydate";
-    return "other";
+    // Childcare / routine rows: no marker.
+    if (/childcare/i.test(event.title || "") || event.kind === "routine") return null;
+    if (event.source === "family") return "together";
+    if (event.source === "schedule") {
+      if (event.owner === "WL+ZL") return "together";
+      if (event.owner === "ZL") return "zl";
+      if (["clinic", "telemed", "work"].includes(event.kind)) return "wl-work";
+      if (event.kind === "cover") return "wl-cover";
+      if (event.kind === "family") return "together";
+      return "wl-free"; // out / other WL blocks
+    }
+    if (event.kind === "clinic" || event.kind === "telemed" || event.kind === "work") return "wl-work";
+    if (event.kind === "cover") return "wl-cover";
+    if (event.kind === "family") return "together";
+    return null;
   }
 
   // Every marker kind on one date, priority-ordered. Derived from
-  // eventsOn so the grid can never disagree with the agenda: the
-  // roster owns clinic/cover when fresh, schedule copies dedupe
-  // against the roster and the Family calendar, childcare drops on
-  // trip/holiday/closure days. Two additions eventsOn does not
-  // carry: a trip marker for every day of the trip (eventsOn only
-  // lists fly-out and back days) and the off-day marker (isOffDay,
-  // which already requires a fresh schedule covering the date, so
-  // days beyond the ~60-day sync never claim to be off).
+  // eventsOn so the grid can never disagree with the agenda. Trip
+  // wash covers every trip day (eventsOn lists fly-out/back only);
+  // the off marker needs a fresh schedule covering the date, so
+  // days beyond the ~60-day sync never claim to be off. A solid
+  // working dot absorbs a same-day cover ring (one navy marker);
+  // working + out/off both show.
   function monthMarkersOn(state, iso, extras, today) {
     const hub = state || {};
     if (!isValidIso(iso)) return [];
@@ -1460,7 +1462,11 @@
         iso <= trip.end
     );
     if (onTrip) kinds.add("trip");
-    if (isOffDay(hub, iso, today)) kinds.add("off");
+    // Derived off only when nothing else explains the day; a real
+    // out block already added wl-free above and always shows.
+    const explained = ["wl-work", "wl-cover", "wl-free", "zl", "together"].some((k) => kinds.has(k));
+    if (!explained && isOffDay(hub, iso, today)) kinds.add("wl-free");
+    if (kinds.has("wl-work")) kinds.delete("wl-cover");
     return MONTH_MARKER_ORDER.filter((kind) => kinds.has(kind));
   }
 

@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261209j/);
+  assert.match(html, /script\.js\?v=20261210a/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2135,28 +2135,25 @@ const MONTH_STATE = {
 };
 const markersOn = (iso, extras) => logic.monthMarkersOn(MONTH_STATE, iso, extras || [], "2026-12-08");
 
-test("month markers: clinic, cover, telemed, off, out and ZL from the display merge", () => {
-  // Mon 14 Dec: roster clinic (the schedule clinic copy dedupes
-  // away) plus the telemed block and weekday childcare.
-  assert.deepEqual(markersOn("2026-12-14"), ["clinic", "telemed", "childcare"]);
-  // Thu 17 Dec: cover standby is its own marker, never clinic.
-  assert.ok(markersOn("2026-12-17").includes("cover"));
-  assert.equal(markersOn("2026-12-17").includes("clinic"), false);
-  // Sat 19 Dec: WL out blocks, a ZL block (one navy marker), and
-  // an off day — out does not cancel off.
-  assert.deepEqual(markersOn("2026-12-19"), ["off", "out", "zl"]);
-  // A Family calendar extra is its own marker on the same day.
-  assert.ok(markersOn("2026-12-19", [{ date: "2026-12-19", title: "Grandparents visiting", allDay: true }]).includes("family"));
+test("month markers: four colours max — WL work/cover/free, ZL, together", () => {
+  // Mon 14 Dec: roster clinic + telemed collapse to one WL working
+  // dot; weekday childcare has no marker.
+  assert.deepEqual(markersOn("2026-12-14"), ["wl-work"]);
+  // Thu 17 Dec: cover standby is the hollow ring, never working.
+  assert.ok(markersOn("2026-12-17").includes("wl-cover"));
+  assert.equal(markersOn("2026-12-17").includes("wl-work"), false);
+  // Sat 19 Dec: WL out + off collapse to one green dot, ZL rose.
+  assert.deepEqual(markersOn("2026-12-19"), ["wl-free", "zl"]);
+  // A Family calendar extra is the amber together marker.
+  assert.ok(markersOn("2026-12-19", [{ date: "2026-12-19", title: "Grandparents visiting", allDay: true }]).includes("together"));
 });
 
-test("month markers: childcare, key dates and every trip day", () => {
-  // Tue 15 Dec: childcare drop-off and the key date.
-  assert.ok(markersOn("2026-12-15").includes("childcare"));
+test("month markers: no childcare dot, key-date star, trip wash every day", () => {
+  // Tue 15 Dec: key date star; childcare drop-off unmarked.
+  assert.equal(markersOn("2026-12-15").includes("childcare"), false);
   assert.ok(markersOn("2026-12-15").includes("keydate"));
-  // Mid-trip Tue 22 Dec: trip marker, and childcare is suppressed
-  // while away even though it is a weekday.
+  // Mid-trip Tue 22 Dec: trip wash marker.
   assert.ok(markersOn("2026-12-22").includes("trip"));
-  assert.equal(markersOn("2026-12-22").includes("childcare"), false);
   // Fly-out and back days carry the trip marker too.
   assert.ok(markersOn("2026-12-21").includes("trip"));
   assert.ok(markersOn("2026-12-24").includes("trip"));
@@ -2188,10 +2185,10 @@ test("month view: today, selection, prev/next and honest schedule coverage", () 
   const march = logic.monthView(later, "2027-03", [], "2026-12-09", null);
   assert.equal(march.beyondSchedule, true);
   const mar15 = march.weeks.flat().find((cell) => cell && cell.date === "2027-03-15");
-  assert.ok(mar15.markers.includes("childcare"));
+  assert.equal(mar15.markers.includes("childcare"), false);
   assert.ok(mar15.markers.includes("keydate"));
-  assert.equal(mar15.markers.includes("off"), false);
-  assert.equal(mar15.markers.includes("telemed"), false);
+  assert.equal(mar15.markers.includes("wl-free"), false);
+  assert.equal(mar15.markers.includes("wl-work"), false);
   // No schedule at all reports no coverage rather than a blank.
   assert.equal(logic.monthView({ trips: [] }, "2026-12", [], "2026-12-09", null).scheduleTo, "");
 });
@@ -2257,13 +2254,13 @@ test("shared WL+ZL events show once, labelled together", () => {
     { owner: "ZL", title: "Eli & BQ dinner", start: "19:00", end: "20:00" },
   ]), "2026-12-20");
   assert.equal(ev.length, 2);
-  // Month markers: one marker for the merged event, no ZL dot.
+  // Month markers: one amber together marker, no ZL/free dot.
   const markers = logic.monthMarkersOn(mk([
     { owner: "WL", title: "Alex Lunch", start: "12:00", end: "13:00" },
     { owner: "ZL", title: "Alex Lunch", start: "12:00", end: "13:00" },
   ]), "2026-12-20", [], "2026-12-08");
   assert.equal(markers.includes("zl"), false);
-  assert.equal(markers.filter((m) => m === "out").length, 1);
+  assert.deepEqual(markers, ["together"]);
 });
 
 test("edit requests: owner from event source, roster/trip rows not tappable", () => {

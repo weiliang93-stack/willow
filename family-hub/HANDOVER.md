@@ -353,20 +353,27 @@ month invents no selection — the detail area asks for a tap,
 except in the current month, where it defaults to today. Trips
 and Key dates sections sit below both views, as before.
 
-Per-day markers (up to four dots, legend under the grid, full
-labels in each cell's aria-label) come from `monthMarkersOn` /
-`monthView` in `logic.js`, derived from `eventsOn` so the grid
-can never disagree with the agenda: WL clinic / cover / telemed /
-off / out / work, ZL blocks (one navy marker, her member colour;
-the detail lists each block), childcare, trips (every day of the
-trip, not just fly-out/back), key dates (including insurance and
-snapshot reminders), Family calendar extras, and other. The
-roster still owns clinic/cover when fresh, schedule copies still
-dedupe against the roster and the Family calendar, and childcare
-still drops on trip, public-holiday and closure days. **No new
-sync and no data-shape change** — the grid reads the existing
-`roster` / `schedule` / `recurring` / `trips` / `keyDates` state
-plus the Family extras already merged at display.
+Per-day markers were simplified 10 Dec 2026 (Loh: eleven legend
+colours were too many to tell apart at a glance). At most four
+dots, legend under the grid, full labels in each cell's
+aria-label, from `monthMarkersOn` / `monthView` in `logic.js`,
+derived from `eventsOn` so the grid can never disagree with the
+agenda: **WL working** navy (clinic / telemed / work collapsed;
+cover-only standby is a hollow navy ring, absorbed if he also
+works that day), **WL off / out** light green (a real out block
+always shows, even on a working day; the derived off dot only
+shows when nothing else explains the day), **Zhen Ling** rose
+(any of her blocks), **Together / Family** amber (deduped WL+ZL
+events and Family calendar extras). Trip days keep the pale
+green wash with no dot, key dates (including insurance and
+snapshot reminders) are a small star, and childcare has **no
+marker** — it is a given. The day detail below the grid keeps
+the detailed pills. The roster still owns clinic/cover when
+fresh and schedule copies still dedupe against the roster and
+the Family calendar. **No new sync and no data-shape change** —
+the grid reads the existing `roster` / `schedule` / `recurring`
+/ `trips` / `keyDates` state plus the Family extras already
+merged at display.
 
 Coverage is labelled honestly under the grid. Synced calendar
 blocks run about 60 days and Family extras about 14, so a month
@@ -376,7 +383,7 @@ and key dates only"); with no schedule synced it says that
 instead. A blank cell beyond the sync is "not synced", not
 "free" — in particular the off marker never appears there,
 because `isOffDay` already requires a fresh schedule covering
-the date, and telemed/out/ZL markers only exist where blocks
+the date, and working/out/ZL markers only exist where blocks
 were synced. Roster markers run about 120 days, after which the
 rotation recurring clinic items take over exactly as in the
 weekly view.
