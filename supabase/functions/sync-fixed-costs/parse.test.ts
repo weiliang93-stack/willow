@@ -107,5 +107,14 @@ test("category planned figures are label-driven sums of variable items", () => {
   const missing = SNAPSHOT_ROWS.filter((row) => !String(row[2]).startsWith("Petrol"));
   assert.throws(() => parseMoneyPlanned(missing, "2026-11-22", AT), /planned transport/);
 });
+
+test("housekeeping planned ignores the Housekeeping Services row above solitaire", () => {
+  const grid = [
+    ["", "", "Housekeeping Services", 500],
+    ...SNAPSHOT_ROWS,
+  ];
+  const planned = parseMoneyPlanned(grid, "2026-11-22", AT);
+  assert.equal(planned.housekeeping, 226);
+});
 const AT = "2026-11-22T05:00:00+08:00";
 

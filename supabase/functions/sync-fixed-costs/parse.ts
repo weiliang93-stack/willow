@@ -116,7 +116,7 @@ export function parseFixedMonthlyExpense(grid: unknown[][], asOf: string): Fixed
 //   food         = Grocery + Empress Porridge
 //   transport    = Petrol + Clinic Taxi + Car cashcard
 //   bills        = Electricity/Water
-//   housekeeping = HouseKeeping
+//   housekeeping = HouseKeeping (solitaire) only (not Housekeeping Services)
 //   buffer       = Buffer row (unplanned categories measure against it)
 // A missing label throws, so the caller keeps the previous planned
 // figures; fixed costs themselves are parsed separately and still sync.
@@ -135,7 +135,7 @@ const PLANNED_LABELS: [keyof Omit<MoneyPlannedSnapshot, "source" | "asOf" | "syn
   ["food", [/^grocery\b/, /^empress\b/]],
   ["transport", [/^petrol\b/, /clinic taxi/, /cashcard/]],
   ["bills", [/^electricity/]],
-  ["housekeeping", [/^house ?keeping\b/]],
+  ["housekeeping", [/^house ?keeping \(solitaire\)/]],
   ["buffer", [/^buffer$/]],
 ];
 
