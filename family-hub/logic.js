@@ -3427,7 +3427,8 @@
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
   }
   // input: {type, owner, eventTitle, eventDate, eventStart?,
-  // newTitle?, newDate?, newTime?, note?}. Returns {request} or
+  // eventEnd?, newTitle?, newDate?, newTime?, newEndTime?, note?}.
+  // Returns {request} or
   // {error}. Only fields that actually change are stored.
   function buildEditRequest(input, id, createdAt) {
     const src = input || {};
@@ -3449,12 +3450,19 @@
       status: "pending",
     };
     if (validRequestTime(src.eventStart)) request.eventStart = src.eventStart;
+    if (validRequestTime(src.eventEnd)) request.eventEnd = src.eventEnd;
     const note = cleanRequestText(src.note, 400);
     if (note) request.note = note;
     if (type === "add") {
       if (src.newTime) {
         if (!validRequestTime(src.newTime)) return { error: "Pick a valid time." };
         request.newTime = src.newTime;
+      }
+      if (src.newEndTime) {
+        if (!validRequestTime(src.newEndTime)) return { error: "Pick a valid end time." };
+        if (!request.newTime) return { error: "Pick a start time as well as an end time." };
+        if (src.newEndTime <= request.newTime) return { error: "End time must be after the start time." };
+        request.newEndTime = src.newEndTime;
       }
       return { request };
     }
@@ -3469,7 +3477,21 @@
       if (!validRequestTime(src.newTime)) return { error: "Pick a valid new time." };
       request.newTime = src.newTime;
     }
-    if (!request.newTitle && !request.newDate && !request.newTime && !request.note) {
+    if (src.newEndTime && src.newEndTime !== (src.eventEnd || "")) {
+      if (!validRequestTime(src.newEndTime)) return { error: "Pick a valid new end time." };
+      request.newEndTime = src.newEndTime;
+    }
+    // End must be after start. When only the start moved, the end
+    // shifts by the same delta at apply time (duration preserved),
+    // so that case needs no check here; when an end was set, it is
+    // checked against the effective start.
+    if (request.newEndTime) {
+      const effectiveStart = request.newTime || src.eventStart || "";
+      if (effectiveStart && request.newEndTime <= effectiveStart) {
+        return { error: "End time must be after the start time." };
+      }
+    }
+    if (!request.newTitle && !request.newDate && !request.newTime && !request.newEndTime && !request.note) {
       return { error: "Change the title, date or time — or add a note saying what to do." };
     }
     return { request };
@@ -3484,12 +3506,13 @@
     const r = request || {};
     const who = r.owner === "ZL" ? "Zhen Ling" : r.owner === "Family" ? "Family" : "Wei Liang";
     const when = validRequestDate(r.eventDate) ? formatWeekdayDayMonth(r.eventDate) : r.eventDate || "";
-    if (r.type === "add") return `Add “${r.eventTitle}” · ${when}${r.newTime ? ` ${r.newTime}` : ""} · ${who}`;
+    if (r.type === "add") return `Add “${r.eventTitle}” · ${when}${r.newTime ? ` ${r.newTime}${r.newEndTime ? `–${r.newEndTime}` : ""}` : ""} · ${who}`;
     if (r.type === "cancel") return `Cancel “${r.eventTitle}” · ${when} · ${who}`;
     const bits = [];
     if (r.newTitle) bits.push(`rename to “${r.newTitle}”`);
     if (r.newDate) bits.push(`move to ${formatWeekdayDayMonth(r.newDate)}`);
     if (r.newTime) bits.push(`at ${r.newTime}`);
+    if (r.newEndTime) bits.push(`ends ${r.newEndTime}`);
     if (!bits.length && r.note) bits.push("see note");
     return `Change “${r.eventTitle}” · ${when} · ${bits.join(", ")} · ${who}`;
   }
