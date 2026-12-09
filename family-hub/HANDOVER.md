@@ -536,6 +536,18 @@ The Docs tab heading is "Anna & home" and the seed key date is "Anna
 due". The `baby2` object key and the `baby2-due` id stay as they are
 for compatibility with rows already saved.
 
+Docs tab document links (`state.docs`) render grouped — Identity /
+Family / Home & car / Archive, then Other — via `groupDocs` in
+`logic.js`: an entry's `group` field wins, known legacy ids are
+inferred, anything else lands in Other. Passports, NRIC, driving
+licence, birth/marriage certificates and the LPA were linked
+(link only, no document numbers) on 9 Dec 2026 at Loh's approval.
+Caution: the hub login is shared, so anyone with the login sees
+these links; the files themselves stay gated by Drive permissions —
+keep sensitive scans unshared in Drive and never commit their URLs
+or numbers to the repo.
+
+
 ### Auto-refresh, trips and the trip card
 
 Coming back to the page refreshes the data quietly: on

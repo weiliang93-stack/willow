@@ -15,7 +15,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#3f6b4f", zl: "#2c3b4d", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261209d";
+const APP_VERSION = "20261209e";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -1633,7 +1633,9 @@ function renderDocs(day) {
     ${sectionHead("Prep checklist", `<span class="aside">${esc(before)}</span>`)}
     <div class="card list-card">${checkRows(state.baby2.prep || [], "prep")}${inlineAdd("prep", "", "Add a prep item")}</div>
     ${sectionHead("Documents", '<span class="aside">Quick links</span>', plusButton("doc"))}
-    <div class="doc-grid">${docs
+    ${L.groupDocs(docs).map(({ group, docs: groupDocs }) => `
+    ${sectionHead(group)}
+    <div class="doc-grid">${groupDocs
       .map((doc) => {
         const href = L.safeUrl(doc.url);
         const inner = `${docIcon(doc.id)}<strong>${esc(doc.title)}</strong><span>${esc(doc.subtitle || (href ? "Open" : "Add a link"))}</span>`;
@@ -1643,7 +1645,7 @@ function renderDocs(day) {
         }
         return `<div class="doc-card"><a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>${edit}</div>`;
       })
-      .join("")}</div>
+      .join("")}</div>`).join("")}
     ${docLinksHtml()}`;
 }
 
