@@ -446,6 +446,44 @@ then run the normal sync so the hub
 reflects the result. The sync reports applied requests only when
 there were any.
 
+### Server-side calendar sync (10 Dec 2026)
+
+`supabase/functions/sync-family-calendar` does the roster +
+schedule sync and the edit-request apply step server-side every
+10 minutes (pg_cron `sync-family-calendar`, `*/10 * * * *`,
+token-free, same pattern as `sync-fixed-costs`): apply pending
+`editRequests`, then roster (Inspire, 120 days, read-only) and
+schedule (Wei Liang + Zhen Ling, 60 days, title + time only,
+cancelled and owner-declined dropped, exact and
+ZL-duplicating-WL deduped; the Family calendar is still merged
+live at display, never read into `state.schedule`). Transform
+logic is `calendar.ts` beside it, unit-tested
+(`calendar.test.ts`); writes go through the
+`set_familyhub_roster` / `set_familyhub_schedule` /
+`set_familyhub_edit_requests` RPCs (`shared/sync-family-calendar.sql`,
+service_role only — apply once before first run).
+
+Auth is the shared Google service account
+(`sheet-budget-sync@willow-budget-sync.iam.gserviceaccount.com`,
+same secrets as the sheet syncs) with the Calendar scope.
+Calendar ids live in the `FAMILYHUB_CALENDAR_CONFIG` function
+secret, not in git. Sharing needed, once: Wei Liang's primary,
+the Family calendar and Zhen Ling's six calendars shared to the
+service account as writer ("Make changes to events" — Zhen Ling
+must share hers herself; writer access shared to Wei Liang does
+not let him share onwards), Inspire shared as reader ("See all
+event details"). Until every required calendar is shared, a run
+aborts before writing anything (roster/schedule untouched, edit
+requests stay pending) and answers 503 naming the missing
+calendars; a Family-only gap holds just Family edit requests
+pending. Sanity guard: zero WL blocks, zero ZL blocks or zero
+clinic days leaves the last good roster/schedule in place.
+
+The daily agent job (`familyhub-roster-sync-daily`, 06:43 SGT)
+stays as fallback until the server sync is verified live with
+real data; then retire or reduce it — do not run both apply
+steps long-term (double-apply race on edit requests).
+
 ### Kids renewals; Trips tab and trip checklist
 
 Renewals live on the Kids tab. Everything trip-related — upcoming and
