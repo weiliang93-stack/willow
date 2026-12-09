@@ -16,7 +16,7 @@ const SEED = window.PERSONAL_HUB_SEED;
 const APP = "personalhub";
 const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
-const TABS = ["week", "work", "health", "diary", "workout", "money", "docs", "budget"];
+const TABS = ["week", "work", "health", "diary", "workout", "money", "budget", "docs"];
 const EMBED_TABS = {
   diary: { src: "../diary-app/", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },

@@ -128,7 +128,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-  for (const tab of ["week", "work", "health", "diary", "workout", "money", "docs", "budget"]) {
+  for (const tab of ["week", "work", "health", "diary", "workout", "money", "budget", "docs"]) {
     assert.match(html, new RegExp(`data-tab="${tab}"`));
   }
   assert.match(html, /data-src="\.\.\/diary-app\/"/);
@@ -137,13 +137,13 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.match(html, /<section id="embed-budget"[^>]*data-embed="budget"[\s\S]*?data-src="\.\.\/expense-tracker\/"/, "the tracker is its own Budget tab");
   assert.doesNotMatch(html, /id="embed-money"|id="money-summary"|embed-money-frame/, "Money no longer embeds the tracker");
   assert.doesNotMatch(html, /data-tab="renewals"/, "Renewals is gone from the nav");
-  assert.deepEqual([...html.matchAll(/<button type="button" data-tab="([a-z]+)"/g)].map((m) => m[1]), ["week", "work", "health", "diary", "workout", "money", "docs", "budget"], "final tab order");
+  assert.deepEqual([...html.matchAll(/<button type="button" data-tab="([a-z]+)"/g)].map((m) => m[1]), ["week", "work", "health", "diary", "workout", "money", "budget", "docs"], "final tab order");
   assert.doesNotMatch(script, /renderRenewals|renewalRow|pullState\(\s*["']familyhub["']\)/, "no Renewals page and no Family Hub read");
   assert.match(script, /money: renderMoney/, "Money is a plain page now");
   assert.match(script, /EMBED_TABS = \{[\s\S]*budget: \{ src: "\.\.\/expense-tracker\/"/);
   assert.doesNotMatch(html, /data-src="\.\.\/money\//);
   assert.doesNotMatch(html, /data-tab="habits"/);
-  assert.match(script, /const TABS = \["week", "work", "health", "diary", "workout", "money", "docs", "budget"\]/);
+  assert.match(script, /const TABS = \["week", "work", "health", "diary", "workout", "money", "budget", "docs"\]/);
   assert.match(script, /docs: renderDocs/); assert.match(script, /plusButton\("doc"\)/); assert.match(html, /data-tab="docs"/);
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*["'](?:expenses|diary|training|investment)["']/);
   assert.doesNotMatch(script, /pullState\(\s*["'](?:expenses|diary|investment)["']/);
@@ -244,7 +244,7 @@ test("recovery card is wired into the Health tab and the public repo holds no sn
 });
 
 test("saved tab: removed and old values land on a valid tab", () => {
-  const tabs = ["week", "work", "health", "diary", "workout", "money", "docs", "budget"];
+  const tabs = ["week", "work", "health", "diary", "workout", "money", "budget", "docs"];
   assert.equal(L.resolveTab("renewals", tabs), "week");
   assert.equal(L.resolveTab("budget", tabs), "budget");
   assert.equal(L.resolveTab("money", tabs), "money");
