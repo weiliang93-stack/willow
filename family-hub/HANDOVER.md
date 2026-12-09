@@ -365,8 +365,8 @@ always shows, even on a working day; the derived off dot only
 shows when nothing else explains the day), **Zhen Ling** rose
 (any of her blocks), **Together / Family** amber (deduped WL+ZL
 events and Family calendar extras). Trip days keep the pale
-green wash with no dot, key dates (including insurance and
-snapshot reminders) are a small star, and childcare has **no
+green wash with no dot, key dates (snapshot reminders included,
+insurance excluded — see below) are a small star, and childcare has **no
 marker** — it is a given. **One palette everywhere** (10 Dec
 2026, Loh: agenda pills must match the dots): `--cal-*` variables
 in `style.css` — WL working navy, cover hollow navy, WL off/out
@@ -609,6 +609,18 @@ past-due date cannot hide by living in a snapshot:
 Tapping a key-date row opens the usual editor, and a trip-gap row
 opens the trip editor; insurance, snapshot and sync rows are plain
 (no editor fits them).
+
+**Key dates declutter (10 Dec 2026, Loh):** insurance policies no
+longer appear in the Home Key dates list, the Calendar Key dates /
+Further ahead lists, or as month-grid stars — GIRO-auto renewals are
+not actionable and only add mental clutter (`upcomingKeyDates` /
+`remindersAfter` no longer merge `insuranceReminders`;
+`markerKindForEvent` returns null for insurance). Insurance data,
+Money bills, the Docs insurance view and the day-agenda insurance row
+are unchanged; Needs-you already excluded auto-paid policies.
+Wei Liang's personal key dates (Instarem amaze, iCloud+, SMC
+practising certificate, BCLS/AED) were removed from the live row and
+the seed the same day — personal items stay out of the family hub.
 
 Key dates have a lifecycle. A key date may carry
 `recur: "monthly" | "quarterly" | "annual"` and `endsOn: "YYYY-MM-DD"`

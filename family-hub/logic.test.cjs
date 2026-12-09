@@ -170,7 +170,7 @@ test("money uses the combined household budget and keeps trip spend separate", (
   assert.equal(byTitle["grok-renew"], undefined, "cancelled seed bill excluded");
   assert.equal(byTitle["anya-cancer-renew"].charge, null);
   assert.equal(byTitle["anya-shield-renew"].charge, null);
-  assert.equal(byTitle["icloud-renew"].charge, null);
+  assert.equal(byTitle["icloud-renew"], undefined, "personal iCloud+ key date removed from seed");
   assert.equal(byTitle["geneco-monthly"].charge, null);
   assert.equal(byTitle["simba-monthly"], undefined, "Simba is personal, not a household bill");
   assert.equal(seed.recurring.some((item) => /simba/i.test(`${item.id} ${item.title}`)), false, "simba absent from seed");
@@ -281,7 +281,7 @@ test("fixed costs and insurance use the hub snapshot, with fake figures only", (
   const onDue = logic.eventsOn(hub, "2026-11-30").find((event) => event.source === "insurance");
   assert.equal(onDue.title, "Wei Liang · Example life");
   const upcoming = logic.upcomingKeyDates(hub, TODAY, 6);
-  assert.equal(upcoming[0].title, "Wei Liang · Example life");
+  assert.equal(upcoming.some((item) => item.source === "insurance"), false, "insurance excluded from Key dates");
   assert.equal(JSON.stringify(view).includes("policyNumber"), false);
 
   const both = logic.insuranceView({
@@ -375,7 +375,7 @@ test("condo, car, childcare, net worth, annual dates, and folder links stay on t
   assert.equal(titles.includes("Road tax ends"), false);
   assert.ok(titles.includes("Childcare closed · Example holiday"));
   assert.ok(titles.includes("Example anniversary"));
-  assert.ok(titles.includes("Anya · Example cover"));
+  assert.equal(titles.includes("Anya · Example cover"), false, "insurance excluded from Key dates");
   assert.equal(logic.insuranceView(hub.insurance, today, false).groups[0].person, "Anya");
 });
 
@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210b/);
+  assert.match(html, /script\.js\?v=20261210c/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2352,4 +2352,34 @@ test("edit requests: hub wires tappable rows, sheet, queue and note", () => {
   assert.doesNotMatch(src, /needs-zhenling|read-only to Willow/);
   assert.match(src, /L\.addEditRequest\(draft, built\.request\)/);
   assert.equal(Array.isArray(seed.editRequests), true);
+});
+
+test("key dates declutter: insurance out of Key dates/Further ahead/star, personal seed dates gone", () => {
+  const hub = {
+    keyDates: [{ id: "og", title: "O&G appointment", date: "2026-12-17", kind: "family" }],
+    insurance: {
+      asOf: "2026-12-10",
+      policies: [
+        { person: "Anya", category: "Health", name: "Example cover", premium: 1, frequency: "yearly", payment: "GIRO", nextDue: "2026-12-20", status: "active" },
+        { person: "Wei Liang", category: "Health", name: "Example rider", premium: 2, frequency: "monthly", payment: "GIRO", nextDue: "2027-06-01", status: "active" },
+      ],
+    },
+    recurring: [],
+    trips: [],
+  };
+  const upcoming = logic.upcomingKeyDates(hub, "2026-12-10", 8);
+  assert.deepEqual(upcoming.map((item) => item.title), ["O&G appointment"]);
+  const later = logic.remindersAfter(hub, "2026-12-13");
+  assert.equal(later.some((item) => item.source === "insurance"), false, "no insurance in Further ahead");
+  assert.ok(later.some((item) => item.title === "O&G appointment"));
+  // No month star for insurance; key dates still star.
+  assert.equal(logic.markerKindForEvent({ source: "insurance", kind: "renewal", title: "Anya · Example cover" }), null);
+  assert.equal(logic.markerKindForEvent({ source: "keyDate", kind: "family", title: "O&G appointment" }), "keydate");
+  // Insurance itself is untouched: view + day agenda still carry it.
+  assert.equal(logic.insuranceView(hub.insurance, "2026-12-10", false).renewals.length, 1);
+  assert.ok(logic.eventsOn(hub, "2026-12-20").some((event) => event.source === "insurance"));
+  // Personal key dates removed from the seed (live row cleaned 10 Dec 2026).
+  for (const id of ["instarem-useby", "icloud-renew", "smc-pc-expiry", "bcls-expiry"]) {
+    assert.equal(seed.keyDates.some((item) => item.id === id), false, `${id} absent from seed`);
+  }
 });
