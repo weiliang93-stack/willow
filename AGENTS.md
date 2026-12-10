@@ -23,7 +23,13 @@ It may `pullState("expenses")`
 and `pullState("expenses_automation")` and must never push those rows.
 `family-calendar` is an on-demand Edge Function; its iCal secret
 `FAMILY_CAL_ICS_URL` is never committed. The fixed-cost cron is scheduled
-by hand and is not committed. No Google OAuth client. Plain-English
+by hand and is not committed. Home also carries Family tasks and
+Shopping segments backed by the Google Tasks lists "Family" and
+"Shopping" through the on-demand `familyhub-tasks` Edge Function
+(shared hub login; the same `GTASKS_*` OAuth credentials as
+`personalhub-tasks`, in Supabase secrets/Vault only; assignee is a
+`[WL]`/`[ZL]`/`[Both]` title prefix). The hub's own `state.lists`
+shopping list and restock chips stay separate. Plain-English
 notes: `family-hub/HANDOVER.md`.
 
 ## Personal hub

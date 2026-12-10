@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210g";
+const APP_VERSION = "20261210h";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -34,6 +34,19 @@ let autoState = null;
 let moneyLoadedAt = null;
 let familyEvents = [];
 let familyStatus = "loading";
+// Google Tasks segments (Family tasks + Shopping), loaded from the
+// familyhub-tasks Edge Function. Google Tasks is the store; nothing
+// about these lists is kept in the familyhub row.
+let tasksStatus = "loading"; // loading | ready | disconnected | unavailable | signed-out
+let tasksView = { family: { open: [], completed: [] }, shopping: { open: [], completed: [] } };
+let tasksLoaded = false;
+let tasksLoading = false;
+let tasksBusy = false;
+const tasksShowCompleted = { family: false, shopping: false };
+const tasksDraft = {
+  family: { title: "", due: "", assignee: "Both" },
+  shopping: { title: "", due: "", assignee: "Both" },
+};
 let familyFrom = "";
 let familyLoadingFrom = "";
 let toastTimer = 0;
@@ -241,6 +254,7 @@ async function boot(user) {
     editsPaused = true;
     moneyStatus = "signed-out";
     familyStatus = "signed-out";
+    tasksStatus = "signed-out";
     familyFrom = today();
     persistLocal();
     render();
@@ -267,6 +281,7 @@ async function boot(user) {
   render();
   loadMoney();
   loadFamily(today());
+  loadFamilyTasks();
 }
 
 async function loadMoney(options) {
@@ -434,9 +449,9 @@ function hasUnsavedInput() {
   ) {
     return true;
   }
-  return Array.from(main.querySelectorAll(".inline-add input")).some((input) =>
-    String(input.value || "").trim()
-  );
+  return Array.from(
+    main.querySelectorAll(".inline-add input, .family-task-add input[name='title']")
+  ).some((input) => String(input.value || "").trim());
 }
 
 async function refreshOnReturn() {
@@ -458,6 +473,7 @@ async function refreshOnReturn() {
     render();
     loadMoney({ quiet: true });
     loadFamily(today(), { force: true, quiet: true });
+    loadFamilyTasks({ force: true, quiet: true });
   } catch (err) {
     // Silent: the copy already on screen stays until the next return.
     console.error(err);
@@ -725,41 +741,6 @@ function moneyLine(label, amount) {
   return `<p class="aside-line"><span>${esc(label)}</span><b>${esc(L.formatMoney(amount))}</b></p>`;
 }
 
-function condoHtml(day) {
-  const view = L.homeCondoView(state.home, day);
-  if (!view) {
-    return `<section class="card budget-card"><h2>Condo (MCST)</h2><p class="empty-copy">Condo details not loaded yet.</p><p class="empty-copy">No warranties loaded yet.</p><p class="empty-copy">No home facts loaded yet.</p></section>`;
-  }
-  const period = view.currentPeriod && view.currentPeriod.start ? `${L.formatDayMonth(view.currentPeriod.start)} – ${view.currentPeriod.end ? L.formatDayMonth(view.currentPeriod.end) : ""}` : "";
-  const warranties = !view.warrantiesLoaded
-    ? `<p class="empty-copy">No warranties loaded yet.</p>`
-    : view.warranties.length
-      ? view.warranties.map((item) => `<div class="check-row"><span><b>${esc(item.item)}</b><small class="aside">${item.until ? `Until ${esc(L.formatDayMonthYear(item.until))}` : esc(item.note)}</small></span></div>`).join("")
-      : `<p class="empty-copy">No active warranties.</p>`;
-  const facts = !view.factsLoaded
-    ? `<p class="empty-copy">No home facts loaded yet.</p>`
-    : view.facts.length
-      ? view.facts.map((fact) => `<p class="aside-line"><span>${esc(fact.label)}</span><b>${esc(fact.value)}</b></p>`).join("")
-      : `<p class="empty-copy">No home facts loaded yet.</p>`;
-  return `<section class="card budget-card">
-    <h2>Condo (MCST)</h2>
-    ${view.hasMcst ? "" : `<p class="empty-copy">Condo details not loaded yet.</p>`}
-    ${view.agent ? `<p class="lede">${esc(view.agent)}</p>` : ""}
-    ${view.mcstNo ? `<p class="aside-line"><span>MCST</span><b>${esc(view.mcstNo)}</b></p>` : ""}
-    ${moneyLine("Quarterly total", view.quarterlyTotal)}
-    ${moneyLine("Management", view.breakdown.management)}
-    ${moneyLine("Sinking fund", view.breakdown.sinking)}
-    ${moneyLine("GST", view.breakdown.gst)}
-    ${period ? `<p class="lede">This period ${esc(period)}</p>` : ""}
-    ${view.nextDue ? `<p class="lede">Next due ${esc(L.formatDayMonthYear(view.nextDue))}</p>` : ""}
-    ${view.folderUrl ? sheetLink(view.folderUrl, "Open folder") : ""}
-    <h3 class="subhead">Warranties</h3>
-    ${warranties}
-    <h3 class="subhead">Facts</h3>
-    ${facts}
-  </section>`;
-}
-
 function carHtml(day) {
   const view = L.carView(state.car, day);
   if (!view) return `<section class="card budget-card"><h2>Car</h2><p class="empty-copy">Car details not loaded yet.</p></section>`;
@@ -960,6 +941,7 @@ function renderHome(day) {
     ${heroHtml}
     ${tripCardHtml(day)}
     ${overdueHtml}
+    ${familyTasksCard("family", "Family tasks", { withAssignee: true })}
     ${weekStrip(week, selected)}
     ${familyNote()}
     ${rosterNote(day)}
@@ -969,10 +951,10 @@ function renderHome(day) {
     ${L.pendingEditRequests(state).length ? editRequestsHtml() : ""}
     ${sectionHead("Key dates", '<span class="aside">Upcoming</span>', plusButton("keyDate"))}
     ${datesHtml}
+    ${familyTasksCard("shopping", "Shopping")}
     ${sectionHead("Shopping list", list && list.shared ? '<span class="aside">Shared</span>' : "")}
     ${listHtml}
-    ${restockHtml}
-    ${condoHtml(day)}`;
+    ${restockHtml}`;
 }
 
 function tripsHtml(day, trips) {
@@ -1173,6 +1155,133 @@ async function loadFamily(from, options) {
   familyFrom = from;
   familyLoadingFrom = "";
   render();
+}
+
+// --- Family tasks + Shopping (Google Tasks) ---
+// Both segments read and write the same Google Tasks lists ("Family" and
+// "Shopping") through the familyhub-tasks Edge Function, so a tick in the
+// hub and a tick in the Google Tasks app are the same tick. The hub's own
+// Shopping list card below (state.lists, restock chips) is unchanged and
+// separate — this augments it, it does not replace it.
+
+async function loadFamilyTasks(options) {
+  const force = Boolean(options && options.force);
+  const quiet = Boolean(options && options.quiet);
+  if (!window.SupaSync || !SupaSync.configured || !currentUser) {
+    tasksStatus = "signed-out";
+    render();
+    return;
+  }
+  if (tasksLoading) return;
+  if (tasksLoaded && !force) return;
+  tasksLoading = true;
+  if (!quiet && !tasksLoaded) {
+    tasksStatus = "loading";
+    render();
+  }
+  try {
+    const result = await SupaSync.invokeFunction("familyhub-tasks", { action: "list", today: today() });
+    const data = result && result.ok ? result.data : null;
+    if (!result || !result.ok || !data) {
+      if (!(quiet && tasksStatus === "ready")) tasksStatus = "unavailable";
+    } else if (data.connected === false) {
+      tasksStatus = "disconnected";
+    } else {
+      tasksView = L.familyTasksView(data, today());
+      tasksStatus = "ready";
+      tasksLoaded = true;
+    }
+  } catch (err) {
+    console.error(err);
+    if (!(quiet && tasksStatus === "ready")) tasksStatus = "unavailable";
+  } finally {
+    tasksLoading = false;
+  }
+  render();
+}
+
+async function familyTaskAction(payload, failureMessage) {
+  if (tasksBusy) return false;
+  tasksBusy = true;
+  render();
+  let ok = false;
+  try {
+    const result = await SupaSync.invokeFunction("familyhub-tasks", { ...payload, today: today() });
+    ok = Boolean(result && result.ok && result.data && result.data.ok);
+    if (!ok) flash(failureMessage);
+  } catch (err) {
+    console.error(err);
+    flash(failureMessage);
+  } finally {
+    tasksBusy = false;
+  }
+  // Google Tasks is the truth: reload both lists after every change.
+  await loadFamilyTasks({ force: true, quiet: true });
+  return ok;
+}
+
+function familyTaskRow(listKey, task) {
+  const pill = task.assignee
+    ? `<span class="pill ${task.assignee === "WL" ? "owner-wl" : task.assignee === "ZL" ? "owner-zl" : "owner-both"}">${esc(task.assignee)}</span>`
+    : "";
+  const due = task.due
+    ? `<small class="check-sub${task.overdueDays ? " is-overdue" : ""}">${
+        task.overdueDays
+          ? `Overdue · due ${esc(L.formatDayMonth(task.due))} (${task.overdueDays}d)`
+          : `Due ${esc(L.formatDayMonth(task.due))}`
+      }</small>`
+    : "";
+  return `<div class="check-row family-task-row${task.done ? " is-done" : ""}${task.overdueDays ? " is-overdue" : ""}">
+    <input type="checkbox" data-check="familytask" data-list="${esc(listKey)}" data-id="${esc(task.id)}" ${task.done ? "checked" : ""} ${tasksBusy ? "disabled" : ""} aria-label="${esc(task.title)}">
+    <span>${esc(task.title)}${due}</span>
+    ${pill}
+    <button type="button" class="icon-hit family-task-delete" data-action="family-task-delete" data-list="${esc(listKey)}" data-id="${esc(task.id)}" data-title="${esc(task.title)}" ${tasksBusy ? "disabled" : ""} aria-label="Delete ${esc(task.title)}">×</button>
+  </div>`;
+}
+
+function familyTasksCard(listKey, heading, options) {
+  const withAssignee = Boolean(options && options.withAssignee);
+  const view = tasksView[listKey] || { open: [], completed: [] };
+  const draft = tasksDraft[listKey];
+  const refresh = `<button type="button" class="text-btn" data-action="family-tasks-refresh" ${tasksBusy ? "disabled" : ""}>Refresh</button>`;
+  const aside =
+    tasksStatus === "ready"
+      ? `<span class="aside">${view.open.length} open · Google Tasks</span>`
+      : '<span class="aside">Google Tasks</span>';
+  let body;
+  if (tasksStatus === "loading") {
+    body = `<p class="empty-line">Loading ${esc(heading.toLowerCase())}…</p>`;
+  } else if (tasksStatus === "disconnected") {
+    body = `<p class="empty-line">${esc(heading)} isn't connected yet.</p>`;
+  } else if (tasksStatus === "signed-out") {
+    body = `<p class="empty-line">Sign in to load ${esc(heading.toLowerCase())}.</p>`;
+  } else if (tasksStatus !== "ready") {
+    body = `<p class="empty-line">Couldn't reach ${esc(heading.toLowerCase())} just now.</p>`;
+  } else {
+    const open = view.open.length
+      ? view.open.map((task) => familyTaskRow(listKey, task)).join("")
+      : `<p class="empty-line">${listKey === "shopping" ? "Nothing to buy right now." : "No open family tasks."}</p>`;
+    const completed = view.completed.length
+      ? `<button type="button" class="text-btn family-task-completed-toggle" data-action="family-task-completed" data-list="${esc(listKey)}" aria-expanded="${tasksShowCompleted[listKey]}">${tasksShowCompleted[listKey] ? "Hide" : "Show"} completed (${view.completed.length})</button>${
+          tasksShowCompleted[listKey] ? view.completed.map((task) => familyTaskRow(listKey, task)).join("") : ""
+        }`
+      : "";
+    const assigneeField = withAssignee
+      ? `<select name="assignee" aria-label="Who is it for">
+          ${["Both", "WL", "ZL"].map((name) => `<option value="${name}" ${draft.assignee === name ? "selected" : ""}>${name === "Both" ? "Both" : name}</option>`).join("")}
+        </select>`
+      : "";
+    const dueField = withAssignee
+      ? `<input name="due" type="date" value="${esc(draft.due)}" aria-label="Due date (optional)">`
+      : "";
+    body = `${open}${completed}
+    <form class="family-task-add" data-inline="familytask" data-list="${esc(listKey)}">
+      <input name="title" type="text" maxlength="200" placeholder="${listKey === "shopping" ? "Add to Shopping" : "Add a family task"}" aria-label="${listKey === "shopping" ? "Add to Shopping" : "Add a family task"}" value="${esc(draft.title)}">
+      ${dueField}${assigneeField}
+      <button type="submit" ${tasksBusy ? "disabled" : ""}>Add</button>
+    </form>`;
+  }
+  return `${sectionHead(heading, aside, refresh)}<div class="card list-card family-tasks-card">${body}</div>`;
 }
 
 function sheetLink(href, label) {
@@ -1767,8 +1876,22 @@ function renderDocs(day) {
 `;
 }
 
+function captureTaskDrafts() {
+  document.querySelectorAll(".family-task-add").forEach((form) => {
+    const draft = tasksDraft[form.dataset.list];
+    if (!draft) return;
+    const title = form.querySelector("input[name='title']");
+    const due = form.querySelector("input[name='due']");
+    const assignee = form.querySelector("select[name='assignee']");
+    if (title) draft.title = title.value;
+    if (due) draft.due = due.value;
+    if (assignee) draft.assignee = assignee.value;
+  });
+}
+
 function render() {
   if (!state) return;
+  captureTaskDrafts();
   if (state.kids && state.kids.length) ui.child = activeChildId();
   const day = today();
   const main = document.getElementById("main");
@@ -1794,6 +1917,7 @@ function onClick(event) {
   if (tab && tab.dataset.tab) {
     ui.tab = tab.dataset.tab;
     render();
+    if (ui.tab === "home") loadFamilyTasks();
     return;
   }
   const root = event.target.closest("#main");
@@ -1812,6 +1936,25 @@ function onClick(event) {
   }
   if (actionEl.dataset.action === "refresh-money") {
     loadMoney();
+    return;
+  }
+  if (actionEl.dataset.action === "family-tasks-refresh") {
+    loadFamilyTasks({ force: true });
+    return;
+  }
+  if (actionEl.dataset.action === "family-task-completed") {
+    const listKey = actionEl.dataset.list === "shopping" ? "shopping" : "family";
+    tasksShowCompleted[listKey] = !tasksShowCompleted[listKey];
+    render();
+    return;
+  }
+  if (actionEl.dataset.action === "family-task-delete") {
+    const listKey = actionEl.dataset.list === "shopping" ? "shopping" : "family";
+    const taskId = actionEl.dataset.id || "";
+    const title = actionEl.dataset.title || "this task";
+    if (!taskId || tasksBusy) return;
+    if (!window.confirm(`Delete “${title}”?`)) return;
+    familyTaskAction({ action: "delete", list: listKey, taskId }, "Couldn't delete that task.");
     return;
   }
   if (actionEl.dataset.action === "cal-mode") {
@@ -1972,6 +2115,14 @@ function tripPrepOf(draft, tripId) {
 function onChange(event) {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || !input.dataset.check) return;
+  if (input.dataset.check === "familytask") {
+    const listKey = input.dataset.list === "shopping" ? "shopping" : "family";
+    familyTaskAction(
+      { action: input.checked ? "complete" : "reopen", list: listKey, taskId: input.dataset.id || "" },
+      "Couldn't update that task."
+    );
+    return;
+  }
   const id = input.dataset.id;
   const listId = input.dataset.list;
   const done = input.checked;
@@ -2032,6 +2183,27 @@ function onSubmit(event) {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || !form.dataset.inline) return;
   event.preventDefault();
+  if (form.dataset.inline === "familytask") {
+    const listKey = form.dataset.list === "shopping" ? "shopping" : "family";
+    const titleInput = form.querySelector("input[name='title']");
+    const dueInput = form.querySelector("input[name='due']");
+    const assigneeSelect = form.querySelector("select[name='assignee']");
+    const title = titleInput ? titleInput.value.trim() : "";
+    if (!title || tasksBusy) return;
+    const payload = { action: "add", list: listKey, title };
+    if (listKey === "family") {
+      payload.assignee = assigneeSelect ? assigneeSelect.value : "Both";
+      payload.due = dueInput && dueInput.value ? dueInput.value : null;
+    }
+    familyTaskAction(payload, "Couldn't add that task.").then((ok) => {
+      if (!ok) return; // keep the typed text in the box
+      tasksDraft[listKey] = { title: "", due: "", assignee: "Both" };
+      if (titleInput) titleInput.value = "";
+      if (dueInput) dueInput.value = "";
+      render();
+    });
+    return;
+  }
   const input = form.querySelector("input");
   const text = input.value.trim();
   if (!text) return;
