@@ -33,6 +33,14 @@ test("kind tagging mirrors logic.js", () => {
 test("title stripping removes refs and phones, keeps flight numbers", () => {
   assert.equal(stripScheduleTitle("SQ619 flight ref ABC1234"), "SQ619 flight");
   assert.equal(stripScheduleTitle("Call 91234567 about lunch"), "Call about lunch");
+  // Regression (10 Dec 2026): keyword must be a whole word — "ref"
+  // inside "refractive" is not a booking ref.
+  assert.equal(stripScheduleTitle("PM refractive retreat & dinner"), "PM refractive retreat & dinner");
+  assert.equal(stripScheduleTitle("Refractive surgery talk"), "Refractive surgery talk");
+  assert.equal(stripScheduleTitle("Coder meetup"), "Coder meetup");
+  assert.equal(stripScheduleTitle("Dinner Ref: ABC123"), "Dinner");
+  assert.equal(stripScheduleTitle("Hotel booking ref XYZ789"), "Hotel");
+  assert.equal(stripScheduleTitle("Flight confirmation code: QW12ER"), "Flight");
 });
 
 test("declined: owner declined drops, others stay", () => {

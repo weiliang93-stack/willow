@@ -932,8 +932,10 @@
   function stripScheduleTitle(title) {
     let text = String(title || "");
     // Labelled refs: "ref ABC123", "booking code: XYZ789", "PNR ...".
+    // The (?![A-Za-z]) keeps the keyword a whole word, so "ref"
+    // does not eat "refractive" (10 Dec 2026 hub bug).
     text = text.replace(
-      /\b(?:booking\s*(?:ref(?:erence)?|code|id)|ref(?:erence)?|confirmation(?:\s*(?:code|no\.?|number))?|pnr|code)\s*[:#]?\s*[A-Za-z0-9][A-Za-z0-9-]{3,}\b/gi,
+      /\b(?:booking\s*(?:ref(?:erence)?|code|id)|ref(?:erence)?|confirmation(?:\s*(?:code|no\.?|number))?|pnr|code)(?![A-Za-z])\s*[:#]?\s*[A-Za-z0-9][A-Za-z0-9-]{3,}\b/gi,
       " "
     );
     // Phone numbers: +65 XXXX XXXX, or a bare 8-digit SG number.
