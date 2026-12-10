@@ -2499,3 +2499,11 @@ test("family tasks: hub wires both Google Tasks segments, Needs-you kept", () =>
   assert.ok(home.indexOf('familyTasksCard("shopping"') < home.indexOf('sectionHead("Shopping list"'), "Shopping above the hub shopping list");
   assert.match(src, /data-action="restock"/);
 });
+
+test("condo card removed from Home, data helpers kept, Docs stays links only", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.doesNotMatch(src, /condoHtml|Condo \(MCST\)/);
+  assert.equal(typeof logic.homeCondoView, "function", "state.home reader kept for Needs-you/key dates");
+  const docs = src.slice(src.indexOf("function renderDocs"), src.indexOf("function captureTaskDrafts"));
+  assert.doesNotMatch(docs, /homeCondoView|Warranties/);
+});

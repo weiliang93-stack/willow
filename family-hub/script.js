@@ -741,41 +741,6 @@ function moneyLine(label, amount) {
   return `<p class="aside-line"><span>${esc(label)}</span><b>${esc(L.formatMoney(amount))}</b></p>`;
 }
 
-function condoHtml(day) {
-  const view = L.homeCondoView(state.home, day);
-  if (!view) {
-    return `<section class="card budget-card"><h2>Condo (MCST)</h2><p class="empty-copy">Condo details not loaded yet.</p><p class="empty-copy">No warranties loaded yet.</p><p class="empty-copy">No home facts loaded yet.</p></section>`;
-  }
-  const period = view.currentPeriod && view.currentPeriod.start ? `${L.formatDayMonth(view.currentPeriod.start)} – ${view.currentPeriod.end ? L.formatDayMonth(view.currentPeriod.end) : ""}` : "";
-  const warranties = !view.warrantiesLoaded
-    ? `<p class="empty-copy">No warranties loaded yet.</p>`
-    : view.warranties.length
-      ? view.warranties.map((item) => `<div class="check-row"><span><b>${esc(item.item)}</b><small class="aside">${item.until ? `Until ${esc(L.formatDayMonthYear(item.until))}` : esc(item.note)}</small></span></div>`).join("")
-      : `<p class="empty-copy">No active warranties.</p>`;
-  const facts = !view.factsLoaded
-    ? `<p class="empty-copy">No home facts loaded yet.</p>`
-    : view.facts.length
-      ? view.facts.map((fact) => `<p class="aside-line"><span>${esc(fact.label)}</span><b>${esc(fact.value)}</b></p>`).join("")
-      : `<p class="empty-copy">No home facts loaded yet.</p>`;
-  return `<section class="card budget-card">
-    <h2>Condo (MCST)</h2>
-    ${view.hasMcst ? "" : `<p class="empty-copy">Condo details not loaded yet.</p>`}
-    ${view.agent ? `<p class="lede">${esc(view.agent)}</p>` : ""}
-    ${view.mcstNo ? `<p class="aside-line"><span>MCST</span><b>${esc(view.mcstNo)}</b></p>` : ""}
-    ${moneyLine("Quarterly total", view.quarterlyTotal)}
-    ${moneyLine("Management", view.breakdown.management)}
-    ${moneyLine("Sinking fund", view.breakdown.sinking)}
-    ${moneyLine("GST", view.breakdown.gst)}
-    ${period ? `<p class="lede">This period ${esc(period)}</p>` : ""}
-    ${view.nextDue ? `<p class="lede">Next due ${esc(L.formatDayMonthYear(view.nextDue))}</p>` : ""}
-    ${view.folderUrl ? sheetLink(view.folderUrl, "Open folder") : ""}
-    <h3 class="subhead">Warranties</h3>
-    ${warranties}
-    <h3 class="subhead">Facts</h3>
-    ${facts}
-  </section>`;
-}
-
 function carHtml(day) {
   const view = L.carView(state.car, day);
   if (!view) return `<section class="card budget-card"><h2>Car</h2><p class="empty-copy">Car details not loaded yet.</p></section>`;
@@ -989,8 +954,7 @@ function renderHome(day) {
     ${familyTasksCard("shopping", "Shopping")}
     ${sectionHead("Shopping list", list && list.shared ? '<span class="aside">Shared</span>' : "")}
     ${listHtml}
-    ${restockHtml}
-    ${condoHtml(day)}`;
+    ${restockHtml}`;
 }
 
 function tripsHtml(day, trips) {

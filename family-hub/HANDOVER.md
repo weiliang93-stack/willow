@@ -1605,7 +1605,12 @@ SQL file has no secret.
 
 These also live only on the `familyhub` row. The seed does not include them. If a block is missing, the card says it is not loaded yet. Do not commit real amounts, unit numbers, plate numbers, or policy numbers. The examples below are fake.
 
-Condo card on Home, `state.home`:
+Condo data, `state.home` (the Condo (MCST) + Warranties card was removed
+from Home on 10 Dec 2026 at Loh's request, render only — the data stays,
+and Needs-you / key dates still read MCST `nextDue` and warranty `until`
+dates from it. It was not moved to Docs: Docs is document links only
+since the same day's declutter, so a reference card does not fit there.
+`homeCondoView` in `logic.js` is kept and tested if the card ever returns):
 
 ```json
 {
