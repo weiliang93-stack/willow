@@ -120,10 +120,22 @@ async function calFetch(
 }
 
 // accessRole for the service account on one calendar, or null when the
-// calendar is not shared to it (404/403).
+// calendar is not shared to it (404/403). A calendar shared to a service
+// account does not join its calendarList automatically, so on 404 insert
+// it into the list first — the insert response carries the accessRole,
+// and fails 403/404 when the calendar truly is not shared.
 async function accessRole(token: string, calendarId: string): Promise<string | null> {
   try {
     const data = await calFetch(token, `/users/me/calendarList/${encodeURIComponent(calendarId)}`);
+    return String(data?.accessRole || "") || null;
+  } catch (err) {
+    if (!(err instanceof CalendarError) || (err.status !== 404 && err.status !== 403)) throw err;
+  }
+  try {
+    const data = await calFetch(token, `/users/me/calendarList`, {
+      method: "POST",
+      body: JSON.stringify({ id: calendarId }),
+    });
     return String(data?.accessRole || "") || null;
   } catch (err) {
     if (err instanceof CalendarError && (err.status === 404 || err.status === 403)) return null;
