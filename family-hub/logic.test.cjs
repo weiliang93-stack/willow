@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210h/);
+  assert.match(html, /script\.js\?v=20261210i/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2492,12 +2492,14 @@ test("family tasks: hub wires both Google Tasks segments, Needs-you kept", () =>
   assert.match(src, /data-action="family-tasks-refresh"/);
   assert.match(src, /data-action="family-task-delete"/);
   assert.match(src, /isn't connected yet/);
-  // Family tasks sit under Needs-you; Shopping sits above the hub's own
-  // shopping list, whose restock chips stay wired to state.lists.
+  // Family tasks sit under Needs-you. Shopping is the only shopping
+  // list (old state.lists card removed 10 Dec 2026); restock chips add
+  // to Google Shopping via familyhub-tasks.
   const home = src.slice(src.indexOf("function renderHome"));
   assert.ok(home.indexOf("${overdueHtml}") < home.indexOf('familyTasksCard("family"'), "Family tasks under Needs-you");
-  assert.ok(home.indexOf('familyTasksCard("shopping"') < home.indexOf('sectionHead("Shopping list"'), "Shopping above the hub shopping list");
+  assert.doesNotMatch(home, /sectionHead\("Shopping list"/);
   assert.match(src, /data-action="restock"/);
+  assert.match(src, /familyTaskAction\(\{ action: "add", list: "shopping", title: text \}/);
 });
 
 test("condo card removed from Home, data helpers kept, Docs stays links only", () => {

@@ -683,15 +683,15 @@ bills, Needs you. A recurring item whose final occurrence has passed
 but whose `endsOn` has not keeps that final date until it expires.
 Without `recur`/`endsOn`, behaviour is exactly as before.
 
-Under the Shopping list card are restock quick-add chips for the
+Under the Shopping card are restock quick-add chips for the
 household top movers (`RESTOCK_ITEMS` in `logic.js`): Tissue
 carton, Baby wipes (blue anti-bacterial), Diapers — Anya M, then
 Kitchen towel, Bin liners, Baby laundry detergent, Dishwasher
 packs and Toothpaste behind a "More restock" toggle. A tap adds
-that exact text to the shopping list through the usual save path,
-unless an unchecked item with the same text (trimmed,
-case-insensitive) is already there, in which case a toast says so
-(`hasOpenListItem`). A ticked-off item does not block re-adding.
+that exact text to the Google Shopping list via `familyhub-tasks`,
+unless an open item with the same text (trimmed, case-insensitive)
+is already there, in which case a toast says so. A ticked-off item
+does not block re-adding.
 A chip tap only adds to the list — it never orders anything.
 Muse checks the shopping list in the morning briefing and the
 household re-check, price-checks across stores, and confirms the
@@ -740,13 +740,12 @@ Google Tasks app are the same tick:
   a title, an optional due date and an assignee (WL / ZL / Both,
   default Both). Completed tasks sit in a collapsed "Show completed"
   section (most recent 20) and can be unticked there.
-- **Shopping**, directly above the hub's own Shopping list card. Add /
-  tick / delete only — no assignee, no due date. This **augments** the
-  hub shopping list, it does not replace it: the `state.lists` shopping
-  list, its restock chips and the bought-items auto-clear are unchanged
-  (the morning briefing and upkeep still read that list), and the
-  Google Shopping list is the shared quick list that also lives in the
-  Google Tasks app.
+- **Shopping** — add / tick / delete only, no assignee, no due date.
+  This is the **only** shopping list: the old `state.lists` Shopping
+  list card was removed from Home 10 Dec 2026 (Loh: repetitive; live
+  list had no open items, nothing to migrate; `state.lists` data left
+  dormant). The restock chips under the Shopping card now add to this
+  Google list via `familyhub-tasks`, with the same duplicate toast.
 
 Both go through the `familyhub-tasks` Edge Function
 (`supabase/functions/familyhub-tasks/`, on demand, `verify_jwt` on,

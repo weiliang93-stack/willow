@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210h";
+const APP_VERSION = "20261210i";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -888,7 +888,6 @@ function renderHome(day) {
   const overdue = L.needsAttention(state, day, 8, moneyStatus === "ready" && autoState
     ? { autoState, expensesState, cards: expensesState ? expensesState.cards || [] : null }
     : null);
-  const list = L.shoppingList(state);
   const heroHtml = hero
     ? `<button type="button" class="hero hero-trip" data-action="goto-trips" aria-label="Open Trips">
         <div class="hero-top"><p class="hero-kicker">${esc(hero.kicker)}</p>
@@ -916,20 +915,13 @@ function renderHome(day) {
       )
       .join("")}</div>`
     : "";
-  const visibleItems = list ? L.visibleListItems(list.items || [], day) : [];
-  const clearedCount = list ? (list.items || []).length - visibleItems.length : 0;
-  const listHtml = list
-    ? `<div class="card list-card">${checkRows(visibleItems, "list", list.id)}${clearedCount ? `<p class="empty-line">${clearedCount} bought item${clearedCount === 1 ? "" : "s"} cleared</p>` : ""}${inlineAdd("list", list.id, "Add to the list")}</div>`
-    : '<div class="card empty-card">No list yet.</div>';
   const restockShown = ui.restockMore ? L.RESTOCK_ITEMS : L.RESTOCK_ITEMS.slice(0, 3);
-  const restockHtml = list
-    ? `<div class="restock-chips" aria-label="Household restock quick add">${restockShown
-        .map(
-          (text) =>
-            `<button type="button" class="restock-chip" data-action="restock" data-list="${esc(list.id)}" data-text="${esc(text)}">+ ${esc(text)}</button>`
-        )
-        .join("")}<button type="button" class="restock-chip restock-more" data-action="restock-more" aria-expanded="${ui.restockMore}">${ui.restockMore ? "Fewer" : "More restock"}</button></div>`
-    : "";
+  const restockHtml = `<div class="restock-chips" aria-label="Household restock quick add">${restockShown
+    .map(
+      (text) =>
+        `<button type="button" class="restock-chip" data-action="restock" data-text="${esc(text)}" ${tasksBusy ? "disabled" : ""}>+ ${esc(text)}</button>`
+    )
+    .join("")}<button type="button" class="restock-chip restock-more" data-action="restock-more" aria-expanded="${ui.restockMore}">${ui.restockMore ? "Fewer" : "More restock"}</button></div>`;
   const filterNote = ui.homeDay
     ? `<button type="button" class="text-btn" data-action="clear-home">Full week</button>`
     : `<span class="aside">${esc(L.formatWeekSpan(week))}</span>`;
@@ -952,8 +944,6 @@ function renderHome(day) {
     ${sectionHead("Key dates", '<span class="aside">Upcoming</span>', plusButton("keyDate"))}
     ${datesHtml}
     ${familyTasksCard("shopping", "Shopping")}
-    ${sectionHead("Shopping list", list && list.shared ? '<span class="aside">Shared</span>' : "")}
-    ${listHtml}
     ${restockHtml}`;
 }
 
@@ -1160,9 +1150,9 @@ async function loadFamily(from, options) {
 // --- Family tasks + Shopping (Google Tasks) ---
 // Both segments read and write the same Google Tasks lists ("Family" and
 // "Shopping") through the familyhub-tasks Edge Function, so a tick in the
-// hub and a tick in the Google Tasks app are the same tick. The hub's own
-// Shopping list card below (state.lists, restock chips) is unchanged and
-// separate — this augments it, it does not replace it.
+// hub and a tick in the Google Tasks app are the same tick. This is the
+// only Shopping list — the old state.lists card was removed 10 Dec 2026
+// (data left dormant); restock chips add here too.
 
 async function loadFamilyTasks(options) {
   const force = Boolean(options && options.force);
@@ -1999,19 +1989,13 @@ function onClick(event) {
   }
   if (actionEl.dataset.action === "restock") {
     const text = actionEl.dataset.text || "";
-    const listId = actionEl.dataset.list || "";
-    const list = (state.lists || []).find((row) => row.id === listId) || L.shoppingList(state);
-    if (list && L.hasOpenListItem(list.items || [], text)) {
+    if (!text || tasksBusy) return;
+    const open = (tasksView.shopping && tasksView.shopping.open) || [];
+    if (open.some((task) => task.title.trim().toLowerCase() === text.trim().toLowerCase())) {
       flash(`${text} is already on the list.`);
       return;
     }
-    commit((draft) => {
-      const target = (draft.lists || []).find((row) => row.id === listId) || L.shoppingList(draft);
-      if (!target) return;
-      target.items = target.items || [];
-      if (L.hasOpenListItem(target.items, text)) return;
-      target.items.push({ id: uid(), text, done: false });
-    });
+    familyTaskAction({ action: "add", list: "shopping", title: text }, `Couldn't add ${text}.`);
     return;
   }
   if (actionEl.dataset.action === "goto-kids") {
