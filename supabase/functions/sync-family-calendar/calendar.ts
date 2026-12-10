@@ -130,7 +130,7 @@ export function tagScheduleTitle(title: string): string {
 export function stripScheduleTitle(title: string): string {
   let text = String(title || "");
   text = text.replace(
-    /\b(?:booking\s*(?:ref(?:erence)?|code|id)|ref(?:erence)?|confirmation(?:\s*(?:code|no\.?|number))?|pnr|code)\s*[:#]?\s*[A-Za-z0-9][A-Za-z0-9-]{3,}\b/gi,
+    /\b(?:booking\s*(?:ref(?:erence)?|code|id)|ref(?:erence)?|confirmation(?:\s*(?:code|no\.?|number))?|pnr|code)(?![A-Za-z])\s*[:#]?\s*[A-Za-z0-9][A-Za-z0-9-]{3,}\b/gi,
     " ",
   );
   text = text.replace(/\+\d{1,3}[\s-]?\d{4}[\s-]?\d{4}\b/g, " ");

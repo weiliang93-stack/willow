@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210e/);
+  assert.match(html, /script\.js\?v=20261210f/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -1677,6 +1677,14 @@ test("schedule titles strip refs and phone numbers, keep flight numbers", () => 
   assert.equal(logic.stripScheduleTitle("Flight SQ620 to Example City"), "Flight SQ620 to Example City");
   assert.equal(logic.stripScheduleTitle("Badminton - Example Hall"), "Badminton - Example Hall");
   assert.equal(logic.stripScheduleTitle("WC TM 8am-1pm"), "WC TM 8am-1pm");
+  // Regression (10 Dec 2026): keyword must be a whole word — "ref"
+  // inside "refractive" is not a booking ref.
+  assert.equal(logic.stripScheduleTitle("PM refractive retreat & dinner"), "PM refractive retreat & dinner");
+  assert.equal(logic.stripScheduleTitle("Refractive surgery talk"), "Refractive surgery talk");
+  assert.equal(logic.stripScheduleTitle("Coder meetup"), "Coder meetup");
+  assert.equal(logic.stripScheduleTitle("Dinner Ref: ABC123"), "Dinner");
+  assert.equal(logic.stripScheduleTitle("Hotel booking ref XYZ789"), "Hotel");
+  assert.equal(logic.stripScheduleTitle("Flight confirmation code: QW12ER"), "Flight");
 });
 
 test("schedule blocks show in the agenda with owner and times", () => {
