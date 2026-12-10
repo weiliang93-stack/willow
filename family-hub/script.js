@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210f";
+const APP_VERSION = "20261210g";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -1736,41 +1736,20 @@ function docIcon(id) {
 }
 
 function renderDocs(day) {
-  const pregnancy = L.pregnancy(state.baby2.due, day);
-  const due = L.parseISO(state.baby2.due);
-  const dueMonth = `${L.MONTHS_SHORT[due.getUTCMonth()]} ${due.getUTCFullYear()}`;
-  let title = pregnancy.week < 1 ? "Before week 1" : `Week ${pregnancy.week}`;
-  let sub = `Due ${L.formatDayMonthYear(state.baby2.due)}`;
-  if (pregnancy.daysUntil < 0) {
-    title = "Due date has passed";
-    sub = `${Math.abs(pregnancy.daysUntil)} days past ${L.formatDayMonthYear(state.baby2.due)}`;
-  } else if (pregnancy.extraDays) {
-    sub += ` · ${pregnancy.weeksToGo} weeks ${pregnancy.extraDays} days to go`;
-  } else {
-    sub += ` · ${pregnancy.weeksToGo} weeks to go`;
-  }
-  const left = pregnancy.daysUntil < 0 ? "40 of 40 weeks" : `${Math.max(0, Math.min(40, pregnancy.week))} of 40 weeks`;
+  // Docs is document links only (10 Dec 2026): the Anna pregnancy card,
+  // Car card and baby2 Prep checklist were removed from this tab.
+  // Underlying state (baby2/prep/car) is untouched; Anna prep lives on
+  // Kids, car data remains in state for other readers.
   const docs = (state.docs || []).slice().sort((a, b) => {
     const ai = DOC_ORDER.indexOf(a.id);
     const bi = DOC_ORDER.indexOf(b.id);
     return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
   });
-  const before = `Before ${L.MONTHS[due.getUTCMonth()]}`;
   return `
     <header class="top">
       <p class="kicker">Loh Family Hub</p>
-      <div class="title-row"><h1>Anna &amp; home</h1></div>
+      <div class="title-row"><h1>Documents</h1></div>
     </header>
-    <section class="hero hero-baby">
-      <p class="hero-kicker">Zhen Ling · ${esc(pregnancy.trimester)} trimester</p>
-      <h2>${esc(title)}</h2>
-      <p>${esc(sub)}</p>
-      <div class="track light"><span style="width:${Math.round(pregnancy.progress * 100)}%"></span></div>
-      <div class="hero-foot"><span>${esc(left)}</span><span>${esc(dueMonth)}</span></div>
-    </section>
-    ${carHtml(day)}
-    ${sectionHead("Prep checklist", `<span class="aside">${esc(before)}</span>`)}
-    <div class="card list-card">${checkRows(state.baby2.prep || [], "prep")}${inlineAdd("prep", "", "Add a prep item")}</div>
     ${sectionHead("Documents", '<span class="aside">Quick links</span>', plusButton("doc"))}
     ${L.groupDocs(docs).map(({ group, docs: groupDocs }) => `
     ${sectionHead(group)}
