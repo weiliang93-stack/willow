@@ -639,6 +639,24 @@ without the user needing to re-explain anything — read this first.
   display after a week.
   A signed-out visitor never sees the hub, even if the sign-in library
   fails to load.
+  Home also carries **Family tasks** (under Needs you, which stays) and
+  **Shopping** (above the hub's own shopping list) segments backed by
+  the Google Tasks lists "Family" and "Shopping" via the on-demand
+  `familyhub-tasks` Edge Function (`supabase/functions/familyhub-tasks/`,
+  user JWT, owner-only against `WILLOW_USER_ID`; the shared hub login
+  means both Wei Liang and Zhen Ling use that account). Google Tasks is
+  the store — nothing about either list lives in the `familyhub` row —
+  and the client names a list by key only, so no other list can be
+  reached or created; a missing list is created empty on first use.
+  Family assignees ride in the task title as a `[WL]` / `[ZL]` /
+  `[Both]` prefix (no prefix reads as Both); Shopping titles are plain
+  with no assignee or due date. Credentials are the same `GTASKS_*`
+  Google Tasks OAuth ones `personalhub-tasks` uses (Edge Function
+  secrets, else Vault via `personalhub_tasks_creds()`), never in git.
+  The hub's own `state.lists` shopping list and restock chips are
+  unchanged and separate — Shopping augments them, it does not replace
+  them. Pure helpers mirror each other in `family-hub/logic.js` and
+  `supabase/functions/familyhub-tasks/transform.ts`.
   Handover for later edits: `family-hub/HANDOVER.md`.
 - **personal-hub/** — Wei Liang's own phone page, a sibling of the family
   hub, at `personal-hub/` (live after merge:

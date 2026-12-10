@@ -789,3 +789,40 @@ main {
 
 button.hero { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
 .trips-link { width: 100%; border: 0; font: inherit; cursor: pointer; text-align: left; }
+
+/* Family tasks + Shopping (Google Tasks). Assignee pills reuse the
+   calendar palette: WL navy, ZL rose, Both amber. */
+.family-task-row .pill { padding: 3px 8px; font-size: 11px; }
+.family-task-row.is-overdue .check-sub.is-overdue { color: #a34a2e; font-weight: 650; }
+.family-task-delete { font-size: 18px; line-height: 1; }
+.family-task-completed-toggle { display: block; margin: 8px 12px 4px; }
+.family-task-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+.family-task-add input[name="title"] { flex: 1 1 100%; }
+.family-task-add input,
+.family-task-add select {
+  /* 16px minimum: iOS Safari auto-zooms on focus below that */
+  font-size: 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e4ddd2;
+  background: #fff;
+}
+.family-task-add input[name="due"] { flex: 1; min-width: 0; }
+.family-task-add select { flex: none; }
+.family-task-add button {
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 14px;
+  background: #efe8dc;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.family-task-add button:disabled,
+.family-task-delete:disabled { opacity: 0.5; cursor: default; }

@@ -2055,6 +2055,109 @@
     });
   }
 
+  // Family tasks / Shopping (Google Tasks, via the familyhub-tasks Edge
+  // Function). The assignee rides in the Google task title as a "[WL] " /
+  // "[ZL] " / "[Both] " prefix so it survives in Google Tasks itself; a
+  // task with no prefix (added directly in Google Tasks) reads as Both.
+  // Shopping titles are plain. These helpers mirror
+  // supabase/functions/familyhub-tasks/transform.ts — keep the two in step.
+  const FAMILY_TASK_ASSIGNEES = ["WL", "ZL", "Both"];
+  const FAMILY_TASK_PREFIX = /^\[(WL|ZL|Both)\]\s*/i;
+
+  function normalizeFamilyTaskAssignee(value) {
+    const v = String(value || "").trim().toLowerCase();
+    if (v === "wl") return "WL";
+    if (v === "zl") return "ZL";
+    return "Both";
+  }
+
+  function parseFamilyTaskTitle(raw) {
+    const text = String(raw || "").replace(/\s+/g, " ").trim();
+    const match = text.match(FAMILY_TASK_PREFIX);
+    if (!match) return { assignee: "Both", title: text || "(untitled task)" };
+    return {
+      assignee: normalizeFamilyTaskAssignee(match[1]),
+      title: text.slice(match[0].length).trim() || "(untitled task)",
+    };
+  }
+
+  function formatFamilyTaskTitle(title, assignee) {
+    const clean = String(title || "").replace(/\s+/g, " ").trim().replace(FAMILY_TASK_PREFIX, "").trim();
+    return `[${normalizeFamilyTaskAssignee(assignee)}] ${clean}`;
+  }
+
+  // Whole days a task is past its due date; 0 when due today, in the
+  // future, undated, or the dates do not parse. Date-part comparison
+  // only — Google stores a due date as midnight UTC of that date.
+  function familyTaskOverdueDays(task, today) {
+    if (!task || !isValidIso(task.due) || !isValidIso(today)) return 0;
+    return task.due < today ? diffDays(task.due, today) : 0;
+  }
+
+  // Open-task order: overdue first, then by due date, then by when the
+  // task was created; undated tasks sit after the dated ones, oldest
+  // first. Returns a sorted copy; the input is left alone.
+  function sortFamilyTasks(tasks, today) {
+    return [...(tasks || [])].sort((a, b) => {
+      const dueA = a && isValidIso(a.due) ? a.due : "";
+      const dueB = b && isValidIso(b.due) ? b.due : "";
+      if (dueA && dueB && dueA !== dueB) return dueA < dueB ? -1 : 1;
+      if (dueA && !dueB) return -1;
+      if (!dueA && dueB) return 1;
+      const createdA = String((a && a.created) || "");
+      const createdB = String((b && b.created) || "");
+      if (createdA !== createdB) return createdA < createdB ? -1 : 1;
+      return String((a && a.title) || "").localeCompare(String((b && b.title) || ""));
+    });
+  }
+
+  // Reshape one list from the familyhub-tasks reply for display:
+  // defensive about missing fields, open tasks re-sorted here (so the
+  // order holds even if the reply changes), overdue days recomputed
+  // against the hub's Singapore today, completed capped at 20.
+  function familyTaskListView(list, today, withAssignee) {
+    const clean = (items, done) =>
+      (Array.isArray(items) ? items : [])
+        .filter((item) => item && item.id)
+        .map((item) => {
+          const parsed = withAssignee
+            ? {
+                assignee: FAMILY_TASK_ASSIGNEES.includes(item.assignee)
+                  ? item.assignee
+                  : parseFamilyTaskTitle(item.title).assignee,
+                title: String(item.title || "").replace(/\s+/g, " ").trim() || "(untitled task)",
+              }
+            : {
+                assignee: null,
+                title: String(item.title || "").replace(/\s+/g, " ").trim() || "(untitled task)",
+              };
+          const task = {
+            id: String(item.id),
+            title: parsed.title,
+            assignee: parsed.assignee,
+            due: isValidIso(item.due) ? item.due : null,
+            created: item.created || null,
+            completed: item.completed || null,
+            done,
+          };
+          task.overdueDays = done ? 0 : familyTaskOverdueDays(task, today);
+          return task;
+        });
+    return {
+      open: sortFamilyTasks(clean(list && list.open, false), today),
+      completed: clean(list && list.completed, true).slice(0, 20),
+    };
+  }
+
+  function familyTasksView(payload, today) {
+    const lists = payload && typeof payload === "object" ? payload.lists || {} : {};
+    return {
+      connected: Boolean(payload && payload.connected),
+      family: familyTaskListView(lists.family, today, true),
+      shopping: familyTaskListView(lists.shopping, today, false),
+    };
+  }
+
   // Auto-refresh throttle: at most one quiet re-pull per interval when
   // the page becomes visible / regains focus. No previous refresh (or
   // a bogus timestamp) means refresh now; a clock that went backwards
@@ -3603,6 +3706,14 @@
     hasOpenListItem,
     RESTOCK_ITEMS,
     visibleListItems,
+    FAMILY_TASK_ASSIGNEES,
+    normalizeFamilyTaskAssignee,
+    parseFamilyTaskTitle,
+    formatFamilyTaskTitle,
+    familyTaskOverdueDays,
+    sortFamilyTasks,
+    familyTaskListView,
+    familyTasksView,
     shouldRefresh,
     awayOnTrip,
     rosterOn,

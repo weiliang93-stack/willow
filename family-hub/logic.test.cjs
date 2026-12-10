@@ -478,7 +478,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261210g/);
+  assert.match(html, /script\.js\?v=20261210h/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2427,4 +2427,75 @@ test("key dates declutter: insurance out of Key dates/Further ahead/star, person
   for (const id of ["instarem-useby", "icloud-renew", "smc-pc-expiry", "bcls-expiry"]) {
     assert.equal(seed.keyDates.some((item) => item.id === id), false, `${id} absent from seed`);
   }
+});
+
+test("family tasks: assignee prefix parses and formats, no prefix is Both", () => {
+  assert.deepEqual(logic.parseFamilyTaskTitle("[ZL] Book dentist"), { assignee: "ZL", title: "Book dentist" });
+  assert.deepEqual(logic.parseFamilyTaskTitle("[wl]  Call lab"), { assignee: "WL", title: "Call lab" });
+  assert.deepEqual(logic.parseFamilyTaskTitle("Water plants"), { assignee: "Both", title: "Water plants" });
+  assert.equal(logic.formatFamilyTaskTitle("Book dentist", "ZL"), "[ZL] Book dentist");
+  assert.equal(logic.formatFamilyTaskTitle("[WL] Book dentist", "Both"), "[Both] Book dentist", "exactly one prefix");
+  assert.equal(logic.formatFamilyTaskTitle("Book dentist", "nobody"), "[Both] Book dentist");
+});
+
+test("family tasks: overdue days, sort order, and the reply view", () => {
+  const today = "2026-12-10";
+  assert.equal(logic.familyTaskOverdueDays({ due: "2026-12-07" }, today), 3);
+  assert.equal(logic.familyTaskOverdueDays({ due: "2026-12-10" }, today), 0);
+  assert.equal(logic.familyTaskOverdueDays({ due: "2026-12-20" }, today), 0);
+  assert.equal(logic.familyTaskOverdueDays({ due: null }, today), 0);
+  assert.equal(logic.familyTaskOverdueDays({ due: "soon" }, today), 0);
+  const tasks = [
+    { id: "future", title: "Later", due: "2026-12-20", created: "2026-12-01T00:00:00Z" },
+    { id: "undated", title: "Someday", due: null, created: "2026-12-09T00:00:00Z" },
+    { id: "overdue", title: "Late", due: "2026-12-07", created: "2026-12-05T00:00:00Z" },
+    { id: "today", title: "Today", due: "2026-12-10", created: "2026-12-02T00:00:00Z" },
+  ];
+  assert.deepEqual(logic.sortFamilyTasks(tasks, today).map((t) => t.id), ["overdue", "today", "future", "undated"]);
+  assert.equal(tasks[0].id, "future", "input order is left alone");
+
+  const view = logic.familyTasksView(
+    {
+      connected: true,
+      lists: {
+        family: {
+          open: [{ id: "a", title: "Late thing", assignee: "ZL", due: "2026-12-08", created: "2026-12-01T00:00:00Z" }],
+          completed: [{ id: "b", title: "Done thing", assignee: "WL", due: null }],
+        },
+        shopping: {
+          open: [{ id: "c", title: "[WL] Tissue carton", assignee: null, due: null }],
+          completed: [],
+        },
+      },
+    },
+    today
+  );
+  assert.equal(view.connected, true);
+  assert.equal(view.family.open[0].overdueDays, 2);
+  assert.equal(view.family.open[0].assignee, "ZL");
+  assert.equal(view.family.completed[0].done, true);
+  assert.equal(view.shopping.open[0].title, "[WL] Tissue carton", "shopping titles stay plain");
+  assert.equal(view.shopping.open[0].assignee, null);
+  assert.deepEqual(logic.familyTasksView(null, today), {
+    connected: false,
+    family: { open: [], completed: [] },
+    shopping: { open: [], completed: [] },
+  });
+});
+
+test("family tasks: hub wires both Google Tasks segments, Needs-you kept", () => {
+  const src = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(src, /invokeFunction\("familyhub-tasks", \{ action: "list"/);
+  assert.match(src, /familyTasksCard\("family", "Family tasks", \{ withAssignee: true \}\)/);
+  assert.match(src, /familyTasksCard\("shopping", "Shopping"\)/);
+  assert.match(src, /sectionHead\("Needs you"/);
+  assert.match(src, /data-action="family-tasks-refresh"/);
+  assert.match(src, /data-action="family-task-delete"/);
+  assert.match(src, /isn't connected yet/);
+  // Family tasks sit under Needs-you; Shopping sits above the hub's own
+  // shopping list, whose restock chips stay wired to state.lists.
+  const home = src.slice(src.indexOf("function renderHome"));
+  assert.ok(home.indexOf("${overdueHtml}") < home.indexOf('familyTasksCard("family"'), "Family tasks under Needs-you");
+  assert.ok(home.indexOf('familyTasksCard("shopping"') < home.indexOf('sectionHead("Shopping list"'), "Shopping above the hub shopping list");
+  assert.match(src, /data-action="restock"/);
 });

@@ -32,6 +32,10 @@ gets "Not added yet", never a blank seeded hub.
 - `seed.js` — the starting hub document. Same object as the SQL below.
 - `logic.test.cjs` — checks the dates, the money rules, and the kids
   migration. Run from the repo root: `node --test family-hub/logic.test.cjs`
+- `supabase/functions/familyhub-tasks/` — on-demand Google Tasks read/write
+  for the Home Family tasks + Shopping segments (see below).
+  `transform.ts` is the pure half;
+  `node --experimental-strip-types --test supabase/functions/familyhub-tasks/transform.test.ts`
 - `supabase/functions/family-calendar/` — on-demand Family calendar
   read. `parse.ts` turns the iCal feed into events;
   `node --experimental-strip-types --test supabase/functions/family-calendar/parse.test.ts`
@@ -721,6 +725,61 @@ at Loh's request; S4K and the travel packing list moved into Docs
 Kids & travel (`d-s4k`, `d-travel-packing`; Trips packing link reads
 from Docs). `state.docLinks` is cleared live and no longer rendered.
 
+
+### Family tasks and Shopping (Google Tasks, 10 Dec 2026)
+
+Home carries two Google Tasks segments, both 2-way synced by
+construction — Google Tasks is the store, nothing about either list is
+kept in the `familyhub` row, so a tick in the hub and a tick in the
+Google Tasks app are the same tick:
+
+- **Family tasks**, directly under Needs you (Needs you stays). Open
+  tasks with a checkbox, an assignee pill (WL navy / ZL rose / Both
+  amber, the `--cal-*` palette), an optional due date with overdue
+  highlighted, and a delete button (with a confirm). The add form takes
+  a title, an optional due date and an assignee (WL / ZL / Both,
+  default Both). Completed tasks sit in a collapsed "Show completed"
+  section (most recent 20) and can be unticked there.
+- **Shopping**, directly above the hub's own Shopping list card. Add /
+  tick / delete only — no assignee, no due date. This **augments** the
+  hub shopping list, it does not replace it: the `state.lists` shopping
+  list, its restock chips and the bought-items auto-clear are unchanged
+  (the morning briefing and upkeep still read that list), and the
+  Google Shopping list is the shared quick list that also lives in the
+  Google Tasks app.
+
+Both go through the `familyhub-tasks` Edge Function
+(`supabase/functions/familyhub-tasks/`, on demand, `verify_jwt` on,
+owner-only against `WILLOW_USER_ID` — the hub login is shared, so Wei
+Liang and Zhen Ling both use that one account). Actions: `list` (both
+lists, or one with `list: "family"|"shopping"`), `add`, `complete`,
+`reopen`, `delete`. The client names a list by key only; the Google
+list titles ("Family" / "Shopping") come from `TASK_LISTS` in
+`transform.ts`, never from the request, so no other list can be reached
+or created. A missing list is created empty, server-side, on first use
+(no seed tasks). The assignee rides in the Family task title as a
+`[WL] ` / `[ZL] ` / `[Both] ` prefix so it survives in Google Tasks
+itself and parses back; a task added directly in Google Tasks with no
+prefix reads as Both. Shopping titles are plain. Open tasks sort
+overdue first, then by due date, then by creation; undated tasks sit
+after the dated ones. Adds are throttled like `personalhub-tasks`
+(1.5 s apart, 20 per 10 minutes); titles are 1–200 characters and are
+never logged.
+
+Credentials are the same Google Tasks OAuth ones `personalhub-tasks`
+uses (Wei Liang's own account, scope `auth/tasks`, from its own Desktop
+client): `GTASKS_REFRESH_TOKEN` / `GTASKS_CLIENT_ID` /
+`GTASKS_CLIENT_SECRET` as Edge Function secrets if set, otherwise in
+Supabase Vault via `public.personalhub_tasks_creds()` (service_role
+only). Nothing new to consent and nothing in git. Until credentials
+exist the function answers `connected: false` and each card says it
+"isn't connected yet". The segments load when Home opens, on the
+foreground refresh, and on their Refresh buttons; a failed quiet
+refresh keeps the list already on screen.
+
+Deploy: `supabase functions deploy familyhub-tasks` with
+`transform.ts` beside `index.ts`, keeping `verify_jwt` on. No cron —
+a handful of invocations a day against the 500K/month budget.
 
 ### Auto-refresh, trips and the trip card
 
