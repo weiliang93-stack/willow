@@ -14,14 +14,20 @@
   <title>Willow — Consult Templates</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212d">
+  <link rel="stylesheet" href="style.css?v=20261212e">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
   <div id="app" class="app" style="display:none">
     <header class="header">
       <div class="eyebrow">Willow</div>
-      <h1 class="page-title">Consult Templates</h1>
+      <div class="title-line">
+        <h1 class="page-title">Consult Templates</h1>
+        <button id="jumpBtn" class="jump-btn" type="button" aria-label="Jump to a template or tool" aria-keyshortcuts="Control+K Meta+K">
+          <span class="jump-label">Jump</span>
+          <kbd>⌘K</kbd>
+        </button>
+      </div>
       <div id="modeToggle" class="mode-toggle">
         <button class="mode-btn" type="button" data-mode="clinic">In-Clinic</button>
         <button class="mode-btn" type="button" data-mode="tele">Teleconsult</button>
@@ -38,7 +44,7 @@
           <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
           <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <input id="searchInput" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off" aria-keyshortcuts="/ Control+K Meta+K">
+        <input id="searchInput" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off" aria-keyshortcuts="/">
         <kbd class="search-kbd" aria-hidden="true">/</kbd>
         <button id="clearSearchBtn" class="clear-search-btn hidden" type="button" aria-label="Clear search">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
@@ -242,15 +248,17 @@
   <script src="paeds-dose.js?v=20261212b"></script>
   <script src="clinical-scores.js?v=20261212b"></script>
   <script src="consult-tools.js?v=20261212b"></script>
-  <script src="phase2-ui.js?v=20261212c"></script>
+  <script src="phase2-ui.js?v=20261212e"></script>
   <script src="chronic-review.js?v=20261212c"></script>
   <script src="patient-copy.js?v=20261212c"></script>
   <script src="sg-ref.js?v=20261212c"></script>
   <script src="recent-copies.js?v=20261212c"></script>
-  <script src="phase3-ui.js?v=20261212c"></script>
-  <script src="phase4-tools.js?v=20261212d"></script>
-  <script src="phase4-ui.js?v=20261212d"></script>
-  <script src="script.js?v=20261212d"></script>
+  <script src="phase3-ui.js?v=20261212e"></script>
+  <script src="phase4-tools.js?v=20261212e"></script>
+  <script src="phase4-ui.js?v=20261212e"></script>
+  <script src="phase5-tools.js?v=20261212e"></script>
+  <script src="phase5-ui.js?v=20261212e"></script>
+  <script src="script.js?v=20261212e"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {

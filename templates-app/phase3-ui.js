@@ -262,6 +262,11 @@
       });
       actions.appendChild(copy);
       actions.appendChild(refresh);
+      if (window.Phase5Ui) window.Phase5Ui.addPrintControl(actions, {
+        id: "patientPrint",
+        title: "For the patient",
+        text: function () { return area.value; },
+      });
       body.appendChild(area);
       body.appendChild(actions);
       body.appendChild(msg);
@@ -466,6 +471,13 @@
       noteCopied: noteCopied,
       closeTop: closeTop,
       demo: demo,
+      openChronic: function () { openDrawer(paintChronic); },
+      openPatient: function () { openDrawer(paintPatient); },
+      openRef: function (tabId) {
+        refTab = refApi && refApi.tab(tabId) ? tabId : "targets";
+        refQuery = "";
+        openDrawer(paintRef);
+      },
       renderRecent: renderRecent,
       inClinic: inClinic,
     };

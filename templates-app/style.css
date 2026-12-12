@@ -83,7 +83,40 @@ a {
 .page-title {
   font-size: 20px;
   font-weight: 600;
-  margin: 0 0 14px;
+  margin: 0;
+}
+
+.title-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.jump-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.jump-btn kbd {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
 }
 
 .mode-toggle {
@@ -1913,4 +1946,244 @@ a {
 
 @media (prefers-color-scheme: dark) {
   .ref-avoid { background: #3a2424; color: #f0a8a0; }
+}
+
+/* Phase 5. The old per-tool chips stay in the DOM for the existing
+   drawers, but they are off the note. Tools + up to four pins replace them. */
+.hub-source {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+}
+
+#fillPhase4Row,
+#fillCalcRow:not(:has(.fill-quick-chip:not(.hub-source):not([hidden]))),
+#fillPhase3Row:not(:has(#recentCopiesBtn:not([hidden]))) {
+  display: none;
+}
+
+.fill-hub-row {
+  align-items: center;
+}
+
+/* The parent Float sits on the right, including over the wide side panel. */
+html.in-clinic .fill-panel-copy,
+html.in-clinic .fill-hub-row,
+html.in-clinic #fillPhase3Row {
+  padding-right: 112px;
+}
+
+.pin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.command-palette[hidden] {
+  display: none !important;
+}
+
+.command-palette {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.command-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+#commandInput {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 12px;
+}
+
+.command-list {
+  flex: 1;
+  overflow: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.command-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.command-item.is-active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.command-kind,
+.command-meta {
+  flex: none;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.command-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.command-label mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hub-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.hub-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.pin-star {
+  flex: none;
+  min-width: 64px;
+}
+
+.phase5-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.phase5-list li {
+  margin: 4px 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+@media (max-width: 899px) {
+  html.in-clinic .fill-hub-row,
+  html.in-clinic .command-list {
+    padding-right: 120px;
+  }
+
+  html.in-clinic .command-list {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+#printRoot {
+  display: none;
+}
+
+.print-root {
+  background: #fff;
+  color: #1a1a1a;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.print-title {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.print-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+html.print-preview body > *:not(#printRoot) {
+  display: none !important;
+}
+
+html.print-preview #printRoot {
+  display: block;
+}
+
+@page {
+  size: A4;
+  margin: 16mm;
+}
+
+@page a5sheet {
+  size: A5;
+  margin: 12mm;
+}
+
+.print-root.a5 {
+  page: a5sheet;
+}
+
+@media print {
+  html.print-ready body > *:not(#printRoot) {
+    display: none !important;
+  }
+
+  html.print-ready #printRoot {
+    display: block !important;
+    position: static;
+    background: #fff;
+    color: #111;
+  }
+
+  html.print-ready .print-root button,
+  html.print-ready .jump-btn,
+  html.print-ready .command-palette,
+  html.print-ready .tool-drawer {
+    display: none !important;
+  }
 }

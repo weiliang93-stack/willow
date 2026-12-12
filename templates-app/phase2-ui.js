@@ -234,7 +234,7 @@
       label.focus();
     }
 
-    function openDrawer(kind) {
+    function openDrawer(kind, extra) {
       const drawer = document.getElementById("toolDrawer");
       const body = document.getElementById("toolDrawerBody");
       const title = document.getElementById("toolDrawerTitle");
@@ -242,7 +242,7 @@
       hide(drawer, false);
       body.replaceChildren();
       if (kind === "dose") paintDose(body, title);
-      else if (kind === "scores") paintScores(body, title);
+      else if (kind === "scores") paintScores(body, title, extra);
       else paintLetter(body, title);
       const close = document.getElementById("toolDrawerClose");
       if (close) close.onclick = closeDrawer;
@@ -316,7 +316,7 @@
       return row;
     }
 
-    function paintScores(body, title) {
+    function paintScores(body, title, initial) {
       title.textContent = "Scores";
       const api = scores();
       if (!api) return;
@@ -515,7 +515,7 @@
       body.appendChild(picker);
       body.appendChild(form);
       body.appendChild(result);
-      select("centor");
+      select(ids.some(function (pair) { return pair[0] === initial; }) ? initial : "centor");
     }
 
     function paintLetter(body, title) {
@@ -573,6 +573,7 @@
       summary.value = ctx.getNote();
       const preview = el("textarea", { id: "letterPreview", class: "tool-area", rows: "8", readonly: "", "aria-label": "Letter preview" });
       const copy = el("button", { type: "button", class: "tool-insert", id: "copyLetterBtn" }, "Copy letter");
+      const letterActions = el("div", { class: "fill-quick-row" });
       const status = el("p", { class: "tool-note", id: "letterStatus" }, "");
       function paint() {
         const built = api.buildLetter({
@@ -599,7 +600,13 @@
       body.appendChild(el("p", { class: "tool-note" }, "Clinical summary"));
       body.appendChild(summary);
       body.appendChild(preview);
-      body.appendChild(copy);
+      letterActions.appendChild(copy);
+      if (window.Phase5Ui) window.Phase5Ui.addPrintControl(letterActions, {
+        id: "letterPrint",
+        title: "Referral",
+        text: function () { return preview.value; },
+      });
+      body.appendChild(letterActions);
       body.appendChild(status);
       paint();
     }
@@ -812,6 +819,9 @@
       },
       demo: demo,
       openAudit: openAudit,
+      openDose: function () { openDrawer("dose"); },
+      openScore: function (id) { openDrawer("scores", id); },
+      openLetter: function () { openDrawer("referral"); },
       commitNote: commitNote,
       undoInsert: undoInsert,
     };
