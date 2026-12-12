@@ -819,6 +819,27 @@ function backupInBackground(attachments) {
     .catch(() => {});
 }
 
+// On open: automatically upload any local photos/videos not yet in cloud,
+// so a missed/failed save-time upload (offline, app closed) self-heals
+// without the manual button. Quiet; status line reports progress/failure.
+async function autoCatchUpUpload() {
+  if (!mediaSync || mediaUploadRunning) return;
+  try {
+    const plan = await mediaSync.plan(uniqueAttachments());
+    if (!plan || !plan.pending || !plan.pending.length) return;
+    setMediaUploading(true);
+    mediaUploadStatusEl.textContent = `Backing up ${plan.pending.length} photo(s)/video(s) automatically…`;
+    const summary = await mediaSync.run(plan, {
+      onProgress: ({ done, total }) => { mediaUploadStatusEl.textContent = `Backing up automatically… ${done} of ${total}`; },
+      shouldStop: () => mediaUploadStopRequested,
+    });
+    mediaUploadStatusEl.textContent = summary.failed || summary.stoppedReason
+      ? "Some photos/videos haven't backed up yet — they'll retry automatically next time you open the diary."
+      : `All photos & videos backed up (${summary.uploaded} uploaded just now).`;
+    refreshMediaUsage();
+  } catch (_) { /* retry next open */ } finally { setMediaUploading(false); mediaUploadStopRequested = false; }
+}
+
 function setMediaUploading(on) {
   mediaUploadRunning = on;
   mediaUploadBtn.disabled = on;
@@ -964,5 +985,5 @@ async function bootDiaryApp() {
 SupaSync.mountAuthGate(document.getElementById("authGate"), () => {
   document.getElementById("app-content").style.display = "";
   setupMediaSync();
-  bootDiaryApp();
+  bootDiaryApp().then(() => autoCatchUpUpload());
 });
