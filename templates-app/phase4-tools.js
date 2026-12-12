@@ -16,6 +16,7 @@
   const BUNDLE_KEY = "willow_templates_bundles_v1";
   const SNIPPET_KEY = "willow_templates_custom_snippets_v1";
   const PIN_KEY = "willow_templates_pinned_tools_v1";
+  const THEME_KEY = "willow_templates_theme_v1";
   const DEFAULT_PINS = ["paeds", "scores", "sgref", "dengue"];
   const PIN_RE = /^[a-z0-9-]{1,32}$/;
   const STARRED_KEYS = {
@@ -734,6 +735,26 @@
     return out;
   }
 
+  function normalizeTheme(value) {
+    if (value == null || value === "" || value === "system") return "system";
+    if (value === "light" || value === "dark") return value;
+    return null;
+  }
+
+  function readTheme(storage) {
+    const store = storage || { getItem: function () { return null; } };
+    const raw = store.getItem(THEME_KEY);
+    if (raw == null || raw === "") return "system";
+    return normalizeTheme(raw) || "system";
+  }
+
+  function writeTheme(storage, value) {
+    const theme = normalizeTheme(value);
+    if (!theme || !storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(THEME_KEY, theme);
+    return true;
+  }
+
   function readPins(storage) {
     const store = storage || { getItem: function () { return null; } };
     const raw = store.getItem(PIN_KEY);
@@ -763,6 +784,7 @@
       snippets: readSnippetExport(store.getItem(SNIPPET_KEY)),
       bundles: readBundles(store.getItem(BUNDLE_KEY)),
       pinned: readPins(store),
+      theme: readTheme(store),
     };
   }
 
@@ -779,7 +801,7 @@
     try { data = JSON.parse(text); } catch (err) { return { ok: false, error: "That file is not a settings backup." }; }
     if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "That file is not a settings backup." };
     if (data.version !== 1 || data.kind !== "willow-templates-settings") return { ok: false, error: "That file is not a settings backup." };
-    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles", "pinned"])) return { ok: false, error: "That file has fields this app does not keep." };
+    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles", "pinned", "theme"])) return { ok: false, error: "That file has fields this app does not keep." };
     if (!data.starred || typeof data.starred !== "object" || Array.isArray(data.starred) || !onlyKeys(data.starred, ["clinic", "tele"])) {
       return { ok: false, error: "Starred templates were not in the expected shape." };
     }
@@ -831,12 +853,18 @@
       pins = normalizePins(data.pinned);
       if (!pins) return { ok: false, error: "Pinned tools were not in the expected shape." };
     }
+    let theme = null;
+    if (Object.prototype.hasOwnProperty.call(data, "theme")) {
+      theme = normalizeTheme(data.theme);
+      if (!theme) return { ok: false, error: "Theme was not light, dark, or system." };
+    }
     if (storage) {
       storage.setItem(STARRED_KEYS.clinic, JSON.stringify(starred.clinic));
       storage.setItem(STARRED_KEYS.tele, JSON.stringify(starred.tele));
       storage.setItem(SNIPPET_KEY, JSON.stringify(snippets));
       storage.setItem(BUNDLE_KEY, JSON.stringify(bundles));
       if (pins) storage.setItem(PIN_KEY, JSON.stringify(pins));
+      if (theme) storage.setItem(THEME_KEY, theme);
     }
     return {
       ok: true,
@@ -844,6 +872,7 @@
       snippets: snippets,
       bundles: bundles,
       pinned: pins,
+      theme: theme,
       message: "Imported " + bundles.length + " bundles, " + snippets.length + " snippets, " + (starred.clinic.length + starred.tele.length) + " stars." + (pins ? " " + pins.length + " pins." : ""),
     };
   }
@@ -852,6 +881,10 @@
     BUNDLE_KEY: BUNDLE_KEY,
     SNIPPET_KEY: SNIPPET_KEY,
     PIN_KEY: PIN_KEY,
+    THEME_KEY: THEME_KEY,
+    readTheme: readTheme,
+    writeTheme: writeTheme,
+    normalizeTheme: normalizeTheme,
     DEFAULT_PINS: DEFAULT_PINS,
     STARRED_KEYS: STARRED_KEYS,
     BUILTIN_SNIPPET_IDS: BUILTIN_SNIPPET_IDS,

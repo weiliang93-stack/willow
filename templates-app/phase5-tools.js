@@ -59,6 +59,11 @@
     tool({ id: "targets", label: "Targets", short: "Targets", group: "Reference", action: "ref:targets", aliases: ["targets", "ldl target", "bp target"] }),
     tool({ id: "dengue", label: "Dengue / Acute", short: "Dengue/Acute", group: "Reference", action: "dengue", hub: true, pinnable: true, aliases: ["dengue", "acute", "emergency", "anaphylaxis", "adrenaline", "notifiable", "md131"] }),
     tool({ id: "derm", label: "Derm / ENT", short: "Derm/ENT", group: "Reference", action: "derm", hub: true, pinnable: true, aliases: ["derm", "steroid ladder", "ftu", "fingertip", "red eye", "eye drops", "otitis", "ear drops", "sofradex"] }),
+    tool({ id: "renal", label: "Renal / Rx Safety", short: "Renal", group: "Reference", action: "renal", hub: true, pinnable: true, aliases: ["renal", "rx safety", "drug safety", "metformin", "nitrofurantoin", "doac", "beers", "triple whammy", "interaction"] }),
+    tool({ id: "labs", label: "Labs", short: "Labs", group: "Calculators", action: "labs", hub: true, pinnable: true, aliases: ["labs", "lab", "fbc", "anaemia", "anemia", "mentzer", "lft", "r-factor", "r factor", "tft", "tsh", "kdigo", "acr"] }),
+    tool({ id: "wound", label: "Wound / MSK", short: "Wound", group: "Reference", action: "wound", hub: true, pinnable: true, aliases: ["wound", "msk", "tetanus", "lignocaine", "lidocaine", "suture", "ottawa knee", "wells pe", "perc", "burn", "aftercare"] }),
+    tool({ id: "escalate", label: "Escalate", short: "Escalate", group: "Note", action: "escalate", hub: true, pinnable: true, aliases: ["escalate", "red flag", "a&e", "a and e", "in-person", "in person", "995"] }),
+    tool({ id: "theme", label: "Theme", short: "Theme", group: "Library", action: "theme", hub: true, pinnable: true, aliases: ["theme", "dark", "light", "dark mode", "glare"] }),
     tool({ id: "audit", label: "Audit", short: "Audit", group: "Library", action: "audit", hub: true, pinnable: true, aliases: ["audit", "template health"] }),
     tool({ id: "bundles", label: "Bundles", short: "Bundles", group: "Library", action: "bundles", hub: true, pinnable: true, aliases: ["bundles", "bundle"] }),
   ];

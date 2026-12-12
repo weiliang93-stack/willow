@@ -14,7 +14,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #121316;
     --surface: #1C1E22;
     --surface-alt: #26282D;
@@ -27,7 +27,26 @@
     --success: #6FB98F;
     --success-text: #0C1514;
     --star: #E3A344;
+    color-scheme: dark;
   }
+}
+
+:root { color-scheme: light; }
+
+:root[data-theme="dark"] {
+  --bg: #121316;
+  --surface: #1C1E22;
+  --surface-alt: #26282D;
+  --border: #33353B;
+  --text: #ECE9E2;
+  --text-dim: #93989F;
+  --accent: #59C2BD;
+  --accent-dim: #26433F;
+  --accent-text: #0C1514;
+  --success: #6FB98F;
+  --success-text: #0C1514;
+  --star: #E3A344;
+  color-scheme: dark;
 }
 
 * {
@@ -92,6 +111,13 @@ a {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 14px;
+}
+
+.title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .jump-btn {
@@ -1268,18 +1294,25 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .fill-panel {
+  :root:not([data-theme="light"]) .fill-panel {
     box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.4);
   }
 
-  .edit-diff-line.del {
+  :root:not([data-theme="light"]) .edit-diff-line.del {
     background: #3a2424;
   }
 
-  .edit-diff-line.add {
+  :root:not([data-theme="light"]) .edit-diff-line.add {
     background: #1d3328;
   }
 }
+
+html[data-theme="dark"] .fill-panel {
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="dark"] .edit-diff-line.del { background: #3a2424; }
+html[data-theme="dark"] .edit-diff-line.add { background: #1d3328; }
 
 .row.is-active {
   background: var(--accent-dim);
@@ -1945,8 +1978,10 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .ref-avoid { background: #3a2424; color: #f0a8a0; }
+  :root:not([data-theme="light"]) .ref-avoid { background: #3a2424; color: #f0a8a0; }
 }
+
+html[data-theme="dark"] .ref-avoid { background: #3a2424; color: #f0a8a0; }
 
 /* Phase 5. The old per-tool chips stay in the DOM for the existing
    drawers, but they are off the note. Tools + up to four pins replace them. */
@@ -2168,7 +2203,73 @@ html.print-preview #printRoot {
   page: a5sheet;
 }
 
+.rx-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.rx-card.green { border-left-color: var(--success); }
+.rx-card.amber { border-left-color: var(--star); }
+.rx-card.red { border-left-color: #b23a31; }
+
+.rx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rx-level {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rx-level.green { color: var(--success); }
+.rx-level.amber { color: var(--star); }
+.rx-level.red { color: #b23a31; }
+
+html[data-theme="dark"] .rx-card.red { border-left-color: #e2685c; }
+html[data-theme="dark"] .rx-level.red { color: #e2685c; }
+
+.patient-copy {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.escalate-btn {
+  margin-top: 10px;
+}
+
+html.print-preview,
+html.print-preview body,
+html.print-preview #printRoot,
+html.print-preview .print-root,
+html.print-preview .print-title,
+html.print-preview .print-body {
+  background: #fff !important;
+  color: #111 !important;
+}
+
 @media print {
+  html, body, #printRoot, .print-root, .print-title, .print-body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
   html.print-ready body > *:not(#printRoot) {
     display: none !important;
   }
@@ -2176,8 +2277,8 @@ html.print-preview #printRoot {
   html.print-ready #printRoot {
     display: block !important;
     position: static;
-    background: #fff;
-    color: #111;
+    background: #fff !important;
+    color: #111 !important;
   }
 
   html.print-ready .print-root button,
