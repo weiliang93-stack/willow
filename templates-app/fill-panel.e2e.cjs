@@ -50,26 +50,32 @@ function runChrome(url, width, height) {
       "--no-sandbox",
       "--disable-dev-shm-usage",
       `--window-size=${width},${height}`,
-      "--virtual-time-budget=8000",
+      "--virtual-time-budget=6000",
       "--dump-dom",
+      "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1, MAP fonts.gstatic.com 127.0.0.1",
       url,
     ];
     const child = spawn(CHROME, args, { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
+    let settled = false;
+    function finish(error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(out);
+    }
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new Error("chrome timed out: " + err.slice(-400)));
-    }, 20000);
+      if (out.includes("e2e-results")) finish();
+      else finish(new Error("chrome timed out: " + err.slice(-400)));
+    }, 25000);
     child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code !== 0 && !out.includes("e2e-results")) {
-        reject(new Error("chrome exited " + code + " " + err.slice(-400)));
-        return;
-      }
-      resolve(out);
+      if (out.includes("e2e-results")) finish();
+      else finish(new Error("chrome exited " + code + " " + err.slice(-400)));
     });
   });
 }
@@ -111,6 +117,7 @@ test("fill panel: phone width uses a bottom sheet above the clinic tab bar", asy
   assert.ok(result.preview.includes("pus discharge"), result.preview);
   assert.ok(result.preview.includes("itchy rash"));
   assert.equal(result.floatDummyZ, "1000");
+  assert.deepEqual(result.jsErrors, [], "no console or JS errors");
 });
 
 test("fill panel: wide width uses a side panel", async () => {
@@ -126,6 +133,7 @@ test("fill panel: wide width uses a side panel", async () => {
   assert.equal(result.bodyVisible, true);
   assert.equal(result.handleVisible, false, "resize handle is hidden on the side panel");
   assert.ok(result.preview.includes("x 3/52"), result.preview);
+  assert.deepEqual(result.jsErrors, []);
 });
 
 test("fill panel: number boxes stay editable when a line is unticked and re-tick it", async () => {
@@ -340,4 +348,42 @@ test("fill panel round 8: locked opening, red-flag and limits lines cannot be un
   assert.equal(after.includes("Teleconsult started"), true);
   assert.ok(after.some((l) => l.startsWith("Red flags and return advice given")));
   assert.ok(after.some((l) => l.startsWith("Limits of Teleconsult explained")));
+});
+
+test("fill panel: search, chips, dictation undo, second complaint, edit diff, keyboard", async () => {
+  const url = `http://127.0.0.1:${ctx.port}/templates-app/fill-panel.e2e.html?scenario=speed`;
+  const dom = await runChrome(url, 1100, 800);
+  const r = extractResult(dom);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  assert.equal(r.dock, true);
+  assert.match(r.summary, /Same as the template/);
+  assert.equal(r.durationChip, true);
+  assert.match(r.afterDuration, /Cough x 2\/7/);
+  assert.equal(r.severityChip, true);
+  assert.match(r.afterSeverity, /^moderate$/m);
+  assert.equal(r.afterSeverity.includes("mild / moderate / severe"), false);
+  assert.equal(r.turbidChip, true);
+  assert.match(r.afterPick, /turbid/);
+  assert.equal(r.afterPick.includes("clear / turbid / cloudy"), false);
+  assert.equal(r.mcChip, true);
+  assert.equal(r.afterMc.includes(r.mcPhrase), true, r.afterMc);
+  assert.match(r.mcPhrase, /^2 days MC from \d{1,2} [A-Z][a-z]{2} \d{4} to \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  assert.match(r.afterSnippet, /Safety-netting given/);
+  assert.match(r.afterDictate, /BP 128\/76/);
+  assert.ok(r.undoCount >= 1, "dictation names each changed field");
+  assert.notEqual(r.afterOneUndo, r.afterDictate);
+  assert.equal(r.undoLeft, r.undoCount - 1);
+  assert.equal(r.complaintHit, "Chronic refill");
+  assert.match(r.afterComplaint, /Cough x 2\/7/);
+  assert.match(r.afterComplaint, /Continue current medicines/);
+  assert.equal(r.diffVisible, true);
+  assert.match(r.diffText, /symptomatic treatment/);
+  assert.match(r.diffText, /symptomatic meds/);
+  assert.equal(r.undoneBody, true);
+  assert.equal(r.searchFocused, true, JSON.stringify({ active: r.activeId, listHidden: r.listHidden, detailHidden: r.detailHidden, opened: r.openedByEnter }));
+  assert.equal(r.urtiHit, true);
+  assert.equal(r.openedByEnter, "Upper Respiratory Tract Infection");
+  assert.deepEqual(r.networkCalls, []);
+  assert.equal(r.lsHasDictation, false);
+  assert.deepEqual(r.jsErrors, []);
 });

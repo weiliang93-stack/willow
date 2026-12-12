@@ -68,6 +68,19 @@
         return;
       }
       const params = new URLSearchParams(window.location.search);
+      if (params.get("shot")) {
+        frame.src = "e2e-inner.html?shot=1";
+        await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+        const start = Date.now();
+        while (Date.now() - start < 5000) {
+          const doc = frame.contentDocument;
+          if (doc && doc.body && doc.body.dataset.shot === "ready") break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        document.body.dataset.e2e = "ready";
+        document.title = "shot-ready";
+        return;
+      }
       const scenario = params.get("scenario");
       const result = scenario === "numbers"
         ? await frame.contentWindow.runFillE2E("Mock gastroenteritis", "numbers")
@@ -79,7 +92,9 @@
               ? await frame.contentWindow.runFillE2E("Mock dictate", "dictate")
               : scenario === "fixed"
                 ? await frame.contentWindow.runFillE2E("Mock fixed", "fixed")
-                : await frame.contentWindow.runFillE2E();
+                : scenario === "speed"
+                  ? await frame.contentWindow.runFillE2E("Upper Respiratory Tract Infection", "speed")
+                  : await frame.contentWindow.runFillE2E();
       const iframeRect = frame.getBoundingClientRect();
       const tab = document.getElementById("tabbar").getBoundingClientRect();
       const dummy = document.getElementById("floatDummy").getBoundingClientRect();

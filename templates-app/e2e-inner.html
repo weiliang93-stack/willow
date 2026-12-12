@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205c">
+  <link rel="stylesheet" href="style.css?v=20261212a">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -30,7 +30,8 @@
           <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
           <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <input id="searchInput" type="text" placeholder="Search conditions…" autocomplete="off">
+        <input id="searchInput" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off" aria-keyshortcuts="/ Control+K Meta+K">
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
         <button id="clearSearchBtn" class="clear-search-btn hidden" type="button" aria-label="Clear search">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
             <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
@@ -51,7 +52,7 @@
             <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
             <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
-          <input id="searchInputBottom" type="text" placeholder="Search conditions…" autocomplete="off">
+          <input id="searchInputBottom" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off">
           <button id="clearSearchBtnBottom" class="clear-search-btn hidden" type="button" aria-label="Clear search">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
               <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
@@ -63,6 +64,10 @@
     </div>
 
     <div id="detailView" class="detail-view hidden">
+      <div id="editUndoBanner" class="edit-undo-banner hidden" hidden>
+        <span>Saved to the doc.</span>
+        <button id="undoSaveBtn" type="button">Undo save</button>
+      </div>
       <div class="detail-header">
         <div class="detail-header-top">
           <button id="backBtn" class="back-btn" type="button">
@@ -106,6 +111,14 @@
         <div id="detailBody" class="detail-body"></div>
         <textarea id="detailBodyEdit" class="detail-body-edit hidden"></textarea>
         <div id="editError" class="edit-error hidden"></div>
+        <div id="editDiff" class="edit-diff hidden" hidden>
+          <div class="edit-diff-head">Review before saving to the live doc</div>
+          <div id="editDiffBody" class="edit-diff-body"></div>
+          <div class="edit-diff-actions">
+            <button id="editDiffBack" class="cancel-edit-btn" type="button">Back</button>
+            <button id="editDiffConfirm" class="save-edit-btn" type="button">Save to doc</button>
+          </div>
+        </div>
       </div>
       <div id="copyBar" class="copy-bar">
         <button id="copyBtn" class="copy-btn" type="button">
@@ -117,8 +130,9 @@
         </button>
       </div>
       <div id="editBar" class="edit-bar hidden">
+        <button id="undoEditBtn" class="cancel-edit-btn" type="button">Undo</button>
         <button id="cancelEditBtn" class="cancel-edit-btn" type="button">Cancel</button>
-        <button id="saveEditBtn" class="save-edit-btn" type="button">Save to doc</button>
+        <button id="saveEditBtn" class="save-edit-btn" type="button">Review changes</button>
       </div>
       <div id="fillPanel" class="fill-panel hidden" hidden>
         <button id="fillHandle" class="fill-handle" type="button" aria-label="Drag to resize the note panel"></button>
@@ -146,11 +160,28 @@
             <div class="fill-dictate-actions">
               <button id="fillDictateApply" type="button" class="fill-dictate-btn fill-dictate-primary">Fill from dictation</button>
               <button id="fillDictateClear" type="button" class="fill-dictate-btn">Clear</button>
-              <button id="fillDictateUndo" type="button" class="fill-dictate-btn hidden">Undo</button>
+              <button id="fillDictateUndo" type="button" class="fill-dictate-btn hidden">Undo all</button>
             </div>
             <p id="fillDictateSummary" class="fill-dictate-summary" aria-live="polite"></p>
+            <div id="fillDictateChanges" class="dictate-changes hidden"></div>
           </section>
+          <div id="fillTools" class="fill-tools">
+            <div id="fillSnippetRow" class="fill-quick-row"></div>
+            <div id="fillMcRow" class="fill-quick-row"></div>
+            <div id="fillQuickPicks" class="fill-quick-picks hidden"></div>
+            <div class="fill-complaint">
+              <button id="addComplaintBtn" type="button" class="fill-quick-chip">Add complaint</button>
+              <div id="addComplaintPop" class="add-complaint hidden" hidden>
+                <input id="addComplaintInput" type="text" placeholder="Second template, e.g. refill" autocomplete="off" spellcheck="false" aria-label="Search a second template">
+                <div id="addComplaintResults"></div>
+                <p id="addComplaintMsg" class="fill-dictate-summary"></p>
+              </div>
+            </div>
+          </div>
           <div id="fillFields" class="fill-fields"></div>
+        </div>
+        <div class="fill-preview-dock">
+          <div id="fillChangeSummary" class="fill-change-summary" aria-live="polite"></div>
           <label class="fill-preview-label" for="fillPreview">Note preview</label>
           <textarea id="fillPreview" class="fill-preview" spellcheck="false"></textarea>
           <button id="fillResetBtn" class="fill-reset-btn hidden" type="button">Reset note from ticks</button>
@@ -331,6 +362,39 @@
             "Imp:",
             "Please kindly review and manage accordingly. Thank you."
           ].join("\n")
+        },
+        {
+          id: "tele-urti",
+          category: "ENT / Oral",
+          title: "Upper Respiratory Tract Infection",
+          body: [
+            "Cough x ___/7",
+            "mild / moderate / severe",
+            "Seen as clear / turbid / cloudy. Sent home.",
+            "no fever",
+            "O/E:",
+            "Alert, comfortable",
+            "BP 120/80",
+            "Imp:",
+            "URTI",
+            "Plan:",
+            "symptomatic meds",
+            "MC for 1 day"
+          ].join("\n")
+        },
+        {
+          id: "tele-refill",
+          category: "General / Systemic",
+          title: "Chronic refill",
+          body: [
+            "Chronic meds review",
+            "O/E:",
+            "Alert, comfortable",
+            "Plan:",
+            "Continue current medicines",
+            "Advice:",
+            "Return if worse"
+          ].join("\n")
         }
       ]
     };
@@ -347,8 +411,14 @@
       invokeFunction: async function () { return { ok: false, error: "e2e" }; }
     };
   </script>
-  <script src="template-fill.js?v=20261205c"></script>
-  <script src="script.js?v=20261205c"></script>
+  <script>
+    window.__jsErrors = [];
+    window.addEventListener("error", function (e) { window.__jsErrors.push(String(e.message || "error")); });
+    window.addEventListener("unhandledrejection", function (e) { window.__jsErrors.push(String(e.reason)); });
+  </script>
+  <script src="template-fill.js?v=20261212a"></script>
+  <script src="consult-speed.js?v=20261212a"></script>
+  <script src="script.js?v=20261212a"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -384,6 +454,101 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "speed") {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms || 30));
+        const pv = () => q("#fillPreview").value;
+        const out = {};
+        out.summary = (q("#fillChangeSummary") || {}).textContent || "";
+        out.dock = !!q(".fill-preview-dock");
+        const duration = qa(".fill-field .fill-quick-chip").find((b) => b.textContent === "2d");
+        out.durationChip = !!duration;
+        if (duration) duration.click();
+        await wait();
+        out.afterDuration = pv();
+        const moderate = qa(".fill-choice .fill-quick-chip").find((b) => b.textContent === "moderate");
+        out.severityChip = !!moderate;
+        if (moderate) moderate.click();
+        await wait();
+        out.afterSeverity = pv();
+        const turbid = qa("#fillQuickPicks .fill-quick-chip").find((b) => b.textContent === "turbid");
+        out.turbidChip = !!turbid;
+        if (turbid) turbid.click();
+        await wait();
+        out.afterPick = pv();
+        const mc = qa("#fillMcRow [data-mc='2d']")[0];
+        out.mcChip = !!mc;
+        if (mc) mc.click();
+        await wait();
+        out.afterMc = pv();
+        out.mcPhrase = window.ConsultSpeed.mcPhrase(2, new Date());
+        const safety = qa("#fillSnippetRow .fill-quick-chip").find((b) => b.textContent === "Safety-net");
+        if (safety) safety.click();
+        await wait();
+        out.afterSnippet = pv();
+        const calls = [];
+        const origFetch = window.fetch;
+        if (origFetch) window.fetch = function () { calls.push("fetch"); return origFetch.apply(this, arguments); };
+        const origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function () { calls.push("xhr"); return origOpen.apply(this, arguments); };
+        const lsBefore = JSON.stringify(Object.assign({}, window.localStorage));
+        const box = q("#fillDictate");
+        box.value = "bp 128 76. MC for 2 days";
+        q("#fillDictateApply").click();
+        await wait(40);
+        out.afterDictate = pv();
+        out.undoCount = qa("#fillDictateChanges .dictate-undo").length;
+        const one = q("#fillDictateChanges .dictate-undo");
+        if (one) one.click();
+        await wait();
+        out.afterOneUndo = pv();
+        out.undoLeft = qa("#fillDictateChanges .dictate-undo").length;
+        q("#addComplaintBtn").click();
+        await wait();
+        const input = q("#addComplaintInput");
+        input.value = "refill";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait();
+        const hit = qa(".complaint-hit").find((b) => /Chronic refill/.test(b.textContent));
+        out.complaintHit = hit ? hit.textContent : "";
+        if (hit) hit.click();
+        await wait();
+        out.afterComplaint = pv();
+        q("#fillCloseBtn").click();
+        await wait();
+        q("#editBtn").click();
+        await wait();
+        const ta = q("#detailBodyEdit");
+        ta.value = ta.value.replace("symptomatic meds", "symptomatic treatment");
+        q("#saveEditBtn").click();
+        await wait();
+        out.diffVisible = visible(q("#editDiff"));
+        out.diffText = (q("#editDiffBody") || {}).textContent || "";
+        q("#undoEditBtn").click();
+        await wait();
+        out.undoneBody = q("#detailBodyEdit").value.indexOf("symptomatic meds") !== -1;
+        q("#cancelEditBtn").click();
+        await wait();
+        q("#backBtn").click();
+        await wait();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+        out.searchFocused = document.activeElement === q("#searchInput");
+        out.activeId = document.activeElement && document.activeElement.id;
+        out.listHidden = q("#listView").classList.contains("hidden");
+        out.detailHidden = q("#detailView").classList.contains("hidden");
+        const searchBox = q("#searchInput");
+        searchBox.value = "URTI";
+        searchBox.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait();
+        out.urtiHit = qa("button.row.is-active, button.row").some((b) => /Upper Respiratory/i.test(b.textContent));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await wait();
+        out.openedByEnter = (q("#detailTitle") || {}).textContent || "";
+        out.networkCalls = calls;
+        out.lsUnchanged = JSON.stringify(Object.assign({}, window.localStorage)) === lsBefore;
+        out.lsHasDictation = Object.keys(window.localStorage).some((k) => String(window.localStorage.getItem(k)).indexOf("bp 128") !== -1);
+        out.jsErrors = (window.__jsErrors || []).slice();
+        return out;
+      }
       if (scenario === "fixed") {
         const pv = () => q("#fillPreview").value;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms || 20));
@@ -799,8 +964,42 @@
         viewport: { w: window.innerWidth, h: window.innerHeight },
         preview: preview ? preview.value : "",
         handleVisible: visible(q("#fillHandle")),
+        jsErrors: (window.__jsErrors || []).slice(),
       };
     };
+    if (new URLSearchParams(location.search).get("shot") === "1") {
+      (async function () {
+        const start = Date.now();
+        while (!document.querySelector(".mode-btn") && Date.now() - start < 4000) {
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        const tele = document.querySelector('.mode-btn[data-mode="tele"]');
+        if (tele) tele.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const search = document.getElementById("searchInput");
+        search.value = "URTI";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+        const row = Array.from(document.querySelectorAll("button.row")).find((b) => /Upper Respiratory/i.test(b.textContent));
+        if (row) row.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const fill = document.getElementById("fillBtn");
+        if (fill) fill.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const duration = Array.from(document.querySelectorAll(".fill-field .fill-quick-chip")).find((b) => b.textContent === "2d");
+        if (duration) duration.click();
+        const moderate = Array.from(document.querySelectorAll(".fill-choice .fill-quick-chip")).find((b) => b.textContent === "moderate");
+        if (moderate) moderate.click();
+        const turbid = Array.from(document.querySelectorAll("#fillQuickPicks .fill-quick-chip")).find((b) => b.textContent === "turbid");
+        if (turbid) turbid.click();
+        const mc = document.querySelector("#fillMcRow [data-mc='2d']");
+        if (mc) mc.click();
+        const safety = Array.from(document.querySelectorAll("#fillSnippetRow .fill-quick-chip")).find((b) => b.textContent === "Safety-net");
+        if (safety) safety.click();
+        await new Promise((r) => setTimeout(r, 40));
+        document.body.dataset.shot = "ready";
+      })();
+    }
   </script>
 
 </body>
