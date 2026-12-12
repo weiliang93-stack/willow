@@ -16,11 +16,11 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261212b";
+const APP_VERSION = "20261212c";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
-const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, calMode: "month", calMonth: null, showCancelled: false, moneyMonthOffset: 0, restockMore: false };
+const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, calMode: "month", calMonth: null, showCancelled: false, moneyMonthOffset: 0, moneyCategory: null, restockMore: false };
 let state = null;
 let currentUser = null;
 let editsPaused = false;
@@ -1430,9 +1430,17 @@ function renderMoney(day) {
       ? `<div class="card bars">${spend.categories
           .map((row, index) => {
             const color = BAR_COLORS[index % BAR_COLORS.length];
+            const open = ui.moneyCategory === row.name;
+            const lines = open
+              ? `<div class="bar-lines">${(row.lines || []).length
+                  ? row.lines.map((line) => `<div class="bar-line"><span>${esc(L.formatDayMonth(line.date))} · ${esc(line.description)}</span><b>${esc(L.formatMoney(line.amount))}</b></div>`).join("")
+                  : '<p class="empty-copy">No expenses logged.</p>'}<div class="bar-line bar-subtotal"><span>Subtotal</span><b>${esc(L.formatMoney(row.amount))}</b></div></div>`
+              : "";
             return `<div class="bar-row">
-              <div class="bar-top"><span>${esc(row.name)}${plannedNote(row)}</span><b>${esc(L.formatMoney(row.amount))}</b></div>
-              <div class="track slim"><span style="width:${Math.max(4, row.width * 100)}%;background:${color}"></span></div>
+              <button type="button" class="bar-toggle" data-action="money-category" data-value="${esc(row.name)}" aria-expanded="${open}">
+                <span class="bar-top"><span>${esc(row.name)}${plannedNote(row)}</span><b>${esc(L.formatMoney(row.amount))} ${open ? "▾" : "▸"}</b></span>
+                <span class="track slim"><span style="width:${Math.max(4, row.width * 100)}%;background:${color}"></span></span>
+              </button>${lines}
             </div>`;
           })
           .join("")}${unplannedLine}</div>`
@@ -1915,6 +1923,13 @@ function onClick(event) {
   }
   if (actionEl.dataset.action === "money-month") {
     ui.moneyMonthOffset = Math.min(0, ui.moneyMonthOffset + (Number(actionEl.dataset.value) || 0));
+    ui.moneyCategory = null;
+    render();
+    return;
+  }
+  if (actionEl.dataset.action === "money-category") {
+    const name = actionEl.dataset.value || null;
+    ui.moneyCategory = ui.moneyCategory === name ? null : name;
     render();
     return;
   }

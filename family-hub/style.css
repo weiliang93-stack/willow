@@ -454,6 +454,14 @@ main {
 .bar-row { margin-bottom: 12px; }
 .bar-top span { font-weight: 600; }
 .bar-top b { font-weight: 600; color: var(--soft); }
+.bar-toggle { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+.bar-toggle .bar-top { display: flex; justify-content: space-between; gap: 12px; }
+.bar-toggle .track { display: block; }
+.bar-lines { margin-top: 8px; padding: 4px 0 2px; border-top: 1px solid var(--line); }
+.bar-line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
+.bar-line span { min-width: 0; overflow-wrap: anywhere; }
+.bar-line b { flex: none; font-weight: 600; color: var(--soft); }
+.bar-subtotal { border-top: 1px solid var(--line); font-weight: 650; }
 
 .agenda-row, .date-row, .check-row, .vax-row {
   display: flex;

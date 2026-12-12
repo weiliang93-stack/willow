@@ -2375,10 +2375,21 @@
     const totals = new Map();
     for (const row of combinedRows) {
       const name = row.category || "Uncategorised";
-      totals.set(name, (totals.get(name) || 0) + row.amount);
+      const bucket = totals.get(name) || { amount: 0, lines: [] };
+      bucket.amount += row.amount;
+      bucket.lines.push({
+        date: row.date || "",
+        description: String(row.note || row.merchant || name).trim() || name,
+        amount: round2(row.amount),
+      });
+      totals.set(name, bucket);
     }
     const categories = [...totals.entries()]
-      .map(([name, amount]) => ({ name, amount: round2(amount) }))
+      .map(([name, bucket]) => ({
+        name,
+        amount: round2(bucket.amount),
+        lines: bucket.lines.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.amount - a.amount),
+      }))
       .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
     const maxCategory = categories.reduce((max, row) => Math.max(max, row.amount), 0);
 
@@ -2587,7 +2598,7 @@
     // Planned categories with no spend yet still show, at zero actual.
     for (const spec of PLANNED_KEYS) {
       if (planned[spec.key] !== null && !seen.has(spec.key)) {
-        rows.push({ name: spec.label, amount: 0, planned: planned[spec.key], plannedKey: spec.key, diff: round2(-planned[spec.key]), over: false, unplanned: false });
+        rows.push({ name: spec.label, amount: 0, lines: [], planned: planned[spec.key], plannedKey: spec.key, diff: round2(-planned[spec.key]), over: false, unplanned: false });
       }
     }
     rows.sort((a, b) => b.amount - a.amount || String(a.name).localeCompare(String(b.name)));
