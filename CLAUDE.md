@@ -163,11 +163,17 @@ without the user needing to re-explain anything — read this first.
   helper (DM/HTN/HLD targets and >12-month eye/foot screening flags), a
   patient-chat rewrite of the plan, an offline Singapore GP reference
   (MOH targets, antibiotics, pregnancy/lactation, G6PD), and the last five
-  copied notes kept only in memory for two hours. None of those write
-  `app_state`, `localStorage`, or the network. `clinic/` and `templates-app/` register
+  copied notes kept only in memory for two hours. The same Fill note
+  has a vaccine checker (NAIS / NCIS / Screen for Life), light-duty and
+  fitness letters, an antenatal EDD calculator, and steroid / calcium /
+  HbA1c / lab converters, all kept in memory. Consult bundles
+  (`willow_templates_bundles_v1`) and a JSON backup of starred ids,
+  custom snippets, and bundles live in localStorage only — no note text
+  and no patient details. None of those clinical tools write
+  `app_state` or call the network. `clinic/` and `templates-app/` register
   a small service worker (cache-first shell, network-first API calls so
   the existing localStorage fallback still runs). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.

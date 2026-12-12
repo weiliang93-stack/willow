@@ -1796,6 +1796,54 @@ a {
   display: none !important;
 }
 
+.phase4-group {
+  margin: 12px 0 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.vax-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bundle-strip {
+  margin: 4px 0 14px;
+}
+
+.bundle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.bundle-chip {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.bundle-manage {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+@media (max-width: 899px) {
+  html.in-clinic .bundle-manage,
+  html.in-clinic .bottom-search-bar {
+    padding-right: 112px;
+  }
+}
+
 .recent-row {
   display: flex;
   align-items: center;

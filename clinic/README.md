@@ -30,7 +30,12 @@ Whitecoat and Fullerton counts.
 
 Chronic review, the patient-chat rewrite, the offline Singapore
 reference, and the short list of recent copies all live in the
-templates page. They stay on this device and do not change `app_state`.
+templates page. So do the vaccine checker, certificates, EDD calculator,
+unit converters, and consult bundles. They stay on this device. The
+bundles and the settings backup are template ids, snippets, and labels
+in localStorage. None of them change `app_state`. The drawers stay
+inside the templates iframe, with the same right-hand clearance as
+Copy note, so they do not cover the tab bar or the orange Float button.
 
 `clinic/sw.js` and `templates-app/sw.js` are a small offline shell
 (cache-first for the app files, network-first for Supabase and other
