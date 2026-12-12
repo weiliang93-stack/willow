@@ -6,7 +6,7 @@
   "background_color": "#f3eee6",
   "theme_color": "#f3eee6",
   "icons": [
-    { "src": "../shared/icons/family-hub-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "../shared/icons/family-hub-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "https://fozipnpmmjmmlthkdplf.supabase.co/functions/v1/hub-icon?hub=family&size=192", "sizes": "192x192", "type": "image/png" },
+    { "src": "https://fozipnpmmjmmlthkdplf.supabase.co/functions/v1/hub-icon?hub=family&size=512", "sizes": "512x512", "type": "image/png" }
   ]
 }
