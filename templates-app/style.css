@@ -1715,3 +1715,154 @@ a {
   color: var(--text-dim);
   font-size: 13px;
 }
+
+/* Phase 3. On a phone inside clinic/, the parent Float button is 80px
+   wide and 8px from the right, just above the tab bar. The copy row
+   keeps that corner clear so Copy note, Copy + WC and Copy + FHG stay
+   tappable. Drawers stay in this document (z-index 30) and pad their
+   foot so the last button sits above that Float control. */
+@media (max-width: 899px) {
+  html.in-clinic .fill-panel-copy {
+    padding-right: 112px;
+  }
+
+  html.in-clinic .tool-drawer-body {
+    padding-right: 112px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 520px) {
+  html.in-clinic .fill-panel-copy .copy-btn,
+  html.in-clinic .fill-panel-copy .fill-job-btn {
+    flex: 1 1 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+}
+
+.chronic-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  margin-top: 8px;
+}
+
+.chronic-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tool-check-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.chronic-field .tool-input,
+.chronic-bp .tool-input {
+  margin-top: 4px;
+}
+
+.chronic-bp {
+  display: flex;
+  gap: 8px;
+}
+
+.tool-preview {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.recent-popover {
+  flex: 1 1 100%;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.recent-popover[hidden] {
+  display: none !important;
+}
+
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.recent-time {
+  flex: none;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.recent-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ref-band {
+  margin: 14px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.ref-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ref-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ref-pill {
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-alt);
+}
+
+.ref-safe { color: var(--accent); }
+.ref-caution { color: var(--star); }
+.ref-avoid { color: #8a3b32; background: #f6e4df; }
+
+#sgRefFilter { margin-top: 8px; }
+#g6pdInsert,
+#chronicInsert { margin-top: 12px; }
+
+@media (max-width: 560px) {
+  .chronic-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ref-avoid { background: #3a2424; color: #f0a8a0; }
+}

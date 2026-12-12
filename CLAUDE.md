@@ -155,12 +155,19 @@ without the user needing to re-explain anything — read this first.
   is copied and not saved. In Teleconsult mode inside `clinic/`, Copy + WC
   and Copy + FHG copy the note and `postMessage` a +1 with-meds Whitecoat
   or Fullerton tally (Undo included). Those two buttons stay hidden when
-  the templates page is opened on its own. An Audit button runs the fill
+  the templates page is opened on its own. On a narrow screen inside
+  `clinic/`, that copy row keeps a right-hand gutter so the three buttons
+  stay clear of the parent Float control. An Audit button runs the fill
   parser over the loaded templates and jumps into the existing diff editor;
-  it never writes the Google Doc. `clinic/` and `templates-app/` register
+  it never writes the Google Doc. Fill note also has a chronic review
+  helper (DM/HTN/HLD targets and >12-month eye/foot screening flags), a
+  patient-chat rewrite of the plan, an offline Singapore GP reference
+  (MOH targets, antibiotics, pregnancy/lactation, G6PD), and the last five
+  copied notes kept only in memory for two hours. None of those write
+  `app_state`, `localStorage`, or the network. `clinic/` and `templates-app/` register
   a small service worker (cache-first shell, network-first API calls so
   the existing localStorage fallback still runs). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.

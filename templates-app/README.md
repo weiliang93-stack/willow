@@ -250,7 +250,7 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
@@ -324,6 +324,34 @@ In Teleconsult mode, when this page is inside Clinic, **Copy + WC** and
 **Copy + FHG** sit beside Copy note. They copy the note and add one
 Whitecoat (with meds) or Fullerton case on the tracker. The toast undoes
 that add. Opened on its own, the templates page does not show those buttons.
+On a narrow screen inside Clinic the row stacks and keeps a right-hand
+gutter, so the three buttons stay clear of the parent Float button.
+
+## Chronic, patient copy, reference
+
+Still inside Fill note, and still only on this device:
+
+- **Chronic** opens a short form: HbA1c, LDL, blood pressure, eGFR, uACR,
+  last eye screening, last foot screening, and ticks for a Healthier SG
+  care-plan review, lifestyle counselling, good adherence, and home
+  readings. Every field is optional. An eye or foot date more than 12
+  months before today's Singapore date is marked overdue. HbA1c under 7%,
+  LDL under 2.6 mmol/L, and BP under 140/90 are called at the general
+  target. **Insert into note** adds the block to the Plan. **Undo** and
+  **Reset note from ticks** remove it. The form is not saved.
+- **Patient copy** rewrites the plan — medicines and how often, the MC,
+  and the safety-net — as plain language for the teleconsult chat. Edit
+  the box, then **Copy for patient**. It is not saved.
+- **SG Ref** is an offline filter with four tabs: MOH targets (HbA1c by
+  profile, BP <140/90 or <130/80, LDL <1.4 / <1.8 / <2.6 / <3.4),
+  first-line antibiotics and penicillin-allergy alternatives, pregnancy
+  and breastfeeding (Safe / Caution / Avoid), and G6PD drugs plus local
+  triggers (fava beans, mothballs, medicated oils, henna). **Insert G6PD
+  counselling** adds one line to the Plan.
+- **Recent (N)** lists the last five notes you copied. It lives in memory
+  only, drops entries older than two hours, and disappears when the tab
+  closes. **Re-copy** copies one again. **Clear all** empties the list.
+  The button is hidden when there is nothing to show.
 
 ## Template health
 

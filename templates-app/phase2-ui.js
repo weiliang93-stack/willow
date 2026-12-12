@@ -111,15 +111,20 @@
       hide(document.getElementById("drawerUndo"), lineStack.length === 0);
     }
 
-    function insertLine(line) {
-      const speed = ctx.speedApi();
+    function commitNote(next) {
       const note = ctx.getNote();
-      const next = speed ? speed.insertSnippet(note, line) : ((note ? note.replace(/\s+$/, "") + "\n" : "") + line);
       if (next === note) return false;
       lineStack.push(note);
       ctx.setNote(next);
       lineUndoVisible();
       return true;
+    }
+
+    function insertLine(line) {
+      const speed = ctx.speedApi();
+      const note = ctx.getNote();
+      const next = speed ? speed.insertSnippet(note, line) : ((note ? note.replace(/\s+$/, "") + "\n" : "") + line);
+      return commitNote(next);
     }
 
     function undoInsert() {
@@ -807,6 +812,8 @@
       },
       demo: demo,
       openAudit: openAudit,
+      commitNote: commitNote,
+      undoInsert: undoInsert,
     };
   }
 
