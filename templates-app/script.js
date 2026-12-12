@@ -277,6 +277,7 @@ function render() {
   } else {
     renderList();
   }
+  if (window.__phase4) window.__phase4.renderStrip();
 }
 
 function renderAddView() {
@@ -865,6 +866,7 @@ function openFill() {
   fillCollapsed = false;
   fillDirty = false;
   clearFillExtras();
+  if (window.__phase4) window.__phase4.clearClinical();
   fillParsed = api.parseTemplate(activeTemplate.body);
   fillState = api.defaultState(fillParsed);
   fillBaseline = api.renderTemplate(fillParsed, fillState);
@@ -1928,6 +1930,60 @@ function bindEvents() {
       templateTitle: function () { return activeTemplate ? activeTemplate.title : ""; },
     });
   }
+  if (window.Phase4Ui) {
+    window.__phase4 = window.Phase4Ui.mount({
+      parentPath: templatesParentPath,
+      getMode: function () { return mode; },
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+      activeTemplate: function () { return activeTemplate; },
+      speedApi: speedApi,
+      snippetTexts: function () { return fillSnippets.slice(); },
+      mcPhrase: function () { return fillMcPhrase; },
+      launch: launchConsultBundle,
+      setStarred: function (key, ids) {
+        if (!data[key]) return;
+        data[key].starredIds = new Set(ids);
+      },
+      rerender: function () { render(); },
+    });
+  }
+}
+
+function launchConsultBundle(bundle) {
+  const tools = window.Phase4Tools;
+  const speed = speedApi();
+  if (!tools || !speed || !bundle) return { ok: false, error: "Bundle is missing." };
+  const target = bundle.mode === "tele" || bundle.mode === "clinic" ? bundle.mode : mode;
+  if (target !== mode) {
+    switchMode(target);
+    if (mode !== target) return { ok: false, error: "Could not switch mode." };
+  }
+  const template = tools.resolveBundleTemplate(bundle, activeData().templates, function (list, query) {
+    return speed.searchTemplates(list, query);
+  });
+  if (!template) return { ok: false, error: "No matching template." };
+  openTemplate(template);
+  openFill();
+  const customApi = window.ConsultTools;
+  const custom = customApi ? customApi.readSnippets(localStorage.getItem(customApi.SNIPPET_KEY)) : [];
+  const actions = tools.bundleActions(bundle, speed.SNIPPETS.concat(custom));
+  actions.snippetTexts.forEach(function (text) {
+    if (fillSnippets.indexOf(text) === -1) fillSnippets.push(text);
+  });
+  if (actions.mcDays) {
+    const chip = speed.DURATION_CHIPS.filter(function (row) { return row.days === actions.mcDays; })[0];
+    if (chip) applyMcChip(chip);
+  } else {
+    renderFillTools();
+    syncFillPreview();
+  }
+  if (actions.planLine && fillPreview) {
+    const next = tools.insertIntoPlan(fillPreview.value, actions.planLine);
+    if (window.__phase2 && window.__phase2.commitNote) window.__phase2.commitNote(next);
+    else setFilledNote(next);
+  }
+  return { ok: true, title: template.title };
 }
 
 async function loadMode(key) {

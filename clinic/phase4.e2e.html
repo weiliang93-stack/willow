@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phase 4 e2e</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #ddd; }
+    .clinic-app { height: 100dvh; display: flex; flex-direction: column; }
+    .clinic-panels { flex: 1; min-height: 0; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .clinic-tabbar {
+      flex-shrink: 0; height: 56px; background: #fff; border-top: 1px solid #ccc;
+      display: flex; align-items: center; justify-content: center;
+      font: 600 12px/1 sans-serif; color: #2E7A80;
+    }
+    .float-dummy {
+      position: fixed; right: 8px; bottom: 72px; z-index: 1000;
+      width: 80px; height: 48px; background: #c45e12; color: #fff;
+      font: 600 11px/48px sans-serif; text-align: center; border-radius: 8px;
+    }
+    #e2e-results { display: none; }
+  </style>
+</head>
+<body>
+  <div class="clinic-app">
+    <div class="clinic-panels">
+      <iframe id="templatesFrame" src="../templates-app/e2e-inner.html" title="Templates"></iframe>
+    </div>
+    <div class="clinic-tabbar" id="tabbar">Templates</div>
+  </div>
+  <div class="float-dummy" id="floatDummy">Float</div>
+  <pre id="e2e-results"></pre>
+  <script>
+    (async function () {
+      const params = new URLSearchParams(location.search);
+      const shot = params.get("shot") || "";
+      const frame = document.getElementById("templatesFrame");
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms || 30));
+      await new Promise((resolve) => {
+        if (frame.contentDocument && frame.contentDocument.readyState === "complete") resolve();
+        else frame.addEventListener("load", resolve, { once: true });
+      });
+      const start = Date.now();
+      while (Date.now() - start < 4000) {
+        if (frame.contentWindow && typeof frame.contentWindow.runFillE2E === "function") break;
+        await wait(30);
+      }
+      const w = frame.contentWindow;
+      const doc = frame.contentDocument;
+      const out = { jsErrors: [], shot: shot, network: [] };
+      function q(sel) { return doc.querySelector(sel); }
+      function visible(el) {
+        if (!el || el.hidden) return false;
+        const r = el.getBoundingClientRect();
+        const style = w.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      }
+      function parentBox(el) {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const f = frame.getBoundingClientRect();
+        return { left: f.left + r.left, right: f.left + r.right, top: f.top + r.top, bottom: f.top + r.bottom, width: r.width, height: r.height };
+      }
+      function overlaps(a, b) {
+        if (!a || !b || a.width < 1 || b.width < 1) return false;
+        return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      }
+      function finish() {
+        out.jsErrors = (w.__jsErrors || []).concat(out.jsErrors || []);
+        document.getElementById("e2e-results").textContent = JSON.stringify(out);
+        document.body.dataset.e2e = "ready";
+        document.body.dataset.shot = "ready";
+        document.title = "e2e-ready";
+      }
+      try {
+        Object.defineProperty(w.navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: function (text) { w.__copied = text; return Promise.resolve(); } },
+        });
+      } catch (err) { out.clipboardStub = String(err); }
+      function externalUrl(input) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        return url && !/^(about:blank)?$/.test(url) && !/127\.0\.0\.1|localhost/.test(url);
+      }
+      const origFetch = w.fetch;
+      if (origFetch) w.fetch = function (input) {
+        if (externalUrl(input)) out.network.push(String(typeof input === "string" ? input : input && input.url || "fetch"));
+        return origFetch.apply(this, arguments);
+      };
+      const origOpen = w.XMLHttpRequest && w.XMLHttpRequest.prototype.open;
+      if (origOpen) {
+        w.XMLHttpRequest.prototype.open = function (method, url) {
+          if (externalUrl(url)) out.network.push("xhr " + url);
+          return origOpen.apply(this, arguments);
+        };
+      }
+      if (!w.runFillE2E || !w.__phase4 || !w.Phase4Tools) {
+        out.error = "phase4 missing";
+        finish();
+        return;
+      }
+      const opened = await w.runFillE2E("Mock tinea", "phase2");
+      out.fillOpen = opened.fillOpen;
+      out.jsErrors = (w.__jsErrors || []).concat(opened.jsErrors || []);
+      doc.documentElement.style.height = "100%";
+      doc.body.style.height = "100%";
+      doc.body.style.overflow = "hidden";
+      const app = q("#app");
+      if (app) {
+        app.style.height = "100%";
+        app.style.minHeight = "0";
+        app.style.maxHeight = "100%";
+        app.style.overflow = "hidden";
+      }
+      const panel = q("#fillPanel");
+      if (panel) panel.style.height = "62%";
+      await wait(40);
+      const writes = [];
+      const origSet = w.localStorage.setItem.bind(w.localStorage);
+      w.localStorage.setItem = function (key) {
+        writes.push(String(key));
+        return origSet.apply(w.localStorage, arguments);
+      };
+      const floatEl = document.getElementById("floatDummy");
+      const floatBox = floatEl.getBoundingClientRect();
+      function measure(id) {
+        const el = q(id);
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: "end" });
+        const box = parentBox(el);
+        return {
+          overlap: overlaps(box, floatBox),
+          gutter: box ? Math.round(floatBox.left - box.right) : null,
+          width: box ? Math.round(box.width) : 0,
+          height: box ? Math.round(box.height) : 0,
+          visible: visible(el),
+        };
+      }
+      out.inClinic = doc.documentElement.classList.contains("in-clinic");
+      out.tools = !!q("#vaxBtn") && !!q("#certBtn") && !!q("#eddBtn") && !!q("#convertBtn") && !!q("#saveBundleBtn");
+      const before = q("#fillPreview") ? q("#fillPreview").value : "";
+      if (shot === "bundles") {
+        const back = q("#backBtn");
+        if (back) back.click();
+        await wait(40);
+        const clear = q("#clearSearchBtn");
+        if (clear) clear.click();
+        await wait(30);
+        w.__phase4.demo("bundles");
+        await wait(40);
+        finish();
+        return;
+      }
+      w.__phase4.demo(shot === "certs" ? "certs" : shot === "edd" ? "edd" : shot === "convert" ? "convert" : "vaccines");
+      await wait(40);
+      if (shot) {
+        const focus = q(shot === "certs" ? "#certPreview" : shot === "edd" ? "#eddPreview" : shot === "convert" ? "#convPreview" : "#vaxPreview");
+        if (focus && focus.scrollIntoView) focus.scrollIntoView({ block: "center" });
+        finish();
+        return;
+      }
+      out.vaxBox = measure("#vaxInsert");
+      const vaxInsert = q("#vaxInsert");
+      if (vaxInsert) vaxInsert.click();
+      await wait(20);
+      const note = q("#fillPreview") ? q("#fillPreview").value : "";
+      out.vaxFlu = note.indexOf("Influenza vaccine annually") !== -1;
+      out.vaxPneumo = note.indexOf("PCV20") !== -1;
+      out.vaxShingles = note.indexOf("Shingrix (shingles)") !== -1;
+      out.vaxFit = note.indexOf("FIT yearly from age 50") !== -1;
+      out.vaxMammo = note.indexOf("Mammogram every 2 years") !== -1;
+      out.vaxHpvDna = note.indexOf("HPV DNA every 5 years") !== -1;
+      out.vaxNoPap = note.indexOf("Pap smear") === -1;
+      out.vaxNoPhi = !/S\d{7}[A-Z]|\b[689]\d{7}\b/.test(note);
+      const undo = q("#drawerUndo");
+      if (undo && !undo.hidden) undo.click();
+      await wait(20);
+      out.vaxUndone = q("#fillPreview") && q("#fillPreview").value === before;
+      q("#toolDrawerClose").click();
+      await wait(20);
+      w.__phase4.demo("certs");
+      await wait(30);
+      out.certBox = measure("#certInsert");
+      const certText = (q("#certPreview") || {}).textContent || "";
+      out.certPreview = /^Light duties (on|from) \d{1,2} [A-Z][a-z]{2} \d{4}/.test(certText) && certText.indexOf("No heavy lifting more than 5 kg") !== -1;
+      if (q("#certCopy")) q("#certCopy").click();
+      await wait(30);
+      out.certCopied = typeof w.__copied === "string" && w.__copied.indexOf("Light duties") !== -1;
+      if (q("#certInsert")) q("#certInsert").click();
+      await wait(20);
+      out.certInserted = q("#fillPreview") && q("#fillPreview").value.indexOf("Light duties") !== -1;
+      if (q("#drawerUndo") && !q("#drawerUndo").hidden) q("#drawerUndo").click();
+      await wait(20);
+      q("#toolDrawerClose").click();
+      await wait(20);
+      w.__phase4.demo("edd");
+      await wait(30);
+      const lmp = (q("#eddLmp") || {}).value || "";
+      const expected = w.Phase4Tools.antenatal({ lmp: lmp }).sentence;
+      out.eddSentence = (q("#eddPreview") || {}).textContent || "";
+      out.eddMatch = out.eddSentence === expected && /Antenatal: G at \d+\+\d+w/.test(expected);
+      out.eddBox = measure("#eddInsert");
+      if (q("#eddInsert")) q("#eddInsert").click();
+      await wait(20);
+      out.eddInserted = q("#fillPreview") && q("#fillPreview").value.indexOf(expected) !== -1;
+      if (q("#drawerUndo") && !q("#drawerUndo").hidden) q("#drawerUndo").click();
+      await wait(20);
+      q("#toolDrawerClose").click();
+      await wait(20);
+      w.__phase4.demo("convert");
+      await wait(30);
+      out.calcium = ((q("#convPreview") || {}).textContent || "").indexOf("Corrected calcium 2.3 mmol/L") !== -1;
+      out.convBox = measure("#convInsert");
+      if (q("#convInsert")) q("#convInsert").click();
+      await wait(20);
+      out.calciumInserted = q("#fillPreview") && q("#fillPreview").value.indexOf("Corrected calcium 2.3 mmol/L") !== -1;
+      if (q("#drawerUndo") && !q("#drawerUndo").hidden) q("#drawerUndo").click();
+      await wait(20);
+      out.clinicalWrites = writes.slice();
+      q("#toolDrawerClose").click();
+      await wait(20);
+      const drawer = q("#toolDrawer");
+      out.drawerInIframe = !!(drawer && drawer.ownerDocument === doc);
+      out.drawerInParent = !!document.getElementById("toolDrawer");
+      out.drawerPastIframe = drawer ? drawer.getBoundingClientRect().bottom > frame.clientHeight + 2 : true;
+      const back = q("#backBtn");
+      if (back) back.click();
+      await wait(40);
+      const starter = q('[data-bundle-id="starter-urti"]');
+      out.starter = !!(starter && /URTI/.test(starter.textContent));
+      out.bundleBox = parentBox(starter);
+      out.bundleOverlap = overlaps(out.bundleBox, floatBox);
+      if (starter) starter.click();
+      await wait(40);
+      const filled = q("#fillPreview") ? q("#fillPreview").value : "";
+      out.bundleNote = filled.indexOf("Safety-netting given") !== -1 && /2 days MC from /.test(filled);
+      out.bundleTitle = (q("#detailTitle") || {}).textContent || "";
+      const saveBtn = q("#saveBundleBtn");
+      if (saveBtn) saveBtn.click();
+      await wait(30);
+      const name = q("#bundleName");
+      if (name) {
+        name.value = "URTI pack";
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (q("#bundleSave")) q("#bundleSave").click();
+      await wait(30);
+      out.bundleSaved = writes.indexOf("willow_templates_bundles_v1") !== -1;
+      const exported = w.Phase4Tools.exportSettings(w.localStorage);
+      const dumped = JSON.stringify(exported);
+      out.exportName = exported.bundles.some(function (row) { return row.name === "URTI pack"; });
+      out.exportClean = dumped.indexOf("Safety-netting") === -1 && dumped.indexOf("symptomatic") === -1 && !/S\d{7}[A-Z]/.test(dumped);
+      const bad = w.__phase4.importText(JSON.stringify({
+        version: 1,
+        kind: "willow-templates-settings",
+        starred: { clinic: [], tele: [] },
+        snippets: [{ id: "abc", label: "Nope", text: "S1234567A" }],
+        bundles: [],
+      }));
+      out.importRejected = bad && bad.ok === false;
+      out.stillSaved = w.Phase4Tools.readBundles(w.localStorage.getItem("willow_templates_bundles_v1")).some(function (row) {
+        return row.name === "URTI pack";
+      });
+      const iframeRect = frame.getBoundingClientRect();
+      const tab = document.getElementById("tabbar").getBoundingClientRect();
+      out.iframeBottom = Math.round(iframeRect.bottom);
+      out.tabTop = Math.round(tab.top);
+      out.overlapsTabBar = iframeRect.bottom > tab.top + 1;
+      out.floatZ = getComputedStyle(floatEl).zIndex;
+      const copy = q("#fillCopyBtn");
+      out.copyOverlap = overlaps(parentBox(copy), floatBox);
+      finish();
+    })().catch(function (err) {
+      document.getElementById("e2e-results").textContent = JSON.stringify({ error: String(err && err.stack || err) });
+      document.body.dataset.e2e = "ready";
+      document.body.dataset.shot = "ready";
+    });
+  </script>
+</body>
+</html>

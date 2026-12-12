@@ -250,7 +250,7 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
@@ -352,6 +352,38 @@ Still inside Fill note, and still only on this device:
   only, drops entries older than two hours, and disappears when the tab
   closes. **Re-copy** copies one again. **Clear all** empties the list.
   The button is hidden when there is nothing to show.
+
+## Vaccines, certificates, EDD, converters, bundles
+
+Still inside Fill note, and still only on this device:
+
+- **Vaccines** asks for age (years, or months for an infant) and sex,
+  plus optional pregnancy and chronic disease flags. It lists NAIS
+  adult vaccines, the NCIS age-band reminder, and Screen for Life
+  checks. **Insert counselling** adds the ticked lines to the Plan.
+  **Undo** and **Reset note from ticks** take them back. Nothing is saved.
+- **Certs** writes a light-duty line (1d, 3d, 5d, 1w, 2w, inclusive
+  Singapore dates), an excuse from PE / CCA / swimming, a fit-to-return
+  line, or a fitness-to-fly note (28-week certificate window, 36 weeks
+  singleton, 32 weeks multiple). **Insert into note** and **Copy
+  certificate** do not store the text.
+- **EDD** takes an LMP or a scan date plus weeks and days. It shows
+  gestation, trimester, Naegele EDD (+280 days), and the FTS/NIPT,
+  Tdap, anomaly, OGTT, and GBS windows. **Insert into note** adds one
+  antenatal line.
+- **Convert** covers steroid equivalents (prednisolone 5 mg,
+  hydrocortisone 20 mg, methylprednisolone 4 mg, dexamethasone 0.75 mg,
+  betamethasone 0.75 mg), corrected calcium in mmol/L and g/L
+  (`Ca + 0.02 × (40 − albumin)`), HbA1c and eAG (ADAG, plus mmol/mol),
+  and glucose, cholesterol, and triglyceride mmol/L ↔ mg/dL.
+
+**Bundles** sit on the template list. Three examples (URTI, AGE, gout)
+show until you save your own. **Save bundle** in Fill note stores the
+template id, mode, MC chip, snippet ids, and an optional plan line in
+`willow_templates_bundles_v1`. Tapping one opens that template, opens
+Fill note, and applies the MC and snippets. **Manage** exports and
+imports starred template ids, custom snippets, and bundles as one JSON
+file. The file has no note text and no patient details.
 
 ## Template health
 
