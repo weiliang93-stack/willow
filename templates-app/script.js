@@ -1796,7 +1796,8 @@ function onGlobalKey(e) {
   }
   if (meta && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
-    focusSearch();
+    if (window.__phase5 && window.__phase5.toggle) window.__phase5.toggle();
+    else focusSearch();
     return;
   }
   if (e.key === "/" && !typing && !meta && !e.altKey) {
@@ -1946,6 +1947,37 @@ function bindEvents() {
         data[key].starredIds = new Set(ids);
       },
       rerender: function () { render(); },
+    });
+  }
+  if (window.Phase5Ui) {
+    window.__phase5 = window.Phase5Ui.mount({
+      getTemplates: function () {
+        const clinicRows = data.clinic.templates.map(function (t) {
+          return { id: t.id, title: t.title, category: t.category, mode: "clinic" };
+        });
+        const teleRows = data.tele.templates.map(function (t) {
+          return { id: t.id, title: t.title, category: t.category, mode: "tele" };
+        });
+        return clinicRows.concat(teleRows);
+      },
+      openTemplate: function (t) {
+        if (!t) return;
+        const target = t.mode === "tele" || t.mode === "clinic" ? t.mode : mode;
+        if (target !== mode) {
+          if (!confirmDiscardIfEditing()) return;
+          switchMode(target);
+        }
+        if (mode !== target) return;
+        const found = data[mode].templates.find(function (row) { return row.id === t.id; });
+        if (found) openTemplate(found);
+      },
+      showList: function () {
+        if (view !== "list") closeDetail();
+      },
+      noteOpen: function () { return filling && !!fillPreview; },
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+      speedApi: speedApi,
     });
   }
 }

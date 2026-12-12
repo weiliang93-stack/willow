@@ -133,9 +133,10 @@ without the user needing to re-explain anything — read this first.
   bar, and cannot cover the floating teleconsult tracker (parent
   document / PiP, z-index 1000). Search understands clinical shorthand
   (`URTI`, `AGE`, `UTI`, `HLD`, `DM`, `HTN`, `GORD`, eczema, gout, `MC`,
-  memo, referral) plus acronyms and close spellings. `/` or Ctrl/Cmd+K
-  focuses search; arrows and Enter open a result; Ctrl/Cmd+Enter copies
-  the filled note; Esc resets a dirty note, then closes the panel.
+  memo, referral) plus acronyms and close spellings. `/` focuses search;
+  Ctrl/Cmd+K opens the command palette (templates and clinical tools).
+  Arrows and Enter open a result; Ctrl/Cmd+Enter copies the filled note;
+  Esc closes the palette, then resets a dirty note, then closes the panel.
   Fill note adds duration chips (`1d` `2d` `3d` `1w`), inclusive
   Singapore MC dates (UTC+8), pick-one chips for `mild / moderate /
   severe` and similar, safety-net / fit-for-work / NKDA snippets, and
@@ -168,12 +169,19 @@ without the user needing to re-explain anything — read this first.
   fitness letters, an antenatal EDD calculator, and steroid / calcium /
   HbA1c / lab converters, all kept in memory. Consult bundles
   (`willow_templates_bundles_v1`) and a JSON backup of starred ids,
-  custom snippets, and bundles live in localStorage only — no note text
-  and no patient details. None of those clinical tools write
-  `app_state` or call the network. `clinic/` and `templates-app/` register
+  custom snippets, bundles, and pinned tools live in localStorage only
+  — no note text and no patient details. Fill note shows a Tools button
+  and up to four pinned chips (`willow_templates_pinned_tools_v1`,
+  defaults Paeds, Scores, SG Ref, Dengue/Acute) instead of one button
+  per tool. The same palette and hub open an offline dengue / emergency
+  / MD131 card and a derm / eye / ear guide (steroid ladder, fingertip
+  units, red-eye and perforated-drum safety). Referral, certificate,
+  and patient-copy drawers can print an A4 or A5 sheet. None of those
+  clinical tools write `app_state` or call the network. `clinic/` and
+  `templates-app/` register
   a small service worker (cache-first shell, network-first API calls so
   the existing localStorage fallback still runs). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.

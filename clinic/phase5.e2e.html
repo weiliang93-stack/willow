@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phase 5 e2e</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #ddd; }
+    .clinic-app { height: 100dvh; display: flex; flex-direction: column; }
+    .clinic-panels { flex: 1; min-height: 0; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .clinic-tabbar {
+      flex-shrink: 0; height: 56px; background: #fff; border-top: 1px solid #ccc;
+      display: flex; align-items: center; justify-content: center;
+      font: 600 12px/1 sans-serif; color: #2E7A80;
+    }
+    .float-dummy {
+      position: fixed; right: 8px; bottom: 72px; z-index: 1000;
+      width: 80px; height: 48px; background: #c45e12; color: #fff;
+      font: 600 11px/48px sans-serif; text-align: center; border-radius: 8px;
+    }
+    #e2e-results { display: none; }
+  </style>
+</head>
+<body>
+  <div class="clinic-app">
+    <div class="clinic-panels">
+      <iframe id="templatesFrame" src="../templates-app/e2e-inner.html" title="Templates"></iframe>
+    </div>
+    <div class="clinic-tabbar" id="tabbar">Templates</div>
+  </div>
+  <div class="float-dummy" id="floatDummy">Float</div>
+  <pre id="e2e-results"></pre>
+  <script>
+    (async function () {
+      const params = new URLSearchParams(location.search);
+      const shot = params.get("shot") || "";
+      const frame = document.getElementById("templatesFrame");
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms || 30));
+      await new Promise((resolve) => {
+        if (frame.contentDocument && frame.contentDocument.readyState === "complete") resolve();
+        else frame.addEventListener("load", resolve, { once: true });
+      });
+      const start = Date.now();
+      while (Date.now() - start < 4000) {
+        if (frame.contentWindow && frame.contentWindow.__phase5 && frame.contentWindow.runFillE2E) break;
+        await wait(30);
+      }
+      const w = frame.contentWindow;
+      const doc = frame.contentDocument;
+      const out = { jsErrors: [], shot: shot, network: [], overlaps: [] };
+      function q(sel) { return doc.querySelector(sel); }
+      function qa(sel) { return Array.from(doc.querySelectorAll(sel)); }
+      function visible(el) {
+        if (!el || el.hidden) return false;
+        const r = el.getBoundingClientRect();
+        const style = w.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      }
+      function parentBox(el) {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const f = frame.getBoundingClientRect();
+        return { left: f.left + r.left, right: f.left + r.right, top: f.top + r.top, bottom: f.top + r.bottom, width: r.width, height: r.height };
+      }
+      function overlaps(a, b) {
+        if (!a || !b || a.width < 1 || b.width < 1) return false;
+        return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      }
+      function finish() {
+        out.jsErrors = (w.__jsErrors || []).concat(out.jsErrors || []);
+        document.getElementById("e2e-results").textContent = JSON.stringify(out);
+        document.body.dataset.e2e = "ready";
+        document.body.dataset.shot = "ready";
+        document.title = "e2e-ready";
+      }
+      function key(target, name, extra) {
+        target.dispatchEvent(new w.KeyboardEvent("keydown", Object.assign({
+          key: name, bubbles: true, cancelable: true,
+        }, extra || {})));
+      }
+      function externalUrl(input) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        return url && !/^(about:blank)?$/.test(url) && !/127\.0\.0\.1|localhost/.test(url);
+      }
+      if (!w.__phase5 || !w.Phase5Tools) {
+        out.error = "phase5 missing";
+        finish();
+        return;
+      }
+      const origFetch = w.fetch;
+      if (origFetch) w.fetch = function (input) {
+        if (externalUrl(input)) out.network.push(String(typeof input === "string" ? input : input && input.url || "fetch"));
+        return origFetch.apply(this, arguments);
+      };
+      const origOpen = w.XMLHttpRequest && w.XMLHttpRequest.prototype.open;
+      if (origOpen) {
+        w.XMLHttpRequest.prototype.open = function (method, url) {
+          if (externalUrl(url)) out.network.push("xhr " + url);
+          return origOpen.apply(this, arguments);
+        };
+      }
+      w.print = function () {
+        w.__printed = (q("#printRoot") || {}).textContent || "";
+        w.__printClass = doc.documentElement.className;
+      };
+      const floatBox = document.getElementById("floatDummy").getBoundingClientRect();
+      function check(sel) {
+        qa(sel).filter(visible).forEach(function (el) {
+          const box = parentBox(el);
+          const hit = overlaps(box, floatBox);
+          if (hit) out.overlaps.push((el.id || el.className || sel) + " " + JSON.stringify(box));
+        });
+      }
+
+      if (shot === "print") {
+        document.getElementById("floatDummy").style.display = "none";
+        document.getElementById("tabbar").style.display = "none";
+        document.body.style.background = "#fff";
+        w.__phase5.demo("print");
+        finish();
+        return;
+      }
+      if (shot === "palette") {
+        w.__phase5.demo("palette");
+        await wait(40);
+        finish();
+        return;
+      }
+      if (shot === "dengue") {
+        w.__phase5.demo("dengue");
+        await wait(40);
+        const sign = q("#dengue-sign-vomit");
+        if (sign) { sign.checked = true; sign.dispatchEvent(new Event("change", { bubbles: true })); }
+        finish();
+        return;
+      }
+      if (shot === "derm") {
+        w.__phase5.demo("derm");
+        await wait(40);
+        finish();
+        return;
+      }
+      if (shot === "tools" || shot === "hub") {
+        const opened = await w.runFillE2E("Mock tinea", "phase2");
+        out.jsErrors = (w.__jsErrors || []).concat(opened.jsErrors || []);
+        const dictate = q("#fillDictateBox");
+        if (dictate) dictate.style.display = "none";
+        const fields = q("#fillFields");
+        if (fields) fields.style.display = "none";
+        const panel = q("#fillPanel");
+        if (panel) panel.style.height = "62%";
+        if (shot === "hub") w.__phase5.demo("hub");
+        await wait(40);
+        finish();
+        return;
+      }
+
+      try {
+        out.inClinic = doc.documentElement.classList.contains("in-clinic");
+        out.jump = visible(q("#jumpBtn"));
+        check("#jumpBtn");
+        key(doc, "k", { ctrlKey: true });
+        await wait(30);
+        out.palette = visible(q("#commandPalette"));
+        out.paletteFocus = doc.activeElement && doc.activeElement.id;
+        check(".command-item, #commandClose, #commandInput");
+        const input = q("#commandInput");
+        input.value = "c";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(20);
+        const first = (q(".command-item.is-active") || {}).textContent || "";
+        key(input, "ArrowDown");
+        await wait(20);
+        const second = (q(".command-item.is-active") || {}).textContent || "";
+        out.arrowMoved = first !== second && second.length > 0;
+        key(input, "Escape");
+        await wait(20);
+        out.paletteClosed = !visible(q("#commandPalette"));
+
+        key(doc, "/", {});
+        await wait(20);
+        out.slashFocus = doc.activeElement && doc.activeElement.id === "searchInput";
+        key(doc, "k", { ctrlKey: true });
+        await wait(20);
+        out.ctrlKNotSearch = doc.activeElement && doc.activeElement.id === "commandInput";
+
+        async function jump(query) {
+          if (!visible(q("#commandPalette"))) key(doc, "k", { ctrlKey: true });
+          await wait(20);
+          const box = q("#commandInput");
+          box.value = query;
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(20);
+          key(box, "Enter");
+          await wait(30);
+        }
+        await jump("g6pd");
+        out.g6Title = (q("#toolDrawerTitle") || {}).textContent || "";
+        out.g6NoTemplate = q("#detailView").classList.contains("hidden");
+        out.g6Standalone = /G6PD/i.test(out.g6Title);
+        check("#toolDrawerClose, #sgRefFilter, .tool-drawer-body .fill-quick-chip");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        await jump("edd");
+        out.eddTitle = (q("#toolDrawerTitle") || {}).textContent || "";
+        out.eddNoTemplate = q("#detailView").classList.contains("hidden");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        await jump("centor");
+        const centor = q('#scorePicker button[data-score="centor"]');
+        out.centor = !!(centor && centor.getAttribute("aria-pressed") === "true");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        await jump("dengue");
+        out.dengueOpen = /Dengue/.test((q("#toolDrawerTitle") || {}).textContent || "");
+        out.dengueSign = !!q("#dengue-sign-vomit");
+        const beforeNote = q("#dengueInsert");
+        if (beforeNote) beforeNote.click();
+        await wait(20);
+        out.dengueNeedsNote = /Open a note/.test((q("#dengueMsg") || {}).textContent || "");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        const opened = await w.runFillE2E("Mock tinea", "phase2");
+        out.fillOpen = opened.fillOpen;
+        out.jsErrors = (w.__jsErrors || []).concat(opened.jsErrors || []);
+        const dictate = q("#fillDictateBox");
+        if (dictate) dictate.style.display = "none";
+        check("#toolsHubBtn, .pin-chip, #fillCopyBtn, #fillCopyWcBtn, #fillCopyFhgBtn");
+        out.toolsBtn = visible(q("#toolsHubBtn"));
+        out.pinCount = qa(".pin-chip").filter(visible).length;
+        out.oldToolsHidden = !visible(q("#paedsDoseBtn")) && !visible(q("#vaxBtn")) && !visible(q("#chronicBtn"));
+        out.copyVisible = visible(q("#fillCopyBtn"));
+
+        w.__phase5.demo("dengue");
+        await wait(30);
+        const previewBefore = q("#fillPreview").value;
+        q("#dengueInsert").click();
+        await wait(20);
+        out.dengueInserted = /Paracetamol only/.test(q("#fillPreview").value) && q("#fillPreview").value !== previewBefore;
+        const undo = q("#drawerUndo");
+        if (undo && !undo.hidden) undo.click();
+        await wait(20);
+        out.dengueUndone = q("#fillPreview").value === previewBefore;
+        const emergency = qa("[data-dengue-tab]").find((button) => button.getAttribute("data-dengue-tab") === "emergency");
+        if (emergency) emergency.click();
+        await wait(20);
+        const weight = q("#adrenalineWeight");
+        if (weight) {
+          weight.value = "18";
+          weight.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await wait(20);
+        out.adrenaline = /0\.18 mL/.test((q("#adrenalineResult") || {}).textContent || "");
+        out.prednisolone = /18 mg/.test((q("#prednisoloneResult") || {}).textContent || "");
+        check("#dengueInsert, #adrenalineWeight, [data-dengue-tab], #toolDrawerClose");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        w.__phase5.demo("derm");
+        await wait(30);
+        out.ftu = /8\.75 g/.test((q("#ftuResult") || {}).textContent || "");
+        out.steroid = /Hydrocortisone 1%/.test(q("#toolDrawerBody").textContent);
+        q("#dermInsert").click();
+        await wait(20);
+        out.dermInserted = /Derm counselling/.test(q("#fillPreview").value);
+        if (q("#drawerUndo") && !q("#drawerUndo").hidden) q("#drawerUndo").click();
+        await wait(20);
+        const eye = qa("[data-derm-tab]").find((button) => button.getAttribute("data-derm-tab") === "eye");
+        if (eye) eye.click();
+        await wait(20);
+        out.eyeWarning = /glaucoma/i.test(q("#toolDrawerBody").textContent);
+        const ear = qa("[data-derm-tab]").find((button) => button.getAttribute("data-derm-tab") === "ear");
+        if (ear) ear.click();
+        await wait(20);
+        out.earSafe = /Ciprofloxacin/.test(q("#toolDrawerBody").textContent) && /Sofradex/.test(q("#toolDrawerBody").textContent);
+        check("#dermInsert, [data-derm-tab], .dose-caution");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        w.__phase5.demo("hub");
+        await wait(30);
+        out.hub = /Tools/.test((q("#toolDrawerTitle") || {}).textContent || "");
+        q("#pinToggle-paeds").click();
+        await wait(20);
+        const afterUnpin = JSON.parse(w.localStorage.getItem("willow_templates_pinned_tools_v1") || "[]");
+        out.unpinned = afterUnpin.indexOf("paeds") === -1 && afterUnpin.length === 3;
+        q("#pinToggle-edd").click();
+        await wait(20);
+        const afterPin = JSON.parse(w.localStorage.getItem("willow_templates_pinned_tools_v1") || "[]");
+        out.pinnedEdd = afterPin.indexOf("edd") !== -1;
+        q("#pinToggle-convert").click();
+        await wait(20);
+        out.pinCap = /Four pins/.test((q("#hubPinMsg") || {}).textContent || "");
+        check(".hub-open, .pin-star, #toolDrawerClose");
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        if (w.__phase2 && w.__phase2.openLetter) w.__phase2.openLetter();
+        await wait(30);
+        const a5 = q("#letterPrintA5");
+        if (a5) a5.click();
+        const print = q("#letterPrint");
+        if (print) print.click();
+        await wait(20);
+        out.printed = typeof w.__printed === "string" && w.__printed.length > 20;
+        out.printedA5 = /print-a5/.test(w.__printClass || "");
+        out.printRootClean = !q("#printRoot button");
+        if (w.__phase5.clearPrint) w.__phase5.clearPrint();
+        q("#toolDrawerClose").click();
+        await wait(20);
+
+        key(doc, "k", { ctrlKey: true });
+        await wait(30);
+        input.value = "urti";
+        q("#commandInput").value = "urti";
+        q("#commandInput").dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(20);
+        out.urtiFirst = /Upper Respiratory|URTI/.test((q(".command-item.is-active") || {}).textContent || "");
+        check(".command-item, #commandClose, #commandInput");
+        key(q("#commandInput"), "Escape");
+
+        const iframeRect = frame.getBoundingClientRect();
+        const tab = document.getElementById("tabbar").getBoundingClientRect();
+        out.overlapsTabBar = iframeRect.bottom > tab.top + 1;
+        out.iframeBottom = Math.round(iframeRect.bottom);
+        out.tabTop = Math.round(tab.top);
+        out.floatZ = getComputedStyle(document.getElementById("floatDummy")).zIndex;
+        out.drawerInIframe = q("#toolDrawer") && q("#toolDrawer").ownerDocument === doc;
+        out.drawerInParent = !!document.getElementById("toolDrawer");
+        out.paletteInParent = !!document.getElementById("commandPalette");
+        out.overlapCount = out.overlaps.length;
+      } catch (err) {
+        out.error = String(err && err.stack || err);
+      }
+      finish();
+    })();
+  </script>
+</body>
+</html>

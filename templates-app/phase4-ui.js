@@ -395,6 +395,14 @@
       });
       actions.appendChild(insert);
       actions.appendChild(copy);
+      if (window.Phase5Ui) window.Phase5Ui.addPrintControl(actions, {
+        id: "certPrint",
+        title: "Certificate",
+        text: function () {
+          const result = api.certificate(certPayload());
+          return result.ok ? result.text : "";
+        },
+      });
       body.appendChild(actions);
       body.appendChild(msg);
       paintCertPreview();
@@ -678,7 +686,7 @@
         box.appendChild(row);
       });
       box.appendChild(el("div", { class: "phase4-group" }, "Backup"));
-      box.appendChild(note("Exports starred template ids, custom snippets, and bundles. No note text and no patient details."));
+      box.appendChild(note("Exports starred template ids, custom snippets, bundles, and pinned tools. No note text and no patient details."));
       const actions = el("div", { class: "fill-quick-row" });
       const exp = el("button", { type: "button", id: "bundleExport", class: "fill-quick-chip" }, "Export");
       const imp = el("button", { type: "button", id: "bundleImportBtn", class: "fill-quick-chip" }, "Import");
@@ -720,6 +728,7 @@
         ctx.setStarred("tele", result.starred.tele);
       }
       if (result.ok && window.__phase2 && window.__phase2.renderSnippets) window.__phase2.renderSnippets();
+      if (result.ok && window.__phase5 && window.__phase5.refreshPins) window.__phase5.refreshPins();
       manageOpen = true;
       if (result.ok && ctx.rerender) ctx.rerender();
       else renderStrip();
@@ -801,6 +810,13 @@
       importText: importText,
       demo: demo,
       closeTop: closeTop,
+      openTool: function (kind) {
+        if (kind === "vaccines") openDrawer(paintVaccines);
+        else if (kind === "certs") openDrawer(paintCerts);
+        else if (kind === "edd") openDrawer(paintEdd);
+        else if (kind === "convert") openDrawer(paintConvert);
+        else if (kind === "save") openDrawer(paintSave);
+      },
     };
   }
 

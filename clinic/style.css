@@ -66,3 +66,19 @@ body { margin: 0; }
 
 .clinic-tab[data-tab="templates"].active { color: var(--wc); }
 .clinic-tab[data-tab="teleconsult"].active { color: var(--fhg); }
+
+@media print {
+  .clinic-tabbar,
+  #floatPanel,
+  #clinicAuthGate,
+  #authGate {
+    display: none !important;
+  }
+
+  .clinic-app,
+  .clinic-panels,
+  .clinic-panel {
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

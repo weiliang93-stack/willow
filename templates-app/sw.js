@@ -1,2 +1,2 @@
 importScripts("../shared/clinic-shell-sw.js");
-// shell 20261212d
+// shell 20261212e

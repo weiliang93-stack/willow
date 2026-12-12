@@ -1,6 +1,7 @@
 // On-device Phase 4 helpers: Singapore vaccine and screening advice,
 // light-duty and fitness letters, antenatal dates, unit converters,
-// consult bundles, and a settings backup.
+// consult bundles, and a settings backup. Pinned tool ids from the
+// Fill note hub are included in that backup.
 //
 // Nothing here talks to the network or stores a name, NRIC, phone
 // number, or date of birth. Callers keep age, LMP, and letter text in
@@ -14,6 +15,9 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const BUNDLE_KEY = "willow_templates_bundles_v1";
   const SNIPPET_KEY = "willow_templates_custom_snippets_v1";
+  const PIN_KEY = "willow_templates_pinned_tools_v1";
+  const DEFAULT_PINS = ["paeds", "scores", "sgref", "dengue"];
+  const PIN_RE = /^[a-z0-9-]{1,32}$/;
   const STARRED_KEYS = {
     clinic: "willow_templates_starred",
     tele: "willow_teletemplates_starred",
@@ -717,6 +721,36 @@
     return !!BANNED_KEYS[String(key || "").toLowerCase()];
   }
 
+  function normalizePins(list) {
+    if (!Array.isArray(list) || list.length > 4) return null;
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i];
+      if (typeof id !== "string" || !PIN_RE.test(id) || seen[id]) return null;
+      seen[id] = true;
+      out.push(id);
+    }
+    return out;
+  }
+
+  function readPins(storage) {
+    const store = storage || { getItem: function () { return null; } };
+    const raw = store.getItem(PIN_KEY);
+    if (raw == null || raw === "") return DEFAULT_PINS.slice();
+    let data;
+    try { data = JSON.parse(raw); } catch (err) { return DEFAULT_PINS.slice(); }
+    const pins = normalizePins(data);
+    return pins ? pins.slice() : DEFAULT_PINS.slice();
+  }
+
+  function writePins(storage, list) {
+    const pins = normalizePins(list);
+    if (!pins || !storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(PIN_KEY, JSON.stringify(pins));
+    return true;
+  }
+
   function exportSettings(storage) {
     const store = storage || { getItem: function () { return null; } };
     return {
@@ -728,6 +762,7 @@
       },
       snippets: readSnippetExport(store.getItem(SNIPPET_KEY)),
       bundles: readBundles(store.getItem(BUNDLE_KEY)),
+      pinned: readPins(store),
     };
   }
 
@@ -744,7 +779,7 @@
     try { data = JSON.parse(text); } catch (err) { return { ok: false, error: "That file is not a settings backup." }; }
     if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "That file is not a settings backup." };
     if (data.version !== 1 || data.kind !== "willow-templates-settings") return { ok: false, error: "That file is not a settings backup." };
-    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles"])) return { ok: false, error: "That file has fields this app does not keep." };
+    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles", "pinned"])) return { ok: false, error: "That file has fields this app does not keep." };
     if (!data.starred || typeof data.starred !== "object" || Array.isArray(data.starred) || !onlyKeys(data.starred, ["clinic", "tele"])) {
       return { ok: false, error: "Starred templates were not in the expected shape." };
     }
@@ -791,24 +826,33 @@
       seenBundle[bundle.id] = true;
       bundles.push(bundle);
     }
+    let pins = null;
+    if (Object.prototype.hasOwnProperty.call(data, "pinned")) {
+      pins = normalizePins(data.pinned);
+      if (!pins) return { ok: false, error: "Pinned tools were not in the expected shape." };
+    }
     if (storage) {
       storage.setItem(STARRED_KEYS.clinic, JSON.stringify(starred.clinic));
       storage.setItem(STARRED_KEYS.tele, JSON.stringify(starred.tele));
       storage.setItem(SNIPPET_KEY, JSON.stringify(snippets));
       storage.setItem(BUNDLE_KEY, JSON.stringify(bundles));
+      if (pins) storage.setItem(PIN_KEY, JSON.stringify(pins));
     }
     return {
       ok: true,
       starred: starred,
       snippets: snippets,
       bundles: bundles,
-      message: "Imported " + bundles.length + " bundles, " + snippets.length + " snippets, " + (starred.clinic.length + starred.tele.length) + " stars.",
+      pinned: pins,
+      message: "Imported " + bundles.length + " bundles, " + snippets.length + " snippets, " + (starred.clinic.length + starred.tele.length) + " stars." + (pins ? " " + pins.length + " pins." : ""),
     };
   }
 
   return {
     BUNDLE_KEY: BUNDLE_KEY,
     SNIPPET_KEY: SNIPPET_KEY,
+    PIN_KEY: PIN_KEY,
+    DEFAULT_PINS: DEFAULT_PINS,
     STARRED_KEYS: STARRED_KEYS,
     BUILTIN_SNIPPET_IDS: BUILTIN_SNIPPET_IDS,
     GROUP_LABELS: GROUP_LABELS,
@@ -842,6 +886,9 @@
     resolveBundleTemplate: resolveBundleTemplate,
     exportSettings: exportSettings,
     importSettings: importSettings,
+    readPins: readPins,
+    writePins: writePins,
+    normalizePins: normalizePins,
     phiFree: phiFree,
   };
 });

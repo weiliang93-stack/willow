@@ -250,7 +250,7 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
@@ -262,7 +262,8 @@ The list matches titles, acronyms (`URTI` for upper respiratory tract
 infection), close spellings, and the shorthand a GP types: URTI, AGE,
 UTI, HLD, DM, HTN, GORD, eczema, gout, MC, memo, referral.
 
-- `/` or Ctrl/Cmd+K focuses search
+- `/` focuses search
+- Ctrl/Cmd+K, or the Jump button, opens the command palette
 - Up/Down moves through the results, Enter opens one
 - Ctrl/Cmd+Enter copies the filled note (or the raw template if Fill
   note is closed)
@@ -383,7 +384,37 @@ template id, mode, MC chip, snippet ids, and an optional plan line in
 `willow_templates_bundles_v1`. Tapping one opens that template, opens
 Fill note, and applies the MC and snippets. **Manage** exports and
 imports starred template ids, custom snippets, and bundles as one JSON
-file. The file has no note text and no patient details.
+file. The file has no note text and no patient details. It also includes
+pinned tool ids.
+
+## Jump, dengue, derm, and print
+
+Ctrl/Cmd+K, or **Jump**, opens a palette over both In-Clinic and
+Teleconsult templates and the clinical tools (including Centor, eGFR,
+G6PD, dengue, and derm). `/` still focuses the template search. A tool
+such as G6PD, Paeds dose, eGFR, EDD, dengue, or Convert opens from the
+list with no template selected.
+
+**Tools** in Fill note opens the same set in groups. Up to four pins
+sit beside it. The defaults are Paeds, Scores, SG Ref, and
+Dengue/Acute. Pins are stored in `willow_templates_pinned_tools_v1`
+and in the settings backup.
+
+**Dengue / Acute** is an offline card: dengue warning signs and
+follow-up (paracetamol only, no NSAIDs), IM adrenaline and acute
+asthma doses, chest-pain and stroke 995 criteria, and a filterable
+MD131 list (immediate / 24h versus 72h). **Insert dengue safety-net**
+adds one plan line when a note is open.
+
+**Derm / ENT** is the steroid ladder (mild hydrocortisone through
+clobetasol), a fingertip-unit calculator (1 adult FTU ≈ 0.5 g), red-eye
+flags with a warning against unmonitored steroid drops, and ear drops
+that stay with ciprofloxacin or ofloxacin if the drum may be
+perforated. **Insert derm counselling** adds one plan line.
+
+**Print** in Referral / Memo, Certs, and Patient copy prints that text
+on A4 or A5 without the app chrome. Nothing is saved, and none of this
+calls the network.
 
 ## Template health
 
