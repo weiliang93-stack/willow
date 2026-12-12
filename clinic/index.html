@@ -3,6 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F5F4F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Clinic">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="../shared/clinic-icon-192.png">
   <title>Clinic</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -10,15 +18,15 @@
   <!-- Loaded here (not just inside the Teleconsult tab's own vendored markup
        below) because that markup runs directly in this top-level document,
        not an iframe -- see CLAUDE.md's "clinic/ shell" entry for why. -->
-  <link rel="stylesheet" href="../teleconsult-tracker/style.css?v=20261208">
-  <link rel="stylesheet" href="style.css?v=20260928">
+  <link rel="stylesheet" href="../teleconsult-tracker/style.css?v=20261212b">
+  <link rel="stylesheet" href="style.css?v=20261212b">
 </head>
 <body>
   <div id="clinicAuthGate" class="auth-gate"></div>
   <div id="clinicApp" class="clinic-app" style="display:none">
     <div class="clinic-panels">
       <section id="panelTemplates" class="clinic-panel">
-        <iframe id="templatesFrame" src="../templates-app/index.html?v=20261212a" title="Templates" loading="eager"></iframe>
+        <iframe id="templatesFrame" src="../templates-app/index.html?v=20261212b" title="Templates" loading="eager"></iframe>
       </section>
 
       <section id="panelTeleconsult" class="clinic-panel hidden">
@@ -47,6 +55,7 @@
             <button id="checkCalendarBtn" class="ghost-btn" type="button">Check calendar ⧉</button>
             <div class="date-row-actions">
               <button id="floatBtn" class="ghost-btn" type="button">Float tracker ⧉</button>
+              <button id="copyShiftTallyBtn" class="ghost-btn" type="button">Copy shift tally</button>
               <button id="copyBothBtn" class="ghost-btn" type="button">Copy all rows ⧉</button>
             </div>
           </div>
@@ -381,7 +390,15 @@
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="../shared/supabase-sync.js"></script>
-  <script src="../teleconsult-tracker/script.js?v=20261208b"></script>
-  <script src="script.js?v=20260928"></script>
+  <script src="../templates-app/consult-tools.js?v=20261212b"></script>
+  <script src="../teleconsult-tracker/script.js?v=20261212b"></script>
+  <script src="script.js?v=20261212b"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+      });
+    }
+  </script>
 </body>
 </html>

@@ -32,6 +32,16 @@ function bootApp() {
     });
   }
 
+  var tallyTokens = [];
+  function dropTally(company) {
+    for (var i = tallyTokens.length - 1; i >= 0; i--) {
+      if (tallyTokens[i].company === company) {
+        tallyTokens.splice(i, 1);
+        return;
+      }
+    }
+  }
+
   function fmtMoney(n) {
     var sign = n < 0 ? "-" : "";
     return sign + "$" + Math.round(Math.abs(n)).toLocaleString("en-US");
@@ -301,6 +311,7 @@ function bootApp() {
     var last = wc.history.pop();
     if (last === "meds") wc.meds = Math.max(0, wc.meds - 1);
     if (last === "nomeds") wc.nomeds = Math.max(0, wc.nomeds - 1);
+    if (last === "meds") dropTally("wc");
     wcRenderStats();
     persist();
   });
@@ -466,7 +477,7 @@ function bootApp() {
   function fhgAddPatient() { fhg.patients++; fhg.history.push(1); fhgRenderStats(); persist(); }
   fhgEls.patientBtn.addEventListener("click", fhgAddPatient);
   fhgEls.undo.addEventListener("click", function () {
-    if (fhg.history.length) { fhg.history.pop(); fhg.patients = Math.max(0, fhg.patients - 1); fhgRenderStats(); persist(); }
+    if (fhg.history.length) { fhg.history.pop(); fhg.patients = Math.max(0, fhg.patients - 1); dropTally("fhg"); fhgRenderStats(); persist(); }
   });
   armReset(fhgEls.reset, function () {
     fhg.patients = 0; fhg.history = []; fhg.elapsedSec = 0;
@@ -1219,6 +1230,76 @@ function bootApp() {
   // the same day (e.g. a roster added after this session started) is what
   // the "Check calendar" button itself is for.
   if (!sameDay) checkCalendar(true);
+
+  function publishShift(result) {
+    if (!result || !result.ok) return { ok: false, reason: result && result.reason, token: result && result.reply && result.reply.token };
+    var prevMeds = wc.meds;
+    var prevFhg = fhg.patients;
+    wc.meds = result.state.wcMeds;
+    fhg.patients = result.state.fhgPatients;
+    tallyTokens = result.state.tokens;
+    if (wc.meds > prevMeds) wc.history.push("meds");
+    if (wc.meds < prevMeds) {
+      var at = wc.history.lastIndexOf("meds");
+      if (at >= 0) wc.history.splice(at, 1);
+    }
+    if (fhg.patients > prevFhg) fhg.history.push(1);
+    if (fhg.patients < prevFhg && fhg.history.length) fhg.history.pop();
+    wcRenderStats();
+    fhgRenderStats();
+    persist();
+    return result.reply;
+  }
+
+  window.WillowShift = {
+    apply: function (message) {
+      if (!window.ConsultTools) return { ok: false, reason: "no-tools" };
+      return publishShift(window.ConsultTools.applyShiftTally({
+        wcMeds: wc.meds,
+        wcNomeds: wc.nomeds,
+        fhgPatients: fhg.patients,
+        tokens: tallyTokens
+      }, message));
+    },
+    tallyText: function () {
+      if (!window.ConsultTools) return "";
+      return window.ConsultTools.shiftTallyText({
+        date: new Date(),
+        wcMeds: wc.meds,
+        wcNomeds: wc.nomeds,
+        fhgPatients: fhg.patients
+      });
+    }
+  };
+
+  var tallyBtn = document.getElementById("copyShiftTallyBtn");
+  if (tallyBtn) {
+    tallyBtn.addEventListener("click", function () {
+      var text = window.WillowShift.tallyText();
+      if (!text) return;
+      var done = function () {
+        var previous = tallyBtn.textContent;
+        tallyBtn.textContent = "Copied";
+        setTimeout(function () { tallyBtn.textContent = previous; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () {
+          var area = document.createElement("textarea");
+          area.value = text;
+          area.style.position = "fixed";
+          area.style.left = "-9999px";
+          document.body.appendChild(area);
+          area.select();
+          try { document.execCommand("copy"); } catch (err) { /* ignore */ }
+          document.body.removeChild(area);
+          done();
+        });
+        return;
+      }
+      done();
+    });
+  }
+  window.dispatchEvent(new Event("willow-shift-ready"));
 }
 
 SupaSync.mountAuthGate(document.getElementById("authGate"), function () {

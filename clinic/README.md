@@ -17,6 +17,19 @@ in `templates-app/`. See `templates-app/README.md`. Nothing on this
 page writes `app_state` itself; starring still goes through the
 templates app, and End shift still goes through the tracker.
 
+Teleconsult mode inside this shell adds **Copy + WC** and **Copy + FHG**
+next to Copy note. Each copies the filled note and asks this page, via
+`postMessage`, to add one Whitecoat with-meds case or one Fullerton
+case on the live tracker (the same counters and `localStorage` key the
+tracker already uses). A toast can undo that tap. The templates page
+hides those buttons when it is not inside this shell. The tracker also
+has **Copy shift tally**, which copies today's Singapore date plus the
+Whitecoat and Fullerton counts.
+
+`clinic/sw.js` and `templates-app/sw.js` are a small offline shell
+(cache-first for the app files, network-first for Supabase and other
+APIs). Add to Home Screen uses `manifest.webmanifest`.
+
 `clinic/index.html`'s Teleconsult markup is a copy of the tracker's
 skeleton. If that skeleton changes, update both files. The script and
 stylesheet are loaded from `teleconsult-tracker/`, not copied.
