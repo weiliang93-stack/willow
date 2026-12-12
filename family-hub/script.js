@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261210i";
+const APP_VERSION = "20261212a";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -1383,68 +1383,6 @@ function insuranceHtml(day) {
   </section>`;
 }
 
-function moneyChecklistHtml(day) {
-  const view = L.moneyChecklistView(
-    moneyStatus === "ready" ? autoState : null,
-    state,
-    day,
-    ui.moneyMonth,
-    expensesState ? expensesState.cards || [] : null,
-    expensesState
-  );
-  const switcher = `<div class="kid-switch" role="tablist" aria-label="Month">
-      <button type="button" data-action="money-month" data-value="last" role="tab" aria-selected="${view.which === "last"}" class="${view.which === "last" ? "is-on" : ""}">Last month</button>
-      <button type="button" data-action="money-month" data-value="current" role="tab" aria-selected="${view.which === "current"}" class="${view.which === "current" ? "is-on" : ""}">This month</button>
-    </div>`;
-  if (!view.found) {
-    return `${sectionHead("Month-end checklist", "")}
-    <section class="card budget-card">${switcher}<p class="empty-copy">${esc(moneyMessage())}</p></section>`;
-  }
-  const steps = view.steps
-    .map((step) => {
-      const amount = step.amount === null ? "" : `<b>${esc(L.formatMoney(step.amount))}</b>`;
-      return `<div class="check-row${step.done ? " is-done" : ""}${step.autoDone ? " is-derived" : ""}">
-        <input type="checkbox" data-check="moneystep" data-id="${esc(`${view.month}|${step.id}`)}" ${step.done ? "checked" : ""} ${step.autoDone ? "disabled" : ""} aria-label="${esc(step.label)}">
-        <span>${esc(step.label)}<small class="aside">${esc(step.detail)}</small></span>
-        ${amount}
-      </div>`;
-    })
-    .join("");
-  const owedLine = !view.owed
-    ? `<p class="aside-line"><span>Money owed by Zhen Ling</span></p>
-       <p class="lede">The card list could not be read, so this is not shown rather than guessed.</p>`
-    : view.owed.count
-      ? `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(view.owed.total))}</b></p>
-       <p class="lede">${view.owed.count} personal charge${view.owed.count === 1 ? "" : "s"} on cards you pay, after repayments already in the log. Tick any the log has not caught up with.</p>`
-      : `<p class="aside-line"><span>Money owed by Zhen Ling</span><b>${esc(L.formatMoney(0))}</b></p>
-       <p class="lede">${view.receivables.length ? "All settled — repayments in the log cover these, or they are ticked as paid back." : "No personal charges on cards you pay are waiting for repayment."}</p>`;
-  const receivables = view.receivables
-    .map((row) => {
-      const partial = row.remaining > 0 && row.remaining < row.amount;
-      const detail = [
-        row.date ? L.formatDayMonth(row.date) : "",
-        row.autoSettled ? "paid back, from the log" : "",
-        partial ? `${L.formatMoney(row.remaining)} of ${L.formatMoney(row.amount)} left` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      return `<div class="check-row${row.settled ? " is-done" : ""}">
-        <input type="checkbox" data-check="owed" data-id="${esc(row.id)}" ${row.settled ? "checked" : ""} ${row.autoSettled ? "disabled" : ""} aria-label="Paid back: ${esc(row.category)} ${esc(L.formatDayMonth(row.date))}">
-        <span>${esc(row.category)}<small class="aside">${esc(detail)}</small></span>
-        <b>${esc(L.formatMoney(partial ? row.remaining : row.amount))}</b>
-      </div>`;
-    })
-    .join("");
-  return `${sectionHead("Month-end checklist", `<span class="aside">${esc(view.title)}</span>`)}
-    <section class="card budget-card" id="month-end-checklist">
-      ${switcher}
-      <div class="list-card">${steps}</div>
-      ${owedLine}
-      ${receivables ? `<div class="list-card">${receivables}</div>` : ""}
-      <p class="fine-print">${moneyLoadedAt ? `Updated from expense log · ${esc(moneyLoadedAt.toLocaleTimeString("en-SG", { timeZone: "Asia/Singapore", hour: "2-digit", minute: "2-digit", hour12: false }))} · ` : ""}Ticks are kept in the hub only; nothing is written back to the log.</p>
-    </section>`;
-}
-
 function renderMoney(day) {
   const summary = moneyStatus === "ready" ? L.summarizeMoney(expensesState, autoState, day, state) : null;
   const bills = (summary || L.summarizeMoney({ monthlyBudget: null, expenses: [] }, { excludedExpenses: [] }, day, state)).bills;
@@ -1560,7 +1498,6 @@ function renderMoney(day) {
     ${netWorthHtml(day)}
     ${budgetHtml}
     ${bars}
-    ${moneyChecklistHtml(day)}
     ${fixedCostsHtml(day)}
     ${insuranceHtml(day)}
     ${tripHtml}
@@ -1972,11 +1909,6 @@ function onClick(event) {
     render();
     return;
   }
-  if (actionEl.dataset.action === "money-month") {
-    ui.moneyMonth = actionEl.dataset.value === "current" ? "current" : "last";
-    render();
-    return;
-  }
   if (actionEl.dataset.action === "toggle-cancelled") {
     ui.showCancelled = !ui.showCancelled;
     render();
@@ -2012,9 +1944,7 @@ function onClick(event) {
   }
   if (actionEl.dataset.action === "goto-money-checklist") {
     ui.tab = "money";
-    ui.moneyMonth = "last";
     render();
-    document.getElementById("month-end-checklist")?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   if (actionEl.dataset.action === "request-change") {
