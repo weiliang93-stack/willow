@@ -22,9 +22,15 @@ next to Copy note. Each copies the filled note and asks this page, via
 `postMessage`, to add one Whitecoat with-meds case or one Fullerton
 case on the live tracker (the same counters and `localStorage` key the
 tracker already uses). A toast can undo that tap. The templates page
-hides those buttons when it is not inside this shell. The tracker also
+hides those buttons when it is not inside this shell. On a narrow
+screen the copy row leaves a clear space at the right, so those three
+buttons stay tappable beside the orange Float button. The tracker also
 has **Copy shift tally**, which copies today's Singapore date plus the
 Whitecoat and Fullerton counts.
+
+Chronic review, the patient-chat rewrite, the offline Singapore
+reference, and the short list of recent copies all live in the
+templates page. They stay on this device and do not change `app_state`.
 
 `clinic/sw.js` and `templates-app/sw.js` are a small offline shell
 (cache-first for the app files, network-first for Supabase and other

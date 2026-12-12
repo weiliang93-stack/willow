@@ -1471,6 +1471,7 @@ async function handleFillCopy() {
     document.body.removeChild(ta);
   }
   if (!copied) return false;
+  if (window.__phase3) window.__phase3.noteCopied(text, activeTemplate && activeTemplate.title);
   fillCopyBtn.classList.add("copied");
   fillCopyLabel.textContent = "Copied to clipboard";
   fillCopyIcon.innerHTML = COPIED_ICON;
@@ -1917,6 +1918,14 @@ function bindEvents() {
       },
       fillApi: fillApi,
       speedApi: speedApi,
+    });
+  }
+  if (window.Phase3Ui) {
+    window.__phase3 = window.Phase3Ui.mount({
+      parentPath: templatesParentPath,
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+      templateTitle: function () { return activeTemplate ? activeTemplate.title : ""; },
     });
   }
 }
