@@ -16,11 +16,11 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261212a";
+const APP_VERSION = "20261212b";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
-const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, calMode: "month", calMonth: null, showCancelled: false, moneyMonth: "last", restockMore: false };
+const ui = { tab: "home", child: "anya", homeDay: null, calWeek: null, calDay: null, calMode: "month", calMonth: null, showCancelled: false, moneyMonthOffset: 0, restockMore: false };
 let state = null;
 let currentUser = null;
 let editsPaused = false;
@@ -1385,34 +1385,38 @@ function insuranceHtml(day) {
 
 function renderMoney(day) {
   const summary = moneyStatus === "ready" ? L.summarizeMoney(expensesState, autoState, day, state) : null;
+  // Category/budget card can review past months; trip + bills stay current.
+  const spendDay = ui.moneyMonthOffset === 0 ? day : `${L.shiftMonth(L.monthKey(day), ui.moneyMonthOffset)}-15`;
+  const spend = ui.moneyMonthOffset === 0 ? summary : (moneyStatus === "ready" ? L.summarizeMoney(expensesState, autoState, spendDay, state) : null);
+  const monthNav = `<div class="month-nav"><button type="button" class="text-btn" data-action="money-month" data-value="-1" aria-label="Previous month">‹ Prev</button><span>${esc(L.monthTitle(spendDay))}</span><button type="button" class="text-btn" data-action="money-month" data-value="1" aria-label="Next month" ${ui.moneyMonthOffset >= 0 ? "disabled" : ""}>Next ›</button></div>`;
   const bills = (summary || L.summarizeMoney({ monthlyBudget: null, expenses: [] }, { excludedExpenses: [] }, day, state)).bills;
   let budgetHtml;
-  if (!summary || !summary.foundAutomation) {
-    budgetHtml = `<section class="card budget-card"><div class="section-head"><h2>Variable household spend</h2>${sheetLink(HOUSEHOLD_SHEET_URL, "Open Household Expenses sheet")}</div><p class="lede">${esc(L.monthTitle(day))} · trip spend kept separate</p><p class="empty-copy">${esc(moneyMessage())}</p></section>`;
-  } else if (summary.budget === null) {
+  if (!spend || !spend.foundAutomation) {
+    budgetHtml = `<section class="card budget-card"><div class="section-head"><h2>Variable household spend</h2>${sheetLink(HOUSEHOLD_SHEET_URL, "Open Household Expenses sheet")}</div><p class="lede">${esc(L.monthTitle(spendDay))} · trip spend kept separate</p>${monthNav}<p class="empty-copy">${esc(moneyMessage())}</p></section>`;
+  } else if (spend.budget === null) {
     budgetHtml = `<section class="card budget-card">
       <div class="section-head"><h2>Variable household spend</h2>${sheetLink(HOUSEHOLD_SHEET_URL, "Open Household Expenses sheet")}</div>
-      <p class="lede">${esc(summary.monthTitle)} · trip spend kept separate</p>
-      <div class="figure">${esc(L.formatMoney(summary.spent))}</div>
-      <p class="empty-copy">No combined budget is set. Spent ${esc(L.formatMoney(summary.spent))} of combined expenses so far this month.</p>
+      <p class="lede">${esc(spend.monthTitle)} · trip spend kept separate</p>${monthNav}
+      <div class="figure">${esc(L.formatMoney(spend.spent))}</div>
+      <p class="empty-copy">No combined budget is set. Spent ${esc(L.formatMoney(spend.spent))} of combined expenses so far this month.</p>
     </section>`;
   } else {
-    const pct = summary.budget > 0 ? Math.min(100, (summary.spent / summary.budget) * 100) : 0;
-    const tone = summary.spent >= summary.budget ? "over" : summary.spent >= summary.budget * 0.7 ? "warn" : "";
-    const left = summary.remaining >= 0 ? `${L.formatMoney(summary.remaining)} left` : `${L.formatMoney(Math.abs(summary.remaining))} over`;
+    const pct = spend.budget > 0 ? Math.min(100, (spend.spent / spend.budget) * 100) : 0;
+    const tone = spend.spent >= spend.budget ? "over" : spend.spent >= spend.budget * 0.7 ? "warn" : "";
+    const left = spend.remaining >= 0 ? `${L.formatMoney(spend.remaining)} left` : `${L.formatMoney(Math.abs(spend.remaining))} over`;
     budgetHtml = `<section class="card budget-card">
       <div class="section-head"><h2>Variable household spend</h2>${sheetLink(HOUSEHOLD_SHEET_URL, "Open Household Expenses sheet")}</div>
-      <p class="lede">${esc(summary.monthTitle)} · trip spend kept separate</p>
-      <div class="figure">${esc(L.formatMoney(summary.spent))}</div>
-      <p class="figure-sub">spent of ${esc(L.formatMoney(summary.budget))}</p>
+      <p class="lede">${esc(spend.monthTitle)} · trip spend kept separate</p>${monthNav}
+      <div class="figure">${esc(L.formatMoney(spend.spent))}</div>
+      <p class="figure-sub">spent of ${esc(L.formatMoney(spend.budget))}</p>
       <div class="track"><span class="${tone}" style="width:${pct}%"></span></div>
       <p class="track-meta">${esc(left)}</p>
     </section>`;
   }
 
   let bars = "";
-  if (summary && summary.foundAutomation) {
-    const planned = summary.planned;
+  if (spend && spend.foundAutomation) {
+    const planned = spend.planned;
     const plannedNote = (row) => {
       if (!planned || !planned.available) return "";
       if (row.unplanned) return `<small class="bar-note">unplanned</small>`;
@@ -1422,8 +1426,8 @@ function renderMoney(day) {
     const unplannedLine = planned && planned.available && planned.unplanned && planned.buffer !== null
       ? `<p class="track-meta">Unplanned ${esc(L.formatMoney(planned.unplanned.total))} of ${esc(L.formatMoney(planned.buffer))} buffer${planned.unplanned.over ? ` · <span class="is-over">${esc(L.formatMoney(planned.unplanned.diff))} over</span>` : ""}</p>`
       : "";
-    bars = summary.categories.length
-      ? `<div class="card bars">${summary.categories
+    bars = spend.categories.length
+      ? `<div class="card bars">${spend.categories
           .map((row, index) => {
             const color = BAR_COLORS[index % BAR_COLORS.length];
             return `<div class="bar-row">
@@ -1432,7 +1436,7 @@ function renderMoney(day) {
             </div>`;
           })
           .join("")}${unplannedLine}</div>`
-      : '<div class="card empty-card">No combined expenses logged this month yet.</div>';
+      : '<div class="card empty-card">No combined expenses logged that month.</div>';
   }
 
   let tripHtml = "";
@@ -1906,6 +1910,11 @@ function onClick(event) {
     } else {
       ui.calMonth = L.shiftMonth(ui.calMonth || L.monthKey(today()), step);
     }
+    render();
+    return;
+  }
+  if (actionEl.dataset.action === "money-month") {
+    ui.moneyMonthOffset = Math.min(0, ui.moneyMonthOffset + (Number(actionEl.dataset.value) || 0));
     render();
     return;
   }
