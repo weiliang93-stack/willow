@@ -156,6 +156,11 @@ test("money uses the combined household budget and keeps trip spend separate", (
     summary.categories.map((row) => [row.name, row.amount]),
     [["Food", 425.5]]
   );
+  assert.deepEqual(summary.categories[0].lines, [
+    { date: "2026-11-18", description: "fairprice", amount: 42.5 },
+    { date: "2026-11-09", description: "EMPRESS porridge", amount: 383 },
+  ]);
+  assert.equal(summary.categories[0].lines.reduce((sum, line) => sum + line.amount, 0), summary.categories[0].amount);
   assert.equal(summary.trip.total, 75.5);
   assert.equal(summary.trip.title, "Japan trip spend");
   assert.equal(summary.trip.lines.some((line) => line.inPersonalBudget), true);
@@ -478,7 +483,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261212b/);
+  assert.match(html, /script\.js\?v=20261212c/);
 });
 
 test("home renders Needs you above the date strip", () => {
