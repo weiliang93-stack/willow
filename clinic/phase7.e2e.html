@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phase 7 e2e</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #eef2f0; color: #16221f; }
+    html[data-theme="dark"], html[data-theme="dark"] body { background: #0d1512; color: #e7eeec; }
+    .clinic-app { height: 100dvh; display: flex; flex-direction: column; }
+    .clinic-panels { flex: 1; min-height: 0; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+    .clinic-tabbar {
+      flex-shrink: 0; height: 56px; background: #fff; border-top: 1px solid #ccc;
+      display: flex; align-items: center; justify-content: center;
+      font: 600 12px/1 sans-serif; color: #167a6e;
+    }
+    html[data-theme="dark"] .clinic-tabbar { background: #142420; color: #3fc0ae; border-top-color: #24382f; }
+    .float-dummy {
+      position: fixed; right: 8px; bottom: 72px; z-index: 1000;
+      width: 80px; height: 48px; background: #c45e12; color: #fff;
+      font: 600 11px/48px sans-serif; text-align: center; border-radius: 8px;
+    }
+    #e2e-results { display: none; }
+  </style>
+</head>
+<body>
+  <div class="clinic-app">
+    <div class="clinic-panels">
+      <iframe id="templatesFrame" src="../templates-app/e2e-inner.html" title="Templates"></iframe>
+    </div>
+    <div class="clinic-tabbar" id="tabbar">Templates</div>
+  </div>
+  <div class="float-dummy" id="floatDummy">Float</div>
+  <pre id="e2e-results"></pre>
+  <script src="theme-sync.js?v=20261212f"></script>
+  <script>
+    (async function () {
+      const params = new URLSearchParams(location.search);
+      const shot = params.get("shot") || "";
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms || 30));
+      const out = { jsErrors: [], shot: shot, network: [], overlaps: [] };
+
+      function finish() {
+        document.getElementById("e2e-results").textContent = JSON.stringify(out);
+        document.body.dataset.e2e = "ready";
+        document.body.dataset.shot = "ready";
+        document.title = "e2e-ready";
+      }
+
+      const frame = document.getElementById("templatesFrame");
+      await new Promise((resolve) => {
+        if (frame.contentDocument && frame.contentDocument.readyState === "complete") resolve();
+        else frame.addEventListener("load", resolve, { once: true });
+      });
+      const start = Date.now();
+      while (Date.now() - start < 4000) {
+        if (frame.contentWindow && frame.contentWindow.__phase7 && frame.contentWindow.__phase5 && frame.contentWindow.runFillE2E) break;
+        await wait(30);
+      }
+      const w = frame.contentWindow;
+      const doc = frame.contentDocument;
+      function q(sel) { return doc.querySelector(sel); }
+      function qa(sel) { return Array.from(doc.querySelectorAll(sel)); }
+      function visible(el) {
+        if (!el || el.hidden) return false;
+        const r = el.getBoundingClientRect();
+        const style = w.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      }
+      function parentBox(el) {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const f = frame.getBoundingClientRect();
+        return { left: f.left + r.left, right: f.left + r.right, top: f.top + r.top, bottom: f.top + r.bottom, width: r.width, height: r.height };
+      }
+      function overlaps(a, b) {
+        if (!a || !b || a.width < 1 || b.width < 1) return false;
+        return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      }
+      function key(target, name, extra) {
+        target.dispatchEvent(new w.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, extra || {})));
+      }
+      function externalUrl(input) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        return url && !/^(about:blank)?$/.test(url) && !/127\.0\.0\.1|localhost/.test(url);
+      }
+      const floatBox = document.getElementById("floatDummy").getBoundingClientRect();
+      function check(sel) {
+        qa(sel).filter(visible).forEach(function (el) {
+          const box = parentBox(el);
+          if (overlaps(box, floatBox)) out.overlaps.push((el.id || el.className || sel) + " " + JSON.stringify(box));
+        });
+      }
+      if (!w.__phase7 || !w.Phase7Tools) {
+        out.error = "phase7 missing";
+        finish();
+        return;
+      }
+      if (shot) {
+        w.__phase7.demo(shot);
+        await wait(80);
+        const focus = q("#bpResult, #pefrResult, #sti-urethritis, #macroDensity, #shortcutTitle");
+        if (focus && focus.scrollIntoView) focus.scrollIntoView({ block: "center" });
+        await wait(40);
+        finish();
+        return;
+      }
+      const origFetch = w.fetch;
+      if (origFetch) w.fetch = function (input) {
+        if (externalUrl(input)) out.network.push(String(typeof input === "string" ? input : input && input.url || "fetch"));
+        return origFetch.apply(this, arguments);
+      };
+      function type(id, value) {
+        const input = q("#" + id);
+        input.value = value;
+        input.dispatchEvent(new w.Event("input", { bubbles: true }));
+      }
+      try {
+        out.inClinic = doc.documentElement.classList.contains("in-clinic");
+        async function jump(query) {
+          if (!visible(q("#commandPalette"))) key(doc, "k", { ctrlKey: true });
+          await wait(30);
+          const box = q("#commandInput");
+          box.value = query;
+          box.dispatchEvent(new w.Event("input", { bubbles: true }));
+          await wait(30);
+          key(box, "Enter");
+          await wait(40);
+        }
+        await jump("blood pressure");
+        out.cvTitle = (q("#toolDrawerTitle") || {}).textContent || "";
+        out.cvNoTemplate = q("#detailView").classList.contains("hidden");
+        check("#toolDrawerClose, #cvTab-bp, #bpSetting-clinic");
+        await jump("peak flow");
+        out.respStandalone = (q("#toolDrawerTitle") || {}).textContent === "Resp / Asthma" && q("#detailView").classList.contains("hidden");
+        await jump("missed pill");
+        out.whStandalone = (q("#toolDrawerTitle") || {}).textContent === "WH / STI / Travel";
+        await jump("quick macros");
+        out.macrosStandalone = (q("#toolDrawerTitle") || {}).textContent === "Quick macros";
+        await jump("compact");
+        out.densityStandalone = (q("#toolDrawerTitle") || {}).textContent === "Density";
+        await jump("shortcuts");
+        out.shortcutStandalone = (q("#shortcutTitle") || {}).textContent === "Shortcuts" && q("#detailView").classList.contains("hidden");
+        check("#shortcutClose");
+        key(doc, "Escape");
+        await wait(20);
+        out.shortcutClosed = !visible(q("#shortcutSheet"));
+
+        const opened = await w.runFillE2E("Mock tinea", "phase2");
+        out.fillOpen = !!(opened && opened.fillOpen);
+        out.fillJs = (opened && opened.jsErrors) || [];
+        q("#toolsHubBtn").click();
+        await wait(30);
+        out.hubCv = !!q("#hub-cv");
+        out.hubResp = !!q("#hub-resp");
+        out.hubWh = !!q("#hub-wh");
+        out.hubMacros = !!q("#hub-macros");
+        out.hubDensity = !!q("#hub-density");
+        out.hubShortcuts = !!q("#hub-shortcuts");
+        q("#pinToggle-dengue").click();
+        await wait(20);
+        q("#pinToggle-cv").click();
+        await wait(20);
+        out.pinnedCv = !!q("#pinChip-cv");
+        q("#hub-cv").click();
+        await wait(30);
+        type("bpSys1", "142");
+        type("bpDia1", "88");
+        type("bpSys2", "138");
+        type("bpDia2", "86");
+        type("bpSys3", "146");
+        type("bpDia3", "90");
+        await wait(20);
+        out.bpResult = (q("#bpResult") || {}).textContent || "";
+        check("#bpInsert, #bpReset, .bp-pair button, #bpSetting-home");
+        q("#bpInsert").click();
+        await wait(20);
+        out.bpInserted = (q("#fillPreview").value || "").indexOf("142/88") !== -1;
+        q("#toolDrawerClose").click();
+        await wait(20);
+        q("#toolsHubBtn").click();
+        await wait(20);
+        q("#hub-cv").click();
+        await wait(20);
+        out.bpCleared = (q("#bpSys1") || {}).value === "" && (q("#bpDia1") || {}).value === "";
+        const storedBp = Object.keys(w.localStorage).some(function (key) {
+          return String(w.localStorage.getItem(key) || "").indexOf("142") !== -1;
+        });
+        out.bpStored = storedBp;
+
+        q("#toolsHubBtn").click();
+        await wait(20);
+        q("#hub-resp").click();
+        await wait(20);
+        for (let i = 0; i < 5; i++) {
+          q("#act-" + i + "-3").click();
+          await wait(20);
+        }
+        out.actResult = (q("#actResult") || {}).textContent || "";
+        q("#actInsert").click();
+        await wait(20);
+        out.actInserted = (q("#fillPreview").value || "").indexOf("ACT 15/25") !== -1;
+        q("#respTab-pefr").click();
+        await wait(20);
+        q("#pefrSex-female").click();
+        await wait(20);
+        type("pefrAge", "30");
+        type("pefrHeight", "165");
+        type("pefrMeasured", "360");
+        await wait(20);
+        out.pefrResult = (q("#pefrResult") || {}).textContent || "";
+        check("#pefrInsert, #pefrSex-female, #pefrSex-male");
+        q("#pefrInsert").click();
+        await wait(20);
+        out.pefrInserted = (q("#fillPreview").value || "").indexOf("Yellow zone") !== -1;
+        q("#respTab-plan").click();
+        await wait(30);
+        out.planText = (q("#planPatient") || {}).textContent || "";
+        out.planPrint = !!q("#planPrint") && !!q("#planPrintA4") && !!q("#planPrintA5");
+        w.__phase6.setTheme("dark");
+        await wait(20);
+        const sheet = w.Phase7Tools.asthmaPlan({
+          preventer: "budesonide",
+          reliever: "salbutamol",
+          personalBest: "600",
+          date: "12 Dec 2026",
+        });
+        w.__phase5.print({ title: "Asthma action plan", text: sheet.patient, size: "a4", preview: true });
+        await wait(20);
+        const root = q("#printRoot");
+        const cs = w.getComputedStyle(root);
+        out.printBg = cs.backgroundColor;
+        out.printColor = cs.color;
+        out.printShown = visible(root);
+        out.printHasPlan = (root.textContent || "").indexOf("GREEN") !== -1 && (root.textContent || "").indexOf("995") !== -1;
+        out.themeWhilePrinting = doc.documentElement.getAttribute("data-theme");
+        w.__phase5.clearPrint();
+        await wait(20);
+
+        q("#toolsHubBtn").click();
+        await wait(20);
+        q("#hub-wh").click();
+        await wait(20);
+        q("#cocpCount-2").click();
+        await wait(20);
+        q("#cocpWeek-1").click();
+        await wait(20);
+        out.cocp = (q("#cocpResult") || {}).textContent || "";
+        check("#cocpInsert, #cocpCount-1, #cocpWeek-3");
+
+        q("#toolsHubBtn").click();
+        await wait(20);
+        q("#hub-macros").click();
+        await wait(20);
+        type("macroText-cardio", "Lungs clear on this fictional exam.");
+        await wait(20);
+        out.macroStored = (w.localStorage.getItem("willow_templates_quick_macros_v1") || "").indexOf("fictional exam") !== -1;
+        q("#macroInsert-cardio").click();
+        await wait(20);
+        out.macroInserted = (q("#fillPreview").value || "").indexOf("fictional exam") !== -1;
+        out.macroChip = (q("#macroChip-cardio") || {}).textContent || "";
+        check("#macroBar button, #macroInsert-cardio, #macroReset, #macroAdd");
+        q("#macroDown-cardio").click();
+        await wait(20);
+        out.macroMoved = (q(".macro-row") || {}).id === "macroRow-ent";
+        q("#macroReset").click();
+        await wait(20);
+        out.macroReset = (q(".macro-row") || {}).id === "macroRow-cardio";
+
+        q("#toolsHubBtn").click();
+        await wait(20);
+        q("#hub-density").click();
+        await wait(20);
+        q("#density-compact").click();
+        await wait(20);
+        out.density = doc.documentElement.getAttribute("data-density");
+        out.densityStored = w.localStorage.getItem("willow_templates_density_v1");
+        out.densityText = (q("#densityNow") || {}).textContent || "";
+        check("#density-compact, #density-comfortable");
+        q("#density-comfortable").click();
+        await wait(20);
+        out.densityOff = doc.documentElement.getAttribute("data-density");
+
+        q("#toolDrawerClose").click();
+        await wait(20);
+        const search = q("#searchInput");
+        search.focus();
+        key(search, "?");
+        await wait(20);
+        out.shortcutWhileTyping = visible(q("#shortcutSheet"));
+        search.blur();
+        key(doc.body, "?");
+        await wait(20);
+        out.shortcutOpen = visible(q("#shortcutSheet"));
+        out.shortcutKeys = (q("#shortcutList") || {}).textContent || "";
+        check("#shortcutClose, .shortcut-list kbd");
+        key(doc, "Escape");
+        await wait(20);
+        out.shortcutEsc = !visible(q("#shortcutSheet"));
+
+        const tab = document.getElementById("tabbar").getBoundingClientRect();
+        const iframeBox = frame.getBoundingClientRect();
+        out.iframeBottom = iframeBox.bottom;
+        out.tabTop = tab.top;
+        out.floatZ = w.getComputedStyle(document.getElementById("floatDummy")).zIndex;
+        out.drawerInIframe = !!q("#toolDrawer");
+        out.drawerInParent = !!document.getElementById("toolDrawer");
+        out.network = out.network.filter(function (url) { return !/fonts\.google|gstatic|jsdelivr/i.test(url); });
+        out.jsErrors = (w.__jsErrors || []).concat(out.fillJs || []).filter(function (msg, index, all) {
+          return all.indexOf(msg) === index && !/supabase|jsdelivr|fonts\.google|Failed to load/i.test(String(msg));
+        });
+      } catch (err) {
+        out.error = String(err && err.stack || err);
+        out.jsErrors = (w.__jsErrors || []).concat(out.jsErrors || []);
+      }
+      finish();
+    })();
+  </script>
+</body>
+</html>

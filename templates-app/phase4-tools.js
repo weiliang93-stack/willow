@@ -17,6 +17,16 @@
   const SNIPPET_KEY = "willow_templates_custom_snippets_v1";
   const PIN_KEY = "willow_templates_pinned_tools_v1";
   const THEME_KEY = "willow_templates_theme_v1";
+  const MACRO_KEY = "willow_templates_quick_macros_v1";
+  const DENSITY_KEY = "willow_templates_density_v1";
+  const DEFAULT_MACROS = [
+    { id: "cardio", label: "Heart and lungs", text: "Heart sounds dual, no murmur. Lungs clear with good air entry bilaterally." },
+    { id: "ent", label: "ENT exam", text: "Throat not injected. Tonsils not enlarged. Ear canals and drums normal. No cervical lymphadenopathy." },
+    { id: "tele", label: "Video consult", text: "Teleconsult by live video. The person on screen matches the appointment. They agree to a video consult." },
+    { id: "net", label: "Safety-net", text: "Safety-net: return or go to the emergency department if breathing worsens, chest pain, a persistent high fever, drowsiness, confusion, or fluids will not stay down." },
+    { id: "counsel", label: "MC counsel", text: "Medical certificate and medication counselling given, including the dose, the timing, and common side effects." },
+    { id: "follow", label: "Follow-up", text: "Follow up if needed, or earlier if symptoms worsen." },
+  ];
   const DEFAULT_PINS = ["paeds", "scores", "sgref", "dengue"];
   const PIN_RE = /^[a-z0-9-]{1,32}$/;
   const STARRED_KEYS = {
@@ -785,11 +795,129 @@
       bundles: readBundles(store.getItem(BUNDLE_KEY)),
       pinned: readPins(store),
       theme: readTheme(store),
+      macros: readMacros(store),
+      density: readDensity(store),
     };
   }
 
   function onlyKeys(obj, allowed) {
     return Object.keys(obj).every(function (key) { return allowed.indexOf(key) !== -1 && !bannedKey(key); });
+  }
+
+  function copyMacro(row) {
+    return { id: row.id, label: row.label, text: row.text };
+  }
+
+  function normalizeMacro(row, seen) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+    if (!onlyKeys(row, ["id", "label", "text"])) return null;
+    const id = String(row.id || "");
+    const label = cleanLine(row.label, 32);
+    const text = cleanLine(row.text, 240);
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !label || !text || seen[id]) return null;
+    seen[id] = true;
+    return { id: id, label: label, text: text };
+  }
+
+  function normalizeMacroList(list) {
+    if (!Array.isArray(list) || list.length > 16) return null;
+    const seen = {};
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const row = normalizeMacro(list[i], seen);
+      if (!row) return null;
+      out.push(row);
+    }
+    return out;
+  }
+
+  function readMacros(storage) {
+    const store = storage || { getItem: function () { return null; } };
+    const raw = store.getItem(MACRO_KEY);
+    if (raw == null || raw === "") return DEFAULT_MACROS.map(copyMacro);
+    let data;
+    try { data = JSON.parse(raw); } catch (err) { return DEFAULT_MACROS.map(copyMacro); }
+    if (!Array.isArray(data)) return DEFAULT_MACROS.map(copyMacro);
+    if (!data.length) return [];
+    const seen = {};
+    const out = [];
+    for (let i = 0; i < data.length && out.length < 16; i++) {
+      const row = normalizeMacro(data[i], seen);
+      if (row) out.push(row);
+    }
+    return out.length ? out : DEFAULT_MACROS.map(copyMacro);
+  }
+
+  function writeMacros(storage, list) {
+    const next = normalizeMacroList(list);
+    if (!next || !storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(MACRO_KEY, JSON.stringify(next));
+    return true;
+  }
+
+  function addMacro(storage, input) {
+    const list = readMacros(storage);
+    if (list.length >= 16) return { ok: false, error: "Sixteen macros already. Remove one first." };
+    const row = {
+      id: "m-" + Math.random().toString(36).slice(2, 8),
+      label: input && input.label,
+      text: input && input.text,
+    };
+    const next = normalizeMacroList(list.concat([row]));
+    if (!next || next.length !== list.length + 1) return { ok: false, error: "A label and a line are required. No phone number or NRIC." };
+    if (!writeMacros(storage, next)) return { ok: false, error: "Could not save macros on this device." };
+    return { ok: true, id: row.id, macros: next };
+  }
+
+  function updateMacro(storage, id, input) {
+    const list = readMacros(storage);
+    let found = false;
+    const draft = list.map(function (row) {
+      if (row.id !== id) return row;
+      found = true;
+      return { id: row.id, label: input && input.label, text: input && input.text };
+    });
+    if (!found) return { ok: false, error: "That macro is not on this device." };
+    const next = normalizeMacroList(draft);
+    if (!next) return { ok: false, error: "A label and a line are required. No phone number or NRIC." };
+    if (!writeMacros(storage, next)) return { ok: false, error: "Could not save macros on this device." };
+    return { ok: true, macros: next };
+  }
+
+  function removeMacro(storage, id) {
+    const list = readMacros(storage).filter(function (row) { return row.id !== id; });
+    if (!writeMacros(storage, list)) return { ok: false, error: "Could not save macros on this device." };
+    return { ok: true, macros: list };
+  }
+
+  function moveMacro(storage, id, dir) {
+    const list = readMacros(storage);
+    let index = -1;
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) index = i;
+    const nextIndex = index + (dir < 0 ? -1 : 1);
+    if (index < 0 || nextIndex < 0 || nextIndex >= list.length) return { ok: false, error: "That macro cannot move further." };
+    const next = list.slice();
+    const row = next.splice(index, 1)[0];
+    next.splice(nextIndex, 0, row);
+    if (!writeMacros(storage, next)) return { ok: false, error: "Could not save macros on this device." };
+    return { ok: true, macros: next };
+  }
+
+  function resetMacros(storage) {
+    const next = DEFAULT_MACROS.map(copyMacro);
+    if (!writeMacros(storage, next)) return { ok: false, error: "Could not save macros on this device." };
+    return { ok: true, macros: next };
+  }
+
+  function readDensity(storage) {
+    const store = storage || { getItem: function () { return null; } };
+    return store.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable";
+  }
+
+  function writeDensity(storage, value) {
+    if ((value !== "compact" && value !== "comfortable") || !storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(DENSITY_KEY, value);
+    return true;
   }
 
   function importSettings(storage, raw) {
@@ -801,7 +929,7 @@
     try { data = JSON.parse(text); } catch (err) { return { ok: false, error: "That file is not a settings backup." }; }
     if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "That file is not a settings backup." };
     if (data.version !== 1 || data.kind !== "willow-templates-settings") return { ok: false, error: "That file is not a settings backup." };
-    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles", "pinned", "theme"])) return { ok: false, error: "That file has fields this app does not keep." };
+    if (!onlyKeys(data, ["version", "kind", "starred", "snippets", "bundles", "pinned", "theme", "macros", "density"])) return { ok: false, error: "That file has fields this app does not keep." };
     if (!data.starred || typeof data.starred !== "object" || Array.isArray(data.starred) || !onlyKeys(data.starred, ["clinic", "tele"])) {
       return { ok: false, error: "Starred templates were not in the expected shape." };
     }
@@ -858,6 +986,16 @@
       theme = normalizeTheme(data.theme);
       if (!theme) return { ok: false, error: "Theme was not light, dark, or system." };
     }
+    let macros = null;
+    if (Object.prototype.hasOwnProperty.call(data, "macros")) {
+      macros = normalizeMacroList(data.macros);
+      if (!macros) return { ok: false, error: "A quick macro was empty or looked like a phone number or NRIC." };
+    }
+    let density = null;
+    if (Object.prototype.hasOwnProperty.call(data, "density")) {
+      if (data.density !== "comfortable" && data.density !== "compact") return { ok: false, error: "Density was not comfortable or compact." };
+      density = data.density;
+    }
     if (storage) {
       storage.setItem(STARRED_KEYS.clinic, JSON.stringify(starred.clinic));
       storage.setItem(STARRED_KEYS.tele, JSON.stringify(starred.tele));
@@ -865,6 +1003,8 @@
       storage.setItem(BUNDLE_KEY, JSON.stringify(bundles));
       if (pins) storage.setItem(PIN_KEY, JSON.stringify(pins));
       if (theme) storage.setItem(THEME_KEY, theme);
+      if (Array.isArray(macros)) storage.setItem(MACRO_KEY, JSON.stringify(macros));
+      if (density) storage.setItem(DENSITY_KEY, density);
     }
     return {
       ok: true,
@@ -873,6 +1013,8 @@
       bundles: bundles,
       pinned: pins,
       theme: theme,
+      macros: macros,
+      density: density,
       message: "Imported " + bundles.length + " bundles, " + snippets.length + " snippets, " + (starred.clinic.length + starred.tele.length) + " stars." + (pins ? " " + pins.length + " pins." : ""),
     };
   }
@@ -882,8 +1024,20 @@
     SNIPPET_KEY: SNIPPET_KEY,
     PIN_KEY: PIN_KEY,
     THEME_KEY: THEME_KEY,
+    MACRO_KEY: MACRO_KEY,
+    DENSITY_KEY: DENSITY_KEY,
+    DEFAULT_MACROS: DEFAULT_MACROS,
     readTheme: readTheme,
     writeTheme: writeTheme,
+    readMacros: readMacros,
+    writeMacros: writeMacros,
+    addMacro: addMacro,
+    updateMacro: updateMacro,
+    removeMacro: removeMacro,
+    moveMacro: moveMacro,
+    resetMacros: resetMacros,
+    readDensity: readDensity,
+    writeDensity: writeDensity,
     normalizeTheme: normalizeTheme,
     DEFAULT_PINS: DEFAULT_PINS,
     STARRED_KEYS: STARRED_KEYS,

@@ -210,6 +210,9 @@
       else if (action === "renal" || action === "labs" || action === "wound" || action === "escalate" || action === "theme") {
         if (window.__phase6 && window.__phase6.open) window.__phase6.open(action);
       }
+      else if (action === "cv" || action === "resp" || action === "wh" || action === "macros" || action === "density" || action === "shortcuts") {
+        if (window.__phase7 && window.__phase7.open) window.__phase7.open(action);
+      }
       else if (action === "dengue") openDengue();
       else if (action === "derm") openDerm();
       else if (action === "bundles") showBundles();

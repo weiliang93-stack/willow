@@ -181,12 +181,20 @@ without the user needing to re-explain anything — read this first.
   GP interactions, Beers flags), Labs (Mentzer, R-factor, TFT, KDIGO;
   numbers stay in memory), and Wound / MSK (tetanus, lignocaine caps,
   Ottawa knee, Wells PE, PERC, aftercare) — plus Escalate lines in the
-  same Tools hub, Jump palette, and settings backup. None of those
+  same Tools hub, Jump palette, and settings backup. Phase 7 adds
+  CV / BP (mean and MOH stage, lipid targets, SADMANS sick-day rules),
+  Resp / Asthma (ACT, mMRC, PEFR zones, GINA/GOLD, a printable action
+  plan), and WH / STI / Travel (missed-pill helper, DSC quick-ref,
+  pre-travel vaccines), plus quick macros
+  (`willow_templates_quick_macros_v1`), a compact density toggle
+  (`willow_templates_density_v1`), and a `?` shortcut sheet. Macros
+  and density sit in the same PHI-rejecting settings backup. Numbers
+  in those drawers stay in memory. None of those
   clinical tools write `app_state` or call the network. `clinic/` and
   `templates-app/` register
   a small service worker (cache-first shell, network-first API calls so
   the existing localStorage fallback still runs). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/phase6-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs templates-app/phase6.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/phase6-tools.test.cjs templates-app/phase7-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs templates-app/phase6.e2e.cjs templates-app/phase7.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` when `willow_templates_theme_v1` is
   unset. The header toggle can pin light or dark; that value is in the
