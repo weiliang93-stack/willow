@@ -80,6 +80,7 @@ let activeCategory = null;
 let view = "list"; // "list" | "detail"
 let activeTemplate = null;
 let copyResetTimer = null;
+let listActiveIndex = 0;
 
 const modeToggle = document.getElementById("modeToggle");
 const searchBoxes = [
@@ -108,6 +109,13 @@ const editError = document.getElementById("editError");
 const editBar = document.getElementById("editBar");
 const cancelEditBtn = document.getElementById("cancelEditBtn");
 const saveEditBtn = document.getElementById("saveEditBtn");
+const undoEditBtn = document.getElementById("undoEditBtn");
+const editDiff = document.getElementById("editDiff");
+const editDiffBody = document.getElementById("editDiffBody");
+const editDiffBack = document.getElementById("editDiffBack");
+const editDiffConfirm = document.getElementById("editDiffConfirm");
+const editUndoBanner = document.getElementById("editUndoBanner");
+const undoSaveBtn = document.getElementById("undoSaveBtn");
 
 const addTemplateBtn = document.getElementById("addTemplateBtn");
 const addView = document.getElementById("addView");
@@ -144,9 +152,18 @@ let fillDirty = false;
 // Panel state from just before the last "Fill from dictation", for Undo.
 // Kept in memory only; dictation text is never stored or sent.
 let fillDictateSnapshot = null;
+let fillDictChanges = [];
 let fillFlashTimer = null;
 let fillParsed = null;
 let fillState = null;
+let fillBaseline = "";
+let fillQuickSel = [];
+let fillAppendices = [];
+let fillSnippets = [];
+let fillMcPhrase = "";
+let editBaseline = "";
+let editReviewing = false;
+let pendingUndoSave = null;
 let fillSheetHeight = "48%";
 let saving = false;
 let addingTemplate = false; // true while an add-template save request is in flight
@@ -168,7 +185,13 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function speedApi() {
+  return window.ConsultSpeed || null;
+}
+
 function highlightTitle(title, q) {
+  const speed = speedApi();
+  if (speed && speed.highlightHtml) return speed.highlightHtml(title, q);
   if (!q) return escapeHtml(title);
   const idx = title.toLowerCase().indexOf(q.toLowerCase());
   if (idx === -1) return escapeHtml(title);
@@ -179,9 +202,47 @@ function highlightTitle(title, q) {
 }
 
 function filterTemplates(list, q) {
-  const needle = q.trim().toLowerCase();
+  const needle = q.trim();
   if (!needle) return list;
-  return list.filter((t) => t.title.toLowerCase().includes(needle));
+  const speed = speedApi();
+  if (speed && speed.searchTemplates) return speed.searchTemplates(list, needle).map((hit) => hit.template);
+  return list.filter((t) => t.title.toLowerCase().includes(needle.toLowerCase()));
+}
+
+function recentKey() {
+  return mode === "tele" ? "willow_templates_recent_tele" : "willow_templates_recent_clinic";
+}
+
+function readRecentIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(recentKey()) || "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string").slice(0, 8) : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function rememberRecent(t) {
+  if (!t || typeof t.id !== "string" || !t.id) return;
+  const ids = [t.id].concat(readRecentIds().filter((id) => id !== t.id)).slice(0, 8);
+  try {
+    localStorage.setItem(recentKey(), JSON.stringify(ids));
+  } catch (err) {
+    /* private mode */
+  }
+}
+
+function markActiveRow() {
+  const rows = listRows.querySelectorAll("button.row");
+  if (!rows.length) return;
+  if (listActiveIndex >= rows.length) listActiveIndex = 0;
+  if (listActiveIndex < 0) listActiveIndex = rows.length - 1;
+  rows.forEach((row, i) => {
+    const on = i === listActiveIndex;
+    row.classList.toggle("is-active", on);
+    if (on) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  });
 }
 
 function groupByCategory(list) {
@@ -257,7 +318,7 @@ function renderList() {
     return;
   }
 
-  list.forEach((t) => {
+  list.forEach((t, i) => {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "row";
@@ -271,12 +332,14 @@ function renderList() {
     row.addEventListener("click", () => openTemplate(t));
     listRows.appendChild(row);
   });
+  markActiveRow();
 }
 
 function renderCategories() {
   const { templates, starredIds, updatedAt } = activeData();
   const cats = groupByCategory(templates);
-  listMeta.textContent = `${cats.length} categories · ${templates.length} templates`;
+  const saved = activeData().fromCache && templates.length ? " · saved copy" : "";
+  listMeta.textContent = `${cats.length} categories · ${templates.length} templates${saved}`;
 
   if (templates.length === 0) {
     listRows.innerHTML = `<div class="empty-state">No templates synced yet. Check back after the next daily sync.</div>`;
@@ -314,6 +377,35 @@ function renderCategories() {
     listRows.appendChild(section);
   }
 
+  const recentIds = readRecentIds();
+  const recent = recentIds.map((id) => templates.find((t) => t.id === id)).filter(Boolean);
+  if (recent.length > 0) {
+    const section = document.createElement("div");
+    section.className = "starred-section";
+    const label = document.createElement("div");
+    label.className = "list-meta";
+    label.textContent = "Recent";
+    section.appendChild(label);
+    const rows = document.createElement("div");
+    rows.className = "list-rows";
+    recent.forEach((t) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "row";
+      row.innerHTML = `
+        <div class="row-body">
+          <div class="row-title">${escapeHtml(t.title)}</div>
+          <div class="row-sub">${escapeHtml(t.category)}</div>
+        </div>
+        ${CHEVRON_SVG}
+      `;
+      row.addEventListener("click", () => openTemplate(t));
+      rows.appendChild(row);
+    });
+    section.appendChild(rows);
+    listRows.appendChild(section);
+  }
+
   cats.forEach((cat) => {
     const row = document.createElement("button");
     row.type = "button";
@@ -338,6 +430,7 @@ function renderCategories() {
     note.textContent = synced;
     listRows.appendChild(note);
   }
+  markActiveRow();
 }
 
 function renderDetail() {
@@ -386,17 +479,111 @@ function confirmDiscardIfEditing() {
   return true;
 }
 
+function hideEditDiff() {
+  editReviewing = false;
+  if (!editDiff) return;
+  editDiff.classList.add("hidden");
+  editDiff.setAttribute("hidden", "");
+  if (editDiffBody) editDiffBody.innerHTML = "";
+}
+
+function hideUndoSave() {
+  pendingUndoSave = null;
+  if (!editUndoBanner) return;
+  editUndoBanner.classList.add("hidden");
+  editUndoBanner.setAttribute("hidden", "");
+}
+
+function showUndoSave(record) {
+  pendingUndoSave = record;
+  if (!editUndoBanner) return;
+  editUndoBanner.classList.remove("hidden");
+  editUndoBanner.removeAttribute("hidden");
+}
+
 function enterEdit() {
   if (!activeTemplate) return;
   editing = true;
+  editBaseline = activeTemplate.body;
   detailBodyEdit.value = activeTemplate.body;
+  hideEditDiff();
+  hideUndoSave();
   renderEditMode();
   detailBodyEdit.focus();
 }
 
 function cancelEdit() {
   editing = false;
+  hideEditDiff();
+  if (detailBodyEdit) detailBodyEdit.blur();
   renderEditMode();
+}
+
+function reviewEdit() {
+  if (!activeTemplate || saving) return;
+  const next = detailBodyEdit.value.trim();
+  if (!next) {
+    editError.textContent = "Template body can't be empty.";
+    editError.classList.remove("hidden");
+    return;
+  }
+  if (next === String(editBaseline || "").trim()) {
+    editError.textContent = "No changes to save.";
+    editError.classList.remove("hidden");
+    return;
+  }
+  const speed = speedApi();
+  const diff = speed ? speed.lineDiff(editBaseline, next) : null;
+  if (!editDiffBody || !editDiff) {
+    saveEdit();
+    return;
+  }
+  editDiffBody.innerHTML = "";
+  const lines = diff ? diff.lines : [{ op: "del", text: editBaseline }, { op: "add", text: next }];
+  for (const line of lines) {
+    const row = document.createElement("div");
+    row.className = "edit-diff-line " + line.op;
+    const mark = line.op === "add" ? "+ " : line.op === "del" ? "− " : "  ";
+    row.textContent = mark + line.text;
+    editDiffBody.appendChild(row);
+  }
+  editError.classList.add("hidden");
+  editDiff.classList.remove("hidden");
+  editDiff.removeAttribute("hidden");
+  editReviewing = true;
+}
+
+function undoEditDraft() {
+  if (!editing) return;
+  detailBodyEdit.value = editBaseline;
+  hideEditDiff();
+  editError.classList.add("hidden");
+  detailBodyEdit.focus();
+}
+
+async function undoSavedEdit() {
+  if (!pendingUndoSave || saving) return;
+  const record = pendingUndoSave;
+  saving = true;
+  if (undoSaveBtn) undoSaveBtn.disabled = true;
+  const result = await SupaSync.invokeFunction("template-edit", {
+    app: record.app,
+    templateId: record.id,
+    newBody: record.body,
+  });
+  saving = false;
+  if (undoSaveBtn) undoSaveBtn.disabled = false;
+  if (!result.ok) {
+    editError.textContent = result.error || "Could not undo the save.";
+    editError.classList.remove("hidden");
+    return;
+  }
+  if (activeTemplate && activeTemplate.id === record.id) activeTemplate.body = record.body;
+  const bucket = data[record.mode] || activeData();
+  const idx = bucket.templates.findIndex((t) => t.id === record.id);
+  if (idx !== -1) bucket.templates[idx] = { ...bucket.templates[idx], body: record.body };
+  hideUndoSave();
+  render();
 }
 
 async function saveEdit() {
@@ -409,10 +596,14 @@ async function saveEdit() {
   }
 
   saving = true;
+  if (editDiffConfirm) {
+    editDiffConfirm.disabled = true;
+    editDiffConfirm.textContent = "Saving…";
+  }
   saveEditBtn.disabled = true;
-  saveEditBtn.textContent = "Saving…";
   editError.classList.add("hidden");
 
+  const previous = editBaseline;
   const result = await SupaSync.invokeFunction("template-edit", {
     app: MODES[mode].app,
     templateId: activeTemplate.id,
@@ -421,7 +612,10 @@ async function saveEdit() {
 
   saving = false;
   saveEditBtn.disabled = false;
-  saveEditBtn.textContent = "Save to doc";
+  if (editDiffConfirm) {
+    editDiffConfirm.disabled = false;
+    editDiffConfirm.textContent = "Save to doc";
+  }
 
   if (!result.ok) {
     editError.textContent = result.error || "Something went wrong saving to the doc.";
@@ -435,6 +629,9 @@ async function saveEdit() {
   if (idx !== -1) templates[idx] = { ...templates[idx], body: newBody };
 
   editing = false;
+  editBaseline = newBody;
+  hideEditDiff();
+  showUndoSave({ app: MODES[mode].app, mode, id: activeTemplate.id, body: previous });
   render();
 }
 
@@ -514,9 +711,11 @@ function toggleStar(t) {
 }
 
 function openTemplate(t) {
+  rememberRecent(t);
   activeTemplate = t;
   view = "detail";
   editing = false;
+  hideEditDiff();
   closeFill({ silent: true });
   render();
 }
@@ -525,6 +724,7 @@ function closeDetail() {
   if (!confirmDiscardIfEditing()) return;
   view = "list";
   activeTemplate = null;
+  hideUndoSave();
   closeFill({ silent: true });
   render();
 }
@@ -577,6 +777,7 @@ async function handleCopy() {
 function setQuery(next, { fromInput } = {}) {
   if (!confirmDiscardIfEditing()) return;
   query = next;
+  listActiveIndex = 0;
   activeCategory = null;
   view = "list";
   activeTemplate = null;
@@ -635,6 +836,14 @@ function toggleFill() {
   else openFill();
 }
 
+function clearFillExtras() {
+  fillQuickSel = [];
+  fillAppendices = [];
+  fillSnippets = [];
+  fillMcPhrase = "";
+  fillDictChanges = [];
+}
+
 function openFill() {
   if (!activeTemplate || editing) return;
   const api = fillApi();
@@ -642,10 +851,13 @@ function openFill() {
   filling = true;
   fillCollapsed = false;
   fillDirty = false;
+  clearFillExtras();
   fillParsed = api.parseTemplate(activeTemplate.body);
   fillState = api.defaultState(fillParsed);
+  fillBaseline = api.renderTemplate(fillParsed, fillState);
   resetDictate();
   renderFillFields();
+  renderFillTools();
   syncFillPreview();
   renderFillChrome();
 }
@@ -660,6 +872,8 @@ function closeFill(opts) {
   fillDirty = false;
   fillParsed = null;
   fillState = null;
+  fillBaseline = "";
+  clearFillExtras();
   resetDictate();
   if (fillPreview) fillPreview.value = "";
   renderFillChrome();
@@ -667,9 +881,11 @@ function closeFill(opts) {
 
 function resetDictate() {
   fillDictateSnapshot = null;
+  fillDictChanges = [];
   if (fillDictate) fillDictate.value = "";
   if (fillDictateSummary) fillDictateSummary.textContent = "";
   if (fillDictateUndo) fillDictateUndo.classList.add("hidden");
+  renderDictationChanges();
 }
 
 function cloneFillState(state) {
@@ -695,11 +911,14 @@ function applyFillDictation() {
   }
   fillDictateSnapshot = before;
   fillState = result.state;
+  fillDictChanges = result.changes.slice();
   renderFillFields();
+  renderFillTools();
   // A dictation fill replaces hand-edits in the preview, like Reset.
   syncFillPreview();
   fillDictateSummary.textContent = result.summary + (result.flags.length ? ". Check: " + result.flags.join("; ") : "");
   fillDictateUndo.classList.remove("hidden");
+  renderDictationChanges();
   flashFillRows(result.changes, result.flagLineIds || []);
 }
 
@@ -733,10 +952,58 @@ function undoFillDictation() {
   if (!fillDictateSnapshot || !fillParsed) return;
   fillState = fillDictateSnapshot;
   fillDictateSnapshot = null;
+  fillDictChanges = [];
   renderFillFields();
+  renderFillTools();
   syncFillPreview();
   fillDictateUndo.classList.add("hidden");
+  renderDictationChanges();
   fillDictateSummary.textContent = "Undone.";
+}
+
+function dictChangeLabel(change) {
+  let raw = "field";
+  if (change.type === "value") raw = ((change.label ? change.label + " " : "") + (change.to || "")).trim() || "field";
+  else if (change.type === "tick") raw = (change.to ? "Keep " : "Drop ") + (change.label || "line");
+  else if (change.type === "details") raw = "Details " + (change.to || "");
+  else if (change.label) raw = change.label;
+  return raw.replace(/\s+/g, " ").trim().slice(0, 48);
+}
+
+function renderDictationChanges() {
+  const host = document.getElementById("fillDictateChanges");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!fillDictChanges.length) {
+    host.classList.add("hidden");
+    return;
+  }
+  host.classList.remove("hidden");
+  fillDictChanges.forEach((change, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dictate-undo";
+    btn.textContent = "Undo " + dictChangeLabel(change);
+    btn.addEventListener("click", () => undoOneDictation(i));
+    host.appendChild(btn);
+  });
+}
+
+function undoOneDictation(index) {
+  const speed = speedApi();
+  const change = fillDictChanges[index];
+  if (!speed || !change || !fillParsed) return;
+  fillState = speed.undoDictationChange(fillState, change);
+  fillDictChanges.splice(index, 1);
+  if (!fillDictChanges.length) {
+    fillDictateSnapshot = null;
+    if (fillDictateUndo) fillDictateUndo.classList.add("hidden");
+    if (fillDictateSummary) fillDictateSummary.textContent = "Dictation undone.";
+  }
+  renderFillFields();
+  renderFillTools();
+  syncFillPreview();
+  renderDictationChanges();
 }
 
 function clearFillDictation() {
@@ -771,15 +1038,41 @@ function renderFillFields() {
       fs.className = "fill-choice";
       const legend = document.createElement("legend");
       legend.className = "fill-choice-legend";
-      legend.textContent = "Options";
+      const speed = speedApi();
+      const exclusive = speed && speed.isExclusiveChoice(line.options.map((o) => o.text));
+      legend.textContent = exclusive ? "Pick one" : "Options";
       fs.appendChild(legend);
-      for (const opt of line.options) {
-        fs.appendChild(makeCheckRow("fill-option", opt.text, fillState.options[line.id][opt.id] !== false, (on) => {
-          fillState.options[line.id][opt.id] = on;
-          onFillControlChange();
-        }));
-        for (const seg of opt.segments) {
-          if (seg.type === "field") fs.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+      if (exclusive) {
+        const group = document.createElement("div");
+        group.className = "fill-quick-row";
+        group.setAttribute("role", "group");
+        const flags = fillState.options[line.id] || {};
+        const chosen = line.options.filter((o) => flags[o.id] !== false);
+        line.options.forEach((opt) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "fill-quick-chip";
+          b.textContent = opt.text;
+          const only = chosen.length === 1 && chosen[0].id === opt.id;
+          b.setAttribute("aria-pressed", only ? "true" : "false");
+          b.addEventListener("click", () => {
+            if (only) line.options.forEach((o) => { fillState.options[line.id][o.id] = true; });
+            else line.options.forEach((o) => { fillState.options[line.id][o.id] = o.id === opt.id; });
+            renderFillFields();
+            onFillControlChange();
+          });
+          group.appendChild(b);
+        });
+        fs.appendChild(group);
+      } else {
+        for (const opt of line.options) {
+          fs.appendChild(makeCheckRow("fill-option", opt.text, fillState.options[line.id][opt.id] !== false, (on) => {
+            fillState.options[line.id][opt.id] = on;
+            onFillControlChange();
+          }));
+          for (const seg of opt.segments) {
+            if (seg.type === "field") fs.appendChild(makeFieldInput(fieldById[seg.id] || seg));
+          }
         }
       }
       fillFields.appendChild(fs);
@@ -801,7 +1094,9 @@ function renderFillFields() {
     const live = api.fieldsLiveWhenUnticked ? api.fieldsLiveWhenUnticked(line) : false;
     if (included || live) {
       for (const seg of inlineFields) {
-        fillFields.appendChild(makeFieldInput(fieldById[seg.id] || seg, line));
+        const src = fieldById[seg.id] || seg;
+        const merged = seg.durationUnit ? Object.assign({}, src, { durationUnit: seg.durationUnit }) : src;
+        fillFields.appendChild(makeFieldInput(merged, line));
       }
     }
   }
@@ -1047,13 +1342,70 @@ function makeFieldInput(field, line) {
   });
   wrap.appendChild(lab);
   wrap.appendChild(input);
+  const speed = speedApi();
+  if (field.kind === "duration" && speed) {
+    const row = document.createElement("div");
+    row.className = "fill-quick-row";
+    speed.DURATION_CHIPS.forEach((chip) => {
+      const value = speed.durationChipValue(chip.id, field.durationUnit);
+      if (!value) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fill-quick-chip";
+      b.textContent = chip.label;
+      b.setAttribute("aria-pressed", input.value === value ? "true" : "false");
+      b.addEventListener("click", () => {
+        input.value = input.value === value ? "" : value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      row.appendChild(b);
+    });
+    if (row.childElementCount) wrap.appendChild(row);
+  }
   return wrap;
 }
 
 function generatedFillText() {
   const api = fillApi();
+  const speed = speedApi();
   if (!api || !fillParsed) return "";
-  return api.renderTemplate(fillParsed, fillState);
+  let text = api.renderTemplate(fillParsed, fillState);
+  if (!speed) return text;
+  text = speed.applyQuickPicks(text, fillQuickSel);
+  fillSnippets.forEach((snippet) => {
+    text = speed.insertSnippet(text, snippet);
+  });
+  if (fillMcPhrase) text = speed.insertSnippet(text, fillMcPhrase);
+  fillAppendices.forEach((block) => {
+    const merged = speed.appendComplaint(text, block);
+    if (merged.added) text = merged.note;
+  });
+  return text;
+}
+
+function refreshChangeSummary() {
+  const el = document.getElementById("fillChangeSummary");
+  const speed = speedApi();
+  if (!el || !speed || !fillPreview) return;
+  const sum = speed.noteChangeSummary(fillBaseline, fillPreview.value);
+  el.replaceChildren();
+  if (!sum.changed) {
+    el.textContent = "Same as the template";
+    el.classList.remove("is-changed");
+    return;
+  }
+  el.classList.add("is-changed");
+  const n = sum.added + sum.removed;
+  const head = document.createElement("div");
+  head.className = "fill-change-head";
+  head.textContent = n + (n === 1 ? " line differs from the template" : " lines differ from the template");
+  el.appendChild(head);
+  sum.lines.filter((line) => line.op !== "same" && line.text.trim()).slice(0, 4).forEach((line) => {
+    const row = document.createElement("div");
+    row.className = "fill-diff-" + line.op;
+    row.textContent = (line.op === "add" ? "+ " : "− ") + line.text;
+    el.appendChild(row);
+  });
 }
 
 function syncFillPreview() {
@@ -1061,16 +1413,20 @@ function syncFillPreview() {
   fillPreview.value = generatedFillText();
   fillDirty = false;
   fillResetBtn.classList.add("hidden");
+  refreshChangeSummary();
 }
 
 function onFillControlChange() {
   if (fillDirty) return;
   fillPreview.value = generatedFillText();
+  refreshChangeSummary();
+  renderQuickPicks();
 }
 
 function onFillPreviewInput() {
   fillDirty = fillPreview.value !== generatedFillText();
   fillResetBtn.classList.toggle("hidden", !fillDirty);
+  refreshChangeSummary();
 }
 
 function resetFillPreview() {
@@ -1155,6 +1511,298 @@ function bindFillResize() {
   fillHandle.addEventListener("touchstart", onDown, { passive: false });
 }
 
+function renderFillTools() {
+  const speed = speedApi();
+  const snip = document.getElementById("fillSnippetRow");
+  const mc = document.getElementById("fillMcRow");
+  if (snip && speed) {
+    snip.innerHTML = "";
+    speed.SNIPPETS.forEach((snippet) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fill-quick-chip";
+      b.textContent = snippet.label;
+      b.setAttribute("aria-pressed", fillSnippets.indexOf(snippet.text) !== -1 ? "true" : "false");
+      b.addEventListener("click", () => toggleSnippet(snippet.text));
+      snip.appendChild(b);
+    });
+  }
+  if (mc && speed) {
+    mc.innerHTML = "";
+    const label = document.createElement("span");
+    label.className = "fill-quick-label";
+    label.textContent = "MC";
+    mc.appendChild(label);
+    speed.DURATION_CHIPS.forEach((chip) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fill-quick-chip";
+      b.dataset.mc = chip.id;
+      b.textContent = chip.label;
+      const phrase = speed.mcPhrase(chip.days, new Date());
+      b.setAttribute("aria-pressed", fillMcPhrase === phrase ? "true" : "false");
+      b.addEventListener("click", () => applyMcChip(chip));
+      mc.appendChild(b);
+    });
+  }
+  renderQuickPicks();
+}
+
+function toggleSnippet(text) {
+  const at = fillSnippets.indexOf(text);
+  if (at === -1) fillSnippets.push(text);
+  else fillSnippets.splice(at, 1);
+  renderFillTools();
+  if (fillDirty && fillPreview) {
+    const speed = speedApi();
+    fillPreview.value = at === -1 && speed ? speed.insertSnippet(fillPreview.value, text) : generatedFillText();
+    if (at !== -1) fillDirty = fillPreview.value !== generatedFillText();
+    refreshChangeSummary();
+    return;
+  }
+  onFillControlChange();
+}
+
+function applyMcChip(chip) {
+  const speed = speedApi();
+  const api = fillApi();
+  if (!speed || !api || !fillParsed) return;
+  const phrase = speed.mcPhrase(chip.days, new Date());
+  fillMcPhrase = fillMcPhrase === phrase ? "" : phrase;
+  if (fillMcPhrase) {
+    fillParsed.lines.forEach((line) => {
+      if (line.type !== "item") return;
+      if (!/\b(?:MC|medical certificate|sick leave)\b/i.test(line.body || "")) return;
+      const fields = (line.segments || []).filter((seg) => seg.type === "field");
+      const df = fields.find((f) => f.kind === "duration") ||
+        fields.find((f) => f.kind === "number" && /day/i.test(f.label || "")) ||
+        fields.find((f) => f.kind === "number");
+      if (!df) return;
+      const value = df.kind === "duration" ? speed.durationChipValue(chip.id, df.durationUnit) : String(chip.days);
+      if (value) api.setFieldValue(fillParsed, fillState, df.id, value);
+    });
+  }
+  renderFillFields();
+  renderFillTools();
+  onFillControlChange();
+}
+
+function renderQuickPicks() {
+  const host = document.getElementById("fillQuickPicks");
+  const speed = speedApi();
+  const api = fillApi();
+  if (!host || !speed || !api || !fillParsed) return;
+  const plain = api.renderTemplate(fillParsed, fillState);
+  const choiceRaws = new Set(fillParsed.lines.filter((line) => line.type === "choice").map((line) => String(line.raw).trim()));
+  const picks = speed.scanQuickPicks(plain).filter((pick) => {
+    const line = plain.split("\n").find((row) => row.includes(pick.raw));
+    return !(line && choiceRaws.has(line.trim()));
+  });
+  host.innerHTML = "";
+  if (!picks.length) {
+    host.classList.add("hidden");
+    return;
+  }
+  host.classList.remove("hidden");
+  const seen = {};
+  picks.forEach((pick) => {
+    const nth = seen[pick.raw] || 0;
+    seen[pick.raw] = nth + 1;
+    const group = document.createElement("div");
+    group.className = "fill-quick-row";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", pick.raw);
+    pick.options.forEach((opt) => {
+      const sel = fillQuickSel.find((s) => s.raw === pick.raw && (s.nth || 0) === nth);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fill-quick-chip";
+      b.textContent = opt;
+      b.setAttribute("aria-pressed", sel && String(sel.choice).toLowerCase() === opt.toLowerCase() ? "true" : "false");
+      b.addEventListener("click", () => {
+        const current = fillQuickSel.find((s) => s.raw === pick.raw && (s.nth || 0) === nth);
+        fillQuickSel = fillQuickSel.filter((s) => !(s.raw === pick.raw && (s.nth || 0) === nth));
+        if (!current || String(current.choice).toLowerCase() !== opt.toLowerCase()) {
+          fillQuickSel.push({ raw: pick.raw, nth, choice: opt });
+        }
+        renderQuickPicks();
+        onFillControlChange();
+      });
+      group.appendChild(b);
+    });
+    host.appendChild(group);
+  });
+}
+
+function closeAddComplaint() {
+  const pop = document.getElementById("addComplaintPop");
+  if (!pop) return;
+  pop.classList.add("hidden");
+  pop.setAttribute("hidden", "");
+}
+
+function toggleAddComplaint() {
+  const pop = document.getElementById("addComplaintPop");
+  const input = document.getElementById("addComplaintInput");
+  if (!pop || !input) return;
+  if (pop.hasAttribute("hidden")) {
+    pop.classList.remove("hidden");
+    pop.removeAttribute("hidden");
+    input.value = "";
+    renderComplaintHits("");
+    input.focus();
+  } else {
+    closeAddComplaint();
+  }
+}
+
+function renderComplaintHits(q) {
+  const box = document.getElementById("addComplaintResults");
+  const speed = speedApi();
+  if (!box || !speed) return;
+  const list = activeData().templates.filter((t) => !activeTemplate || t.id !== activeTemplate.id);
+  const hits = q.trim() ? speed.searchTemplates(list, q).slice(0, 6) : [];
+  box.innerHTML = "";
+  hits.forEach((hit) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "complaint-hit";
+    btn.textContent = hit.template.title;
+    btn.addEventListener("click", () => applyComplaint(hit.template));
+    box.appendChild(btn);
+  });
+}
+
+function applyComplaint(template) {
+  const speed = speedApi();
+  const api = fillApi();
+  const msg = document.getElementById("addComplaintMsg");
+  if (!speed || !api || !template) return;
+  const block = speed.relevantSections(template.body, template.title, api);
+  const merged = speed.appendComplaint(fillPreview ? fillPreview.value : "", block);
+  if (!merged.added) {
+    if (msg) msg.textContent = merged.reason === "already-in-note" ? "Already in this note." : "Nothing to add from that template.";
+    return;
+  }
+  fillAppendices.push(block);
+  if (fillDirty && fillPreview) fillPreview.value = merged.note;
+  else syncFillPreview();
+  refreshChangeSummary();
+  if (msg) msg.textContent = "Added " + template.title;
+  closeAddComplaint();
+}
+
+function noteIsPristine() {
+  if (!filling || !fillPreview) return true;
+  return !fillDirty && !fillAppendices.length && !fillSnippets.length && !fillMcPhrase && !fillQuickSel.length && !fillDictChanges.length && fillPreview.value === fillBaseline;
+}
+
+function resetFillAll() {
+  const api = fillApi();
+  if (!api || !activeTemplate) return;
+  clearFillExtras();
+  fillDirty = false;
+  fillParsed = api.parseTemplate(activeTemplate.body);
+  fillState = api.defaultState(fillParsed);
+  fillBaseline = api.renderTemplate(fillParsed, fillState);
+  resetDictate();
+  renderFillFields();
+  renderFillTools();
+  syncFillPreview();
+}
+
+function focusSearch() {
+  if (editing || view === "add") return;
+  if (view !== "list") {
+    if (!confirmDiscardIfEditing()) return;
+    view = "list";
+    activeTemplate = null;
+    closeFill({ silent: true });
+    render();
+  }
+  const input = searchBoxes[0].input;
+  if (!input) return;
+  input.focus();
+  if (typeof input.select === "function") input.select();
+}
+
+function moveActiveRow(delta) {
+  const rows = listRows.querySelectorAll("button.row");
+  if (!rows.length) return;
+  listActiveIndex = (listActiveIndex + delta + rows.length) % rows.length;
+  markActiveRow();
+  const row = rows[listActiveIndex];
+  if (row && typeof row.scrollIntoView === "function") {
+    try { row.scrollIntoView({ block: "nearest" }); } catch (err) { /* old browsers */ }
+  }
+}
+
+function onGlobalKey(e) {
+  const meta = e.metaKey || e.ctrlKey;
+  const tag = document.activeElement && document.activeElement.tagName;
+  const focused = document.activeElement;
+  const hiddenFocus = focused && (focused.closest(".hidden") || focused.closest("[hidden]"));
+  const typing = !hiddenFocus && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT");
+  if (meta && e.key === "Enter") {
+    e.preventDefault();
+    if (filling) handleFillCopy();
+    else handleCopy();
+    return;
+  }
+  if (meta && (e.key === "k" || e.key === "K")) {
+    e.preventDefault();
+    focusSearch();
+    return;
+  }
+  if (e.key === "/" && !typing && !meta && !e.altKey) {
+    e.preventDefault();
+    focusSearch();
+    return;
+  }
+  if (e.key === "Escape") {
+    if (editReviewing) {
+      hideEditDiff();
+      return;
+    }
+    const pop = document.getElementById("addComplaintPop");
+    if (pop && !pop.hasAttribute("hidden")) {
+      closeAddComplaint();
+      return;
+    }
+    if (filling && !noteIsPristine()) {
+      e.preventDefault();
+      resetFillAll();
+      return;
+    }
+    if (filling) {
+      closeFill();
+      return;
+    }
+    if (view === "detail" || view === "add") {
+      if (view === "add") closeAddView();
+      else closeDetail();
+      return;
+    }
+    if (query || activeCategory) {
+      activeCategory = null;
+      setQuery("");
+    }
+    return;
+  }
+  if (view !== "list") return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (tag === "TEXTAREA" || tag === "SELECT") return;
+    e.preventDefault();
+    moveActiveRow(e.key === "ArrowDown" ? 1 : -1);
+  } else if (e.key === "Enter" && !meta && tag !== "BUTTON") {
+    const row = listRows.querySelector("button.row.is-active");
+    if (row) {
+      e.preventDefault();
+      row.click();
+    }
+  }
+}
+
 function bindEvents() {
   modeToggle.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchMode(btn.dataset.mode));
@@ -1176,7 +1824,11 @@ function bindEvents() {
   });
   editBtn.addEventListener("click", enterEdit);
   cancelEditBtn.addEventListener("click", cancelEdit);
-  saveEditBtn.addEventListener("click", saveEdit);
+  if (undoEditBtn) undoEditBtn.addEventListener("click", undoEditDraft);
+  saveEditBtn.addEventListener("click", reviewEdit);
+  if (editDiffBack) editDiffBack.addEventListener("click", hideEditDiff);
+  if (editDiffConfirm) editDiffConfirm.addEventListener("click", saveEdit);
+  if (undoSaveBtn) undoSaveBtn.addEventListener("click", undoSavedEdit);
 
   addTemplateBtn.addEventListener("click", openAddTemplate);
   addBackBtn.addEventListener("click", closeAddView);
@@ -1192,6 +1844,11 @@ function bindEvents() {
   if (fillDictateUndo) fillDictateUndo.addEventListener("click", undoFillDictation);
   fillCopyBtn.addEventListener("click", handleFillCopy);
   fillPreview.addEventListener("input", onFillPreviewInput);
+  const addComplaintBtn = document.getElementById("addComplaintBtn");
+  const addComplaintInput = document.getElementById("addComplaintInput");
+  if (addComplaintBtn) addComplaintBtn.addEventListener("click", toggleAddComplaint);
+  if (addComplaintInput) addComplaintInput.addEventListener("input", () => renderComplaintHits(addComplaintInput.value));
+  document.addEventListener("keydown", onGlobalKey);
   bindFillResize();
   if (fillWideQuery.addEventListener) {
     fillWideQuery.addEventListener("change", renderFillChrome);
@@ -1205,6 +1862,7 @@ async function loadMode(key) {
   const bucket = data[key];
   const remote = await SupaSync.pullState(cfg.app);
   if (remote && Array.isArray(remote.state && remote.state.templates)) {
+    bucket.fromCache = false;
     bucket.templates = remote.state.templates;
     bucket.updatedAt = remote.updatedAt;
     bucket.starredIds = new Set(Array.isArray(remote.state.starred) ? remote.state.starred : []);
@@ -1212,6 +1870,7 @@ async function loadMode(key) {
     localStorage.setItem(cfg.updatedAtKey, bucket.updatedAt || "");
     localStorage.setItem(cfg.starredKey, JSON.stringify(Array.from(bucket.starredIds)));
   } else {
+    bucket.fromCache = true;
     try {
       bucket.templates = JSON.parse(localStorage.getItem(cfg.dataKey) || "[]");
     } catch (err) {

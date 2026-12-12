@@ -1894,13 +1894,13 @@
     { id: "chills", say: ["chills?", "rigou?rs?", "shivering", "cold sweat"], line: /\bchills?|\brigou?rs?/i },
     { id: "cough", say: ["cough(?:ing)?", "coughs"], line: /\bcough/i },
     { id: "phlegm", say: ["phlegm", "sputum", "kahak", "chesty cough", "productive cough"], absent: ["dry cough", "no phlegm cough"], line: /phlegm|sputum|productive/i, inverseLine: /^\s*dry(?:\s+cough)?\s*\.?\s*$/i },
-    { id: "soreThroat", say: ["sore throat", "throat (?:pain|painful|sore|itchy|itch|scratchy)", "itchy throat", "painful throat", "pain(?:ful)? (?:on|when) swallow(?:ing)?"], line: /sore throat|\bST\b|throat pain|odynophagia/ },
+    { id: "soreThroat", say: ["sore throat", "sorethroat", "throat (?:pain|painful|sore|itchy|itch|scratchy)", "itchy throat", "painful throat", "pain(?:ful)? (?:on|when) swallow(?:ing)?"], line: /sore throat|sorethroat|\bST\b|throat pain|odynophagia/ },
     { id: "runnyNose", say: ["runny nose", "running nose", "rhinorrh?o?ea", "nose running", "flu", "nasal discharge", "sniffles?"], line: /runny nose|rhinorrh|\bRN\b|nasal discharge/ },
-    { id: "blockedNose", say: ["blocked nose", "stuffy nose", "nose blocked", "nasal congestion", "congested nose"], line: /blocked nose|nasal congestion|stuffy nose|\bBN\b/ },
+    { id: "blockedNose", say: ["blocked nose", "stuffy nose", "nose blocked", "nose block", "nasal congestion", "congested nose"], line: /blocked nose|nose block|nasal congestion|stuffy nose|\bBN\b/ },
     { id: "nausea", say: ["nausea", "nauseous", "nauseated", "want to vomit", "feel like vomiting", "feel like vomit"], line: /nause/i },
     { id: "vomiting", say: ["vomit(?:ing|ed|s)?", "threw up", "throw(?:ing)? up", "throwing up", "puk(?:e|ed|ing)"], line: /vomit/i },
     { id: "diarrhoea", say: ["diarrh?o?ea", "lao sai", "lau sai", "laosai", "lausai", "lao sigh", "lau sigh", "lousy sai", "lousy(?=\\s+(?:\\d|since|for|x\\b|times?|stool))", "loose stools?", "loose motions?", "watery stools?", "stomach run(?:ning)?", "running stomach", "runny stools?"], line: /diarrh|loose stool|watery stool/i },
-    { id: "abdoPain", say: ["abd(?:o|ominal)? pain", "abdominal discomfort", "tummy (?:pain|ache|painful|discomfort)", "stomach (?:pain|ache|painful|discomfort|cramps?)", "stomachache", "tummyache", "stomach jialat", "stomach not (?:ok|good|comfortable)", "epigastric pain", "belly pain", "cramps?"], line: /abd(?:o|omen|ominal)?\.? (?:pain|discomfort)|abdominal discomfort|tummy|stomach pain|epigastric pain|central abdominal/i },
+    { id: "abdoPain", say: ["abd(?:o|ominal)? pain", "abdominal discomfort", "tummy (?:pain|ache|painful|discomfort)", "stomach (?:pain|ache|painful|discomfort|cramps?)", "stomachache", "tummyache", "stomach jialat", "tummy jialat", "gastric pain", "stomach not (?:ok|good|comfortable)", "epigastric pain", "belly pain", "cramps?"], line: /abd(?:o|omen|ominal)?\.? (?:pain|discomfort)|abdominal discomfort|tummy|stomach pain|epigastric pain|central abdominal|gastric pain/i },
     { id: "bloodStool", say: ["blood in (?:the )?stools?", "bloody stools?", "bloody diarrh?o?ea", "pr bleed(?:ing)?", "blood when (?:pass|passing) motion", "black stools?", "melaena", "melena"], line: /\bPR bleed|blood in stool|bloody stool|haematochezia|hematochezia|mela?ena/i },
     { id: "headache", say: ["headaches?", "head pain", "head (?:very )?pain"], line: /headache/i },
     { id: "giddiness", say: ["giddy", "giddiness", "dizzy", "dizziness", "head spin(?:ning)?", "head pusing", "pusing", "lightheaded", "light headed"], line: /giddi|dizz/i },
@@ -1914,9 +1914,13 @@
     { id: "insomnia", say: ["cannot sleep", "can't sleep", "cant sleep", "insomnia", "trouble sleeping", "poor sleep", "not sleeping"], absent: ["sleeping (?:well|ok|okay|fine)", "can sleep"], line: /insomnia|\bsleep/i, inverseLine: /sleeping well|sleep (?:ok|well|normal)/i },
     { id: "fatigue", say: ["tired(?:ness)?", "lethargic", "lethargy", "fatigue", "no energy", "weak(?:ness)?"], line: /lethargy|lethargic|fatigue|tired/i },
     { id: "constipation", say: ["constipat(?:ed|ion)", "cannot pass motion", "can't pass motion", "hard stools?"], line: /constipat/i },
-    { id: "dysuria", say: ["dysuria", "pain(?:ful)? (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "burning (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "pain passing urine"], line: /dysuria/i },
+    { id: "dysuria", say: ["dysuria", "pain(?:ful)? (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "burning (?:when|on) (?:pee|peeing|urinat(?:e|ing))", "pain passing urine", "pee pain", "pain pee", "urine pain", "uti", "urine infection"], line: /dysuria|\buti\b|urinary tract infection|cystitis/i },
     { id: "wheeze", say: ["wheez(?:e|y|ing)"], line: /wheez/i },
     { id: "earPain", say: ["ear (?:pain|ache|painful)", "earache"], line: /ear pain|otalgia|earache/i },
+    { id: "heartburn", say: ["heartburn", "acid reflux", "gord", "gerd", "reflux"], line: /heartburn|acid reflux|\bGORD\b|\bGERD\b|\breflux\b|dyspepsia/i },
+    { id: "gout", say: ["gout", "gouty", "podagra", "big toe pain"], line: /\bgout(?:y)?\b|podagra/i },
+    { id: "eczema", say: ["eczema", "atopic dermatitis"], line: /eczema|atopic dermatitis/i },
+    { id: "urineFreq", say: ["urinary frequency", "peeing often", "peeing a lot", "urine many times", "passing urine often"], line: /urinary frequency|frequency of urine|peeing often/i },
   ];
   for (const c of CONCEPTS) {
     c.sayRe = new RegExp("\\b(?:" + c.say.join("|") + ")\\b", "g");
@@ -2003,6 +2007,16 @@
     return null;
   }
 
+  // "MC for 2 days", "2 days MC", "medical certificate 2", "mc 2".
+  function parseMcDays(text) {
+    const t = String(text || "");
+    let m = t.match(/\b(?:mc|medical certificate|sick leave)\s*(?:for|of|x)?\s*(\d+)\s*(?:days?|d)?\b/);
+    if (m) return m[1];
+    m = t.match(/\b(\d+)\s*(?:days?|d)\s*(?:of\s+)?(?:mc|medical certificate|sick leave)\b/);
+    if (m) return m[1];
+    return null;
+  }
+
   function durationFor(unit, dur) {
     if (!dur) return null;
     const days = dur.unit === "d" ? dur.n : dur.unit === "w" ? dur.n * 7 : dur.n * 30;
@@ -2033,9 +2047,13 @@
     }
     m = t.match(/\b(?:bp|blood pressure)\s*(?:is|was|of|:)?\s*(\d{2,3})\s*\/\s*(\d{2,3})\b/);
     if (m) v.bp = m[1] + "/" + m[2];
+    if (!v.bp) {
+      m = t.match(/\b(?:bp|blood pressure)\s*(?:is|was|of|:)?\s*(\d{2,3})\s+(\d{2,3})\b/);
+      if (m && Number(m[1]) >= 60 && Number(m[1]) <= 260 && Number(m[2]) >= 30 && Number(m[2]) <= 160) v.bp = m[1] + "/" + m[2];
+    }
     m = t.match(/\b(?:hr|heart rate|pulse(?: rate)?)\s*(?:is|was|of|:)?\s*(\d{2,3})\b/);
     if (m) v.hr = m[1];
-    m = t.match(/\b(?:spo2|sp o2|sats?|saturation|oxygen(?: level)?|o2)\s*(?:is|was|of|:)?\s*(\d{2,3})\s*%?/);
+    m = t.match(/\b(?:spo2|sp o2|o2 sat|oxygen sat|sats?|saturation|oxygen(?: level)?|o2)\s*(?:is|was|of|:)?\s*(\d{2,3})\s*%?/);
     if (m && Number(m[1]) <= 100) v.spo2 = m[1];
     m = t.match(/\b(?:rr|resp(?:iratory)? rate)\s*(?:is|was|of|:)?\s*(\d{1,2})\b/);
     if (m) v.rr = m[1];
@@ -2092,6 +2110,7 @@
     [/\b(?:four times (?:a|per) day|4 times (?:a|per) day|qds|qid|4 times daily)\b/, "QDS"],
     [/\b(?:three times (?:a|per) day|3 times (?:a|per) day|tds|tid|3 times daily)\b/, "TDS"],
     [/\b(?:twice (?:a|per) day|2 times (?:a|per) day|two times (?:a|per) day|twice daily|bd|bid|2 times daily|morning and night)\b/, "BD"],
+    [/\bnocte\b/, "nocte"],
     [/\b(?:at night|every night|night time|nighttime|before (?:bed|sleep)|bedtime|nightly|on)\b/, "ON"],
     [/\b(?:in the morning|every morning|om)\b/, "OM"],
     [/\b(?:once (?:a|per) day|1 time (?:a|per) day|once daily|daily|every day|od)\b/, "OD"],
@@ -2812,7 +2831,8 @@
           const days = after.match(/\bfor\s+(\d+)\s*(days?|weeks?)\b/);
           if (days) {
             const df2 = fields.find((f) => f.kind === "number" && /^(?:x\s+)?days?$/i.test(f.label || "") && /^d/.test(days[2])) ||
-              fields.find((f) => f.kind === "number" && /^(?:x\s+)?weeks?$/i.test(f.label || "") && /^w/.test(days[2]));
+              fields.find((f) => f.kind === "number" && /^(?:x\s+)?weeks?$/i.test(f.label || "") && /^w/.test(days[2])) ||
+              (/^d/.test(days[2]) ? fields.find((f) => f.kind === "number" && /^x$/i.test(f.label || "")) : null);
             if (df2) setValue(line, df2, days[1], "medication days");
           }
           setIncluded(line, true, "medication mentioned");
@@ -2936,6 +2956,26 @@
       if (concept === "fever") {
         const tf = fields.find((f) => /^tmax$/i.test(f.label || ""));
         if (tf && (vitals.tmax || vitals.temp)) setValue(line, tf, vitals.tmax || vitals.temp, "Tmax");
+      }
+    }
+
+    const mcDays = parseMcDays(parseText);
+    if (mcDays) {
+      for (const line of parsed.lines) {
+        if (line.type !== "item" || line.fixed) continue;
+        if (!/\b(?:MC|medical certificate|sick leave)\b/i.test(line.body || "")) continue;
+        const fields = fieldsOf(line);
+        const df = fields.find((f) => f.kind === "duration") ||
+          fields.find((f) => f.kind === "number" && /day/i.test(f.label || "")) ||
+          fields.find((f) => f.kind === "number");
+        if (!df) {
+          if (next.included[line.id] === false) setIncluded(line, true, "MC days");
+          continue;
+        }
+        const v = df.kind === "duration" ? durationFor(df.durationUnit, { n: Number(mcDays), unit: "d" }) : mcDays;
+        if (!v) continue;
+        setValue(line, df, v, "MC days");
+        if (next.included[line.id] === false) setIncluded(line, true, "MC days");
       }
     }
 

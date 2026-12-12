@@ -131,8 +131,22 @@ without the user needing to re-explain anything — read this first.
   above it; at 900px and up it's a side panel. The sheet lives inside
   the templates-app iframe, which already ends above clinic/'s tab
   bar, and cannot cover the floating teleconsult tracker (parent
-  document / PiP, z-index 1000). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/fill-panel.e2e.cjs`.
+  document / PiP, z-index 1000). Search understands clinical shorthand
+  (`URTI`, `AGE`, `UTI`, `HLD`, `DM`, `HTN`, `GORD`, eczema, gout, `MC`,
+  memo, referral) plus acronyms and close spellings. `/` or Ctrl/Cmd+K
+  focuses search; arrows and Enter open a result; Ctrl/Cmd+Enter copies
+  the filled note; Esc resets a dirty note, then closes the panel.
+  Fill note adds duration chips (`1d` `2d` `3d` `1w`), inclusive
+  Singapore MC dates (UTC+8), pick-one chips for `mild / moderate /
+  severe` and similar, safety-net / fit-for-work / NKDA snippets, and
+  "Add complaint" which appends another template's history and plan
+  without clearing what is already filled. Dictation stays on this
+  device: each changed field has its own Undo, and Undo all restores
+  the note from before that fill. Editing a template shows a line diff
+  before anything is written to the live Google Doc, with Undo for the
+  draft and one Undo save after a successful write. Recent template ids
+  and the offline copy stay in localStorage only. Tests: `node --test
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/fill-panel.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
   the OS via `prefers-color-scheme` rather than a fixed palette, unlike
   the other apps — this one gets opened at all hours.

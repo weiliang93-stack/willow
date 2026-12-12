@@ -6,7 +6,7 @@
   <title>Willow — Consult Templates</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205c">
+  <link rel="stylesheet" href="style.css?v=20261212a">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -30,7 +30,8 @@
           <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
           <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
-        <input id="searchInput" type="text" placeholder="Search conditions…" autocomplete="off">
+        <input id="searchInput" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off" aria-keyshortcuts="/ Control+K Meta+K">
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
         <button id="clearSearchBtn" class="clear-search-btn hidden" type="button" aria-label="Clear search">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
             <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
@@ -51,7 +52,7 @@
             <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
             <line x1="16.3" y1="16.3" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
-          <input id="searchInputBottom" type="text" placeholder="Search conditions…" autocomplete="off">
+          <input id="searchInputBottom" type="text" placeholder="Search, or URTI, AGE, MC…" autocomplete="off">
           <button id="clearSearchBtnBottom" class="clear-search-btn hidden" type="button" aria-label="Clear search">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
               <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
@@ -63,6 +64,10 @@
     </div>
 
     <div id="detailView" class="detail-view hidden">
+      <div id="editUndoBanner" class="edit-undo-banner hidden" hidden>
+        <span>Saved to the doc.</span>
+        <button id="undoSaveBtn" type="button">Undo save</button>
+      </div>
       <div class="detail-header">
         <div class="detail-header-top">
           <button id="backBtn" class="back-btn" type="button">
@@ -106,6 +111,14 @@
         <div id="detailBody" class="detail-body"></div>
         <textarea id="detailBodyEdit" class="detail-body-edit hidden"></textarea>
         <div id="editError" class="edit-error hidden"></div>
+        <div id="editDiff" class="edit-diff hidden" hidden>
+          <div class="edit-diff-head">Review before saving to the live doc</div>
+          <div id="editDiffBody" class="edit-diff-body"></div>
+          <div class="edit-diff-actions">
+            <button id="editDiffBack" class="cancel-edit-btn" type="button">Back</button>
+            <button id="editDiffConfirm" class="save-edit-btn" type="button">Save to doc</button>
+          </div>
+        </div>
       </div>
       <div id="copyBar" class="copy-bar">
         <button id="copyBtn" class="copy-btn" type="button">
@@ -117,8 +130,9 @@
         </button>
       </div>
       <div id="editBar" class="edit-bar hidden">
+        <button id="undoEditBtn" class="cancel-edit-btn" type="button">Undo</button>
         <button id="cancelEditBtn" class="cancel-edit-btn" type="button">Cancel</button>
-        <button id="saveEditBtn" class="save-edit-btn" type="button">Save to doc</button>
+        <button id="saveEditBtn" class="save-edit-btn" type="button">Review changes</button>
       </div>
       <div id="fillPanel" class="fill-panel hidden" hidden>
         <button id="fillHandle" class="fill-handle" type="button" aria-label="Drag to resize the note panel"></button>
@@ -146,11 +160,28 @@
             <div class="fill-dictate-actions">
               <button id="fillDictateApply" type="button" class="fill-dictate-btn fill-dictate-primary">Fill from dictation</button>
               <button id="fillDictateClear" type="button" class="fill-dictate-btn">Clear</button>
-              <button id="fillDictateUndo" type="button" class="fill-dictate-btn hidden">Undo</button>
+              <button id="fillDictateUndo" type="button" class="fill-dictate-btn hidden">Undo all</button>
             </div>
             <p id="fillDictateSummary" class="fill-dictate-summary" aria-live="polite"></p>
+            <div id="fillDictateChanges" class="dictate-changes hidden"></div>
           </section>
+          <div id="fillTools" class="fill-tools">
+            <div id="fillSnippetRow" class="fill-quick-row"></div>
+            <div id="fillMcRow" class="fill-quick-row"></div>
+            <div id="fillQuickPicks" class="fill-quick-picks hidden"></div>
+            <div class="fill-complaint">
+              <button id="addComplaintBtn" type="button" class="fill-quick-chip">Add complaint</button>
+              <div id="addComplaintPop" class="add-complaint hidden" hidden>
+                <input id="addComplaintInput" type="text" placeholder="Second template, e.g. refill" autocomplete="off" spellcheck="false" aria-label="Search a second template">
+                <div id="addComplaintResults"></div>
+                <p id="addComplaintMsg" class="fill-dictate-summary"></p>
+              </div>
+            </div>
+          </div>
           <div id="fillFields" class="fill-fields"></div>
+        </div>
+        <div class="fill-preview-dock">
+          <div id="fillChangeSummary" class="fill-change-summary" aria-live="polite"></div>
           <label class="fill-preview-label" for="fillPreview">Note preview</label>
           <textarea id="fillPreview" class="fill-preview" spellcheck="false"></textarea>
           <button id="fillResetBtn" class="fill-reset-btn hidden" type="button">Reset note from ticks</button>
@@ -198,7 +229,8 @@
   <script src="../shared/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="../shared/supabase-sync.js"></script>
-  <script src="template-fill.js?v=20261205c"></script>
-  <script src="script.js?v=20261205c"></script>
+  <script src="template-fill.js?v=20261212a"></script>
+  <script src="consult-speed.js?v=20261212a"></script>
+  <script src="script.js?v=20261212a"></script>
 </body>
 </html>

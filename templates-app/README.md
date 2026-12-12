@@ -250,8 +250,67 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/fill-panel.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
 at phone width and a wide viewport, using fictional templates only.
+
+## Search and keys
+
+The list matches titles, acronyms (`URTI` for upper respiratory tract
+infection), close spellings, and the shorthand a GP types: URTI, AGE,
+UTI, HLD, DM, HTN, GORD, eczema, gout, MC, memo, referral.
+
+- `/` or Ctrl/Cmd+K focuses search
+- Up/Down moves through the results, Enter opens one
+- Ctrl/Cmd+Enter copies the filled note (or the raw template if Fill
+  note is closed)
+- Esc resets a note you have started, then closes the panel; on the
+  list it clears the search
+
+Starred templates stay above the categories. Recent ones (the last
+eight opened, ids only) sit under them. If the server cannot be
+reached, the list says it is showing the saved copy.
+
+## Speed tools in Fill note
+
+Above the fields:
+
+- **1d / 2d / 3d / 1w** on each duration blank (`x ___/7` takes 1, 2, 3
+  or 7; a `/52` blank takes 1w as 1).
+- **MC** chips write an inclusive Singapore date (UTC+8). Two days
+  starting 12 Dec 2026 is `2 days MC from 12 Dec 2026 to 13 Dec 2026`.
+  One day is `1 day MC on 12 Dec 2026`. The same tap fills an MC
+  number already in the template.
+- **Safety-net, Fit for work, Fit for school, NKDA, No PMHx** insert
+  that line once.
+- **Pick one** for a whole line of `mild / moderate / severe`,
+  `clear / turbid / cloudy`, or `L / R / bilateral`. Tap again to
+  restore the original slash line. The same words inside a sentence
+  get their own chips.
+- **Add complaint** appends another template's history and plan
+  (not the exam, impression, advice, or the fixed teleconsult lines)
+  under that template's title. Lines already in the note are not
+  copied again, and filled fields stay.
+
+The preview dock under the fields says when the note still matches
+the template, and lists up to four lines that differ. On a wide
+screen it stays at the bottom of the side panel, above Copy note.
+
+## Dictate
+
+Unchanged privacy: matching is plain JavaScript in the page, with no
+network call and no save. After Fill from dictation, each changed
+field has an Undo button; Undo all puts every field back. The matcher
+also hears MC days (`MC for 2 days`, `2 days MC`), blood pressure
+spoken as `128 76` as well as `128 over 76`, `nocte`, and a few more
+local phrases (UTI, gout, eczema, heartburn / GORD, nose block,
+gastric pain).
+
+## Editing a template
+
+**Review changes** shows a line diff against the text you opened.
+Nothing is sent to the Google Doc until **Save to doc**. **Undo**
+restores the draft. After a successful save, **Undo save** writes the
+previous body back once.
