@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261212c";
+const APP_VERSION = "20261212d";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -667,7 +667,7 @@ function agendaCard(events, day) {
 }
 
 const EDIT_REQUEST_NOTE =
-  "Tap a calendar event to request a change. Willow applies requests to Google Calendar — Wei Liang's, Zhen Ling's or the Family calendar — usually at the next morning sync.";
+  "Tap a calendar event to request a change. Willow applies requests to Google Calendar — Wei Liang's, Zhen Ling's or the Family calendar — usually within ~10 minutes.";
 
 function editRequestsHtml() {
   const view = L.editRequestsView(state);
@@ -681,8 +681,9 @@ function editRequestsHtml() {
     )
     .join("");
   const recent = view.recent
+    .filter((request) => request.status === "failed")
     .map((request) =>
-      row(request, `<span class="pill ${request.status === "applied" ? "family" : "bill"}">${request.status === "applied" ? "Applied" : "Couldn't apply"}</span>`)
+      row(request, `<span class="pill bill">Couldn't apply</span>`)
     )
     .join("");
   const body = pending || recent
@@ -1066,8 +1067,6 @@ function renderCalendar(day) {
     ${toggle}
     ${body}
     ${editRequestsHtml()}
-    ${sectionHead("Trips", '<span class="aside">Plan, stays &amp; flights</span>')}
-    <button type="button" class="card trips-link" data-action="goto-trips"><span class="date-title">Open the Trips tab<small>Itineraries, stays, flights and the trip checklist</small></span></button>
     ${sectionHead("Key dates", "", plusButton("keyDate"))}
     ${dateCard(soon) || '<div class="card empty-card">Nothing further in the next year.</div>'}
     ${far.length ? `${sectionHead("Further ahead", "")}${dateCard(far)}` : ""}`;
@@ -2521,7 +2520,7 @@ function onEditorSubmit(event) {
       L.addEditRequest(draft, built.request);
     });
     document.getElementById("editor").close();
-    flash("Saved — Willow will apply it, usually at the next morning sync.");
+    flash("Saved — Willow will apply it, usually within ~10 minutes.");
     return;
   }
   if (mode === "trip" || mode === "tripstay" || mode === "tripflight" || mode === "tripplan") {

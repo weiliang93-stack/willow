@@ -483,7 +483,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261212c/);
+  assert.match(html, /script\.js\?v=20261212d/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2055,7 +2055,7 @@ test("Trips tab: nav order, Kids has no trip section, home/calendar link through
   const home = src.slice(src.indexOf("function renderHome"), src.indexOf("function tripsHtml"));
   assert.match(home, /class="hero hero-trip" data-action="goto-trips"/);
   const calendar = src.slice(src.indexOf("function renderCalendar"), src.indexOf("function familyWindowCovers"));
-  assert.match(calendar, /data-action="goto-trips"/);
+  assert.equal(calendar.includes("Open the Trips tab"), false);
   assert.equal(calendar.includes("tripsHtml(day"), false);
   assert.match(src, /item\.source === "trip" && item\.tripId\) return `<button[^`]*data-action="goto-trips"/);
 });
