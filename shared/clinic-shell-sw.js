@@ -3,7 +3,7 @@
    caches deleted on activate. API and CDN calls are network-first and
    fall through on failure so the page can use its existing localStorage
    copy. personal-hub and family-hub are not cached and not rewritten. */
-const VERSION = "20261212g";
+const VERSION = "20261213";
 const CACHE = "willow-clinic-shell-" + VERSION;
 
 function isApi(url) {
@@ -48,6 +48,7 @@ function precache() {
       "manifest.webmanifest",
       "../shared/supabase-config.js",
       "../shared/supabase-sync.js",
+      "../shared/clinic-icon-180.png",
       "../shared/clinic-icon-192.png",
     ];
   }
@@ -63,6 +64,7 @@ function precache() {
     "../templates-app/consult-tools.js?v=20261212b",
     "../shared/supabase-config.js",
     "../shared/supabase-sync.js",
+    "../shared/clinic-icon-180.png",
     "../shared/clinic-icon-192.png",
   ];
 }
