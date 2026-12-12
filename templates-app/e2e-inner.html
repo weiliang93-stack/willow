@@ -6,7 +6,7 @@
   <title>Templates e2e inner</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212a">
+  <link rel="stylesheet" href="style.css?v=20261212b">
 </head>
 <body>
   <div id="authGate" class="auth-gate"></div>
@@ -416,9 +416,13 @@
     window.addEventListener("error", function (e) { window.__jsErrors.push(String(e.message || "error")); });
     window.addEventListener("unhandledrejection", function (e) { window.__jsErrors.push(String(e.reason)); });
   </script>
-  <script src="template-fill.js?v=20261212a"></script>
-  <script src="consult-speed.js?v=20261212a"></script>
-  <script src="script.js?v=20261212a"></script>
+  <script src="template-fill.js?v=20261212b"></script>
+  <script src="consult-speed.js?v=20261212b"></script>
+  <script src="paeds-dose.js?v=20261212b"></script>
+  <script src="clinical-scores.js?v=20261212b"></script>
+  <script src="consult-tools.js?v=20261212b"></script>
+  <script src="phase2-ui.js?v=20261212b"></script>
+  <script src="script.js?v=20261212b"></script>
   <script>
     window.runFillE2E = async function (which, scenario) {
       function q(sel, root) { return (root || document).querySelector(sel); }
@@ -454,6 +458,12 @@
       if (!fillBtn) return { error: "no fill button" };
       fillBtn.click();
       await new Promise((r) => setTimeout(r, 50));
+      if (scenario === "phase2") {
+        return {
+          fillOpen: !!(q("#fillPanel") && !q("#fillPanel").hasAttribute("hidden")),
+          jsErrors: (window.__jsErrors || []).slice(),
+        };
+      }
       if (scenario === "speed") {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms || 30));
         const pv = () => q("#fillPreview").value;

@@ -250,7 +250,7 @@ instead: the matcher works the same on typed text.
 ### Tests
 
 ```bash
-node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/fill-panel.e2e.cjs
+node --test templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs
 ```
 
 The e2e test opens a mock Clinic shell (tab bar + dummy float tracker)
@@ -297,6 +297,46 @@ Above the fields:
 The preview dock under the fields says when the note still matches
 the template, and lists up to four lines that differ. On a wide
 screen it stays at the bottom of the side panel, above Copy note.
+
+## Paeds dose, scores, snippets, referral
+
+These stay in the browser. They do not call an API, and they do not
+store a name, NRIC, phone number, or date of birth.
+
+- **Paeds dose** — weight in kg (1–120) and an optional age. Paracetamol,
+  ibuprofen, cetirizine, amoxicillin (standard or high-dose AOM),
+  Augmentin, and prednisolone, with the adult max applied before the
+  volume is rounded to the nearest 0.5 mL. Insert adds one plan line;
+  Undo insert and Reset note from ticks take it back.
+- **Scores** — Centor/McIsaac, CRB-65, Ottawa ankle, Wells DVT,
+  CHA2DS2-VASc, CKD-EPI 2021 eGFR (µmol/L, or mg/dL), BMI with the
+  Singapore HPB Asian cutoffs, and PHQ-2 / GAD-7. Insert into note
+  adds one summary line.
+- **Snippets** — the five built-in chips stay. **+** / **Manage** stores
+  personal label + text in `localStorage`
+  (`willow_templates_custom_snippets_v1`). Restore defaults clears only
+  those.
+- **Referral / Memo** — specialist, A&E, polyclinic, or a medical memo.
+  Destination chips are SGH, CGH, KKH, TTSH, NUH, SKH, and Polyclinic.
+  The summary starts from the note preview. Copy letter does not save it.
+
+In Teleconsult mode, when this page is inside Clinic, **Copy + WC** and
+**Copy + FHG** sit beside Copy note. They copy the note and add one
+Whitecoat (with meds) or Fullerton case on the tracker. The toast undoes
+that add. Opened on its own, the templates page does not show those buttons.
+
+## Template health
+
+**Audit** on the template list runs the fill parser in the browser and
+lists unparsed blanks, ambiguous slash lists, long multi-symptom lines,
+and duplicate titles. A row opens that template in the existing diff
+editor. It does not change the Google Doc.
+
+## Offline
+
+`manifest.webmanifest` and `sw.js` cache the clinic and templates shell.
+API calls stay network-first so a failure still uses the saved
+localStorage copy.
 
 ## Dictate
 

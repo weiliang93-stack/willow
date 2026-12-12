@@ -1479,3 +1479,239 @@ a {
     max-width: 1180px;
   }
 }
+
+/* Phase 2 tools. Drawers are position:fixed in this document, which
+   clinic/ loads in an iframe that already ends above the tab bar.
+   They cannot cover that bar or the parent float tracker (z-index 1000). */
+.audit-btn {
+  display: block;
+  margin: -4px 0 8px auto;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 32px;
+}
+
+.fill-panel-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.fill-panel-copy .copy-btn {
+  width: auto;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.fill-job-btn {
+  flex: 1 1 96px;
+  border: none;
+  border-radius: 12px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 0 10px;
+  min-height: 48px;
+}
+
+.fill-job-btn[hidden],
+.fill-toast[hidden],
+.tool-drawer[hidden],
+.snippet-manager[hidden] {
+  display: none !important;
+}
+
+.fill-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--accent-dim);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tool-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tool-drawer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tool-drawer-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.tool-drawer-actions,
+.fill-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.tool-drawer-body {
+  flex: 1;
+  overflow: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.tool-input,
+.tool-area,
+.snippet-manager input,
+.snippet-manager textarea {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 12px;
+}
+
+.tool-area {
+  min-height: 5.5em;
+  resize: vertical;
+}
+
+.tool-note {
+  margin: 6px 0 0;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.tool-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tool-insert {
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.tool-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 40px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.tool-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+
+.dose-card,
+.snippet-manager {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.dose-name {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dose-caution {
+  margin: 4px 0 0;
+  color: var(--star);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dose-prep,
+.snippet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.audit-row {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.audit-kind,
+.audit-title,
+.audit-detail {
+  display: block;
+}
+
+.audit-kind {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.audit-title {
+  margin-top: 2px;
+  font-weight: 700;
+}
+
+.audit-detail {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 13px;
+}

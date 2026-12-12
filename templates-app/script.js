@@ -280,12 +280,22 @@ function render() {
 }
 
 function renderAddView() {
+  hideAuditView();
   listView.classList.add("hidden");
   detailView.classList.add("hidden");
   addView.classList.remove("hidden");
 }
 
+function hideAuditView() {
+  const audit = document.getElementById("auditView");
+  if (!audit) return;
+  audit.hidden = true;
+  audit.classList.add("hidden");
+  audit.setAttribute("hidden", "");
+}
+
 function renderList() {
+  hideAuditView();
   detailView.classList.add("hidden");
   addView.classList.add("hidden");
   listView.classList.remove("hidden");
@@ -434,6 +444,7 @@ function renderCategories() {
 }
 
 function renderDetail() {
+  hideAuditView();
   listView.classList.add("hidden");
   addView.classList.add("hidden");
   detailView.classList.remove("hidden");
@@ -802,6 +813,7 @@ function switchMode(next) {
   closeFill({ silent: true });
   setQuery("");
   renderModeToggle();
+  if (window.__phase2) window.__phase2.sync();
 }
 
 function renderModeToggle() {
@@ -829,6 +841,7 @@ function renderFillChrome() {
   fillPanel.style.height = filling && !wide && !fillCollapsed ? fillSheetHeight : "";
   fillCollapseBtn.setAttribute("aria-label", fillCollapsed ? "Expand the note panel" : "Collapse the note panel");
   if (copyBar) copyBar.classList.toggle("hidden", filling || editing);
+  if (window.__phase2) window.__phase2.sync();
 }
 
 function toggleFill() {
@@ -875,6 +888,7 @@ function closeFill(opts) {
   fillBaseline = "";
   clearFillExtras();
   resetDictate();
+  if (window.__phase2) window.__phase2.closeTop();
   if (fillPreview) fillPreview.value = "";
   renderFillChrome();
 }
@@ -1409,6 +1423,7 @@ function refreshChangeSummary() {
 }
 
 function syncFillPreview() {
+  if (window.__phase2) window.__phase2.noteReset();
   if (!fillPreview) return;
   fillPreview.value = generatedFillText();
   fillDirty = false;
@@ -1455,7 +1470,7 @@ async function handleFillCopy() {
     try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
     document.body.removeChild(ta);
   }
-  if (!copied) return;
+  if (!copied) return false;
   fillCopyBtn.classList.add("copied");
   fillCopyLabel.textContent = "Copied to clipboard";
   fillCopyIcon.innerHTML = COPIED_ICON;
@@ -1464,6 +1479,7 @@ async function handleFillCopy() {
     fillCopyLabel.textContent = "Copy note";
     fillCopyIcon.innerHTML = COPY_ICON;
   }, 1600);
+  return true;
 }
 
 function bindFillResize() {
@@ -1516,16 +1532,19 @@ function renderFillTools() {
   const snip = document.getElementById("fillSnippetRow");
   const mc = document.getElementById("fillMcRow");
   if (snip && speed) {
-    snip.innerHTML = "";
-    speed.SNIPPETS.forEach((snippet) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "fill-quick-chip";
-      b.textContent = snippet.label;
-      b.setAttribute("aria-pressed", fillSnippets.indexOf(snippet.text) !== -1 ? "true" : "false");
-      b.addEventListener("click", () => toggleSnippet(snippet.text));
-      snip.appendChild(b);
-    });
+    if (window.__phase2) window.__phase2.renderSnippets();
+    else {
+      snip.innerHTML = "";
+      speed.SNIPPETS.forEach((snippet) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fill-quick-chip";
+        b.textContent = snippet.label;
+        b.setAttribute("aria-pressed", fillSnippets.indexOf(snippet.text) !== -1 ? "true" : "false");
+        b.addEventListener("click", () => toggleSnippet(snippet.text));
+        snip.appendChild(b);
+      });
+    }
   }
   if (mc && speed) {
     mc.innerHTML = "";
@@ -1546,6 +1565,29 @@ function renderFillTools() {
     });
   }
   renderQuickPicks();
+}
+
+function forgetSnippet(text) {
+  const at = fillSnippets.indexOf(text);
+  if (at === -1) return;
+  fillSnippets.splice(at, 1);
+  if (window.__phase2) window.__phase2.renderSnippets();
+  if (!fillDirty) onFillControlChange();
+}
+
+function setFilledNote(text) {
+  if (!fillPreview) return;
+  fillPreview.value = text;
+  onFillPreviewInput();
+}
+
+function templatesParentPath() {
+  try {
+    if (window.parent === window) return "";
+    return window.parent.location.pathname || "";
+  } catch (err) {
+    return "";
+  }
 }
 
 function toggleSnippet(text) {
@@ -1760,6 +1802,7 @@ function onGlobalKey(e) {
     return;
   }
   if (e.key === "Escape") {
+    if (window.__phase2 && window.__phase2.closeTop()) return;
     if (editReviewing) {
       hideEditDiff();
       return;
@@ -1854,6 +1897,27 @@ function bindEvents() {
     fillWideQuery.addEventListener("change", renderFillChrome);
   } else if (fillWideQuery.addListener) {
     fillWideQuery.addListener(renderFillChrome);
+  }
+  if (window.Phase2Ui) {
+    window.__phase2 = window.Phase2Ui.mount({
+      getMode: function () { return mode; },
+      parentPath: templatesParentPath,
+      snippetOn: function (text) { return fillSnippets.indexOf(text) !== -1; },
+      toggleSnippet: toggleSnippet,
+      forgetSnippet: forgetSnippet,
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+      copyNote: handleFillCopy,
+      templates: function () { return activeData().templates; },
+      editTemplate: function (id) {
+        const found = activeData().templates.find((t) => t.id === id);
+        if (!found) return;
+        openTemplate(found);
+        enterEdit();
+      },
+      fillApi: fillApi,
+      speedApi: speedApi,
+    });
   }
 }
 
