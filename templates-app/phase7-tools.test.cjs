@@ -385,7 +385,7 @@ test("shortcut helper and tool registration", () => {
   assert.equal(Phase4.normalizePins(["cv", "resp", "wh", "macros"]).length, 4);
 
   const sw = fs.readFileSync(path.join(__dirname, "../shared/clinic-shell-sw.js"), "utf8");
-  assert.match(sw, /VERSION = "20261212g"/);
+  assert.match(sw, /VERSION = "20261213"/);
   assert.match(sw, /phase7-tools\.js\?v=20261212g/);
   assert.match(sw, /phase7-ui\.js\?v=20261212g/);
   assert.match(sw, /phase6-tools\.js\?v=20261212f/);
