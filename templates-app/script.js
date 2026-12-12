@@ -1787,7 +1787,9 @@ function onGlobalKey(e) {
   const tag = document.activeElement && document.activeElement.tagName;
   const focused = document.activeElement;
   const hiddenFocus = focused && (focused.closest(".hidden") || focused.closest("[hidden]"));
-  const typing = !hiddenFocus && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT");
+  const editable = focused && focused.isContentEditable;
+  const typing = !hiddenFocus && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || editable);
+  if (window.__phase7 && window.__phase7.onKey && window.__phase7.onKey(e)) return;
   if (meta && e.key === "Enter") {
     e.preventDefault();
     if (filling) handleFillCopy();
@@ -1982,6 +1984,13 @@ function bindEvents() {
   }
   if (window.Phase6Ui) {
     window.__phase6 = window.Phase6Ui.mount({
+      noteOpen: function () { return filling && !!fillPreview; },
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+    });
+  }
+  if (window.Phase7Ui) {
+    window.__phase7 = window.Phase7Ui.mount({
       noteOpen: function () { return filling && !!fillPreview; },
       getNote: function () { return fillPreview ? fillPreview.value : ""; },
       setNote: setFilledNote,

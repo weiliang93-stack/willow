@@ -64,6 +64,12 @@
     tool({ id: "wound", label: "Wound / MSK", short: "Wound", group: "Reference", action: "wound", hub: true, pinnable: true, aliases: ["wound", "msk", "tetanus", "lignocaine", "lidocaine", "suture", "ottawa knee", "wells pe", "perc", "burn", "aftercare"] }),
     tool({ id: "escalate", label: "Escalate", short: "Escalate", group: "Note", action: "escalate", hub: true, pinnable: true, aliases: ["escalate", "red flag", "a&e", "a and e", "in-person", "in person", "995"] }),
     tool({ id: "theme", label: "Theme", short: "Theme", group: "Library", action: "theme", hub: true, pinnable: true, aliases: ["theme", "dark", "light", "dark mode", "glare"] }),
+    tool({ id: "cv", label: "CV / BP", short: "CV / BP", group: "Calculators", action: "cv", hub: true, pinnable: true, aliases: ["cv", "bp", "blood pressure", "statin", "ldl", "sadmans", "sick day"] }),
+    tool({ id: "resp", label: "Resp / Asthma", short: "Resp", group: "Calculators", action: "resp", hub: true, pinnable: true, aliases: ["resp", "asthma", "act", "mmrc", "pefr", "peak flow", "gina", "inhaler", "action plan"] }),
+    tool({ id: "wh", label: "WH / STI / Travel", short: "WH", group: "Reference", action: "wh", hub: true, pinnable: true, aliases: ["wh", "contraception", "missed pill", "emergency contraception", "sti", "dsc", "travel", "hajj"] }),
+    tool({ id: "macros", label: "Quick macros", short: "Macros", group: "Note", action: "macros", hub: true, pinnable: true, aliases: ["macros", "quick macros", "quick text", "exam normal"] }),
+    tool({ id: "density", label: "Density", short: "Density", group: "Library", action: "density", hub: true, pinnable: true, aliases: ["density", "compact", "comfortable"] }),
+    tool({ id: "shortcuts", label: "Shortcuts", short: "Shortcuts", group: "Library", action: "shortcuts", hub: true, pinnable: true, aliases: ["shortcuts", "hotkeys", "keyboard", "?"] }),
     tool({ id: "audit", label: "Audit", short: "Audit", group: "Library", action: "audit", hub: true, pinnable: true, aliases: ["audit", "template health"] }),
     tool({ id: "bundles", label: "Bundles", short: "Bundles", group: "Library", action: "bundles", hub: true, pinnable: true, aliases: ["bundles", "bundle"] }),
   ];

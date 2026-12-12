@@ -2284,7 +2284,140 @@ html.print-preview .print-body {
   html.print-ready .print-root button,
   html.print-ready .jump-btn,
   html.print-ready .command-palette,
-  html.print-ready .tool-drawer {
+  html.print-ready .tool-drawer,
+  html.print-ready .shortcut-sheet,
+  html.print-ready .macro-bar {
+    display: none !important;
+  }
+}
+
+.bp-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.macro-row {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.macro-bar {
+  margin-top: 6px;
+}
+
+.zone-green { color: #0d7a3f; }
+.zone-yellow { color: #8a5a00; }
+.zone-red { color: #a32020; font-weight: 700; }
+
+html[data-theme="dark"] .zone-green { color: #8ee0b0; }
+html[data-theme="dark"] .zone-yellow { color: #e6c36a; }
+html[data-theme="dark"] .zone-red { color: #ff8d8d; }
+
+.shortcut-sheet[hidden] {
+  display: none !important;
+}
+
+.shortcut-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(12, 18, 16, 0.45);
+}
+
+.shortcut-card {
+  width: min(440px, 100%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shortcut-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.shortcut-list li {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.shortcut-list kbd {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tool-drawer-body .fill-quick-chip {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+html[data-density="compact"] .header { padding: 10px 14px 8px; }
+html[data-density="compact"] .title-line { margin-bottom: 8px; }
+html[data-density="compact"] .list-scroll { padding: 8px 12px 16px; }
+html[data-density="compact"] .row { padding: 7px 10px; }
+html[data-density="compact"] .fill-quick-chip { min-height: 32px; padding: 2px 8px; font-size: 12px; }
+html[data-density="compact"] .tool-drawer-bar { padding: 8px 12px; }
+html[data-density="compact"] .tool-drawer-title { font-size: 15px; }
+html[data-density="compact"] .tool-drawer-body { padding-top: 8px; }
+html[data-density="compact"] .command-item,
+html[data-density="compact"] .hub-open { min-height: 36px; }
+html[data-density="compact"] .macro-row { margin-top: 6px; }
+
+@media (max-width: 899px) {
+  html.in-clinic .shortcut-sheet {
+    padding-right: 112px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html.in-clinic .macro-bar {
+    padding-right: 120px;
+  }
+}
+
+@media print {
+  .zone-green,
+  .zone-yellow,
+  .zone-red,
+  .shortcut-sheet,
+  .macro-bar {
+    color: #111 !important;
+  }
+
+  .shortcut-sheet,
+  .macro-bar {
     display: none !important;
   }
 }

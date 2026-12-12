@@ -686,7 +686,7 @@
         box.appendChild(row);
       });
       box.appendChild(el("div", { class: "phase4-group" }, "Backup"));
-      box.appendChild(note("Exports starred template ids, custom snippets, bundles, and pinned tools. No note text and no patient details."));
+      box.appendChild(note("Exports starred template ids, custom snippets, bundles, pinned tools, quick macros, density, and theme. No note text and no patient details."));
       const actions = el("div", { class: "fill-quick-row" });
       const exp = el("button", { type: "button", id: "bundleExport", class: "fill-quick-chip" }, "Export");
       const imp = el("button", { type: "button", id: "bundleImportBtn", class: "fill-quick-chip" }, "Import");
