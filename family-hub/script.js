@@ -16,7 +16,7 @@ const CALENDAR_URL = "https://calendar.google.com";
 const MEMBER_COLOR = { wl: "#2c3b4d", zl: "#b94f60", anya: "#d2652e", anna: "#b9837a" };
 // Must move together with the ?v= cache-bust in index.html: the
 // code-freshness check compares this against the deployed index.
-const APP_VERSION = "20261212d";
+const APP_VERSION = "20261212e";
 const BAR_COLORS = ["#6e8f78", "#d07a56", "#6d88a8", "#d2a24e", "#7f9a72", "#b9837a", "#8b7eaa"];
 const DOC_ORDER = ["d-car", "d-insurance", "d-home", "d-archive", "d-archive-sheet"];
 
@@ -1598,11 +1598,6 @@ function bornChildHtml(day, kid) {
             .join("")
         : '<p class="empty-line">No vaccinations listed.</p>'
     }</div>
-    ${sectionHead("Sleep", '<span class="aside">Usual rhythm</span>', `<button type="button" class="text-btn" data-edit="sleep">Edit</button>`)}
-    <div class="sleep-grid">
-      <div class="sleep-tile naps"><span>Naps</span><b>${esc(sleep.napsPerDay ?? "—")} a day</b><small>${esc(sleep.napNote || "")}</small></div>
-      <div class="sleep-tile bed"><span>Bedtime</span><b>${esc(L.formatBedtime(sleep.bedtime))}</b><small>${esc(sleep.bedtimeNote || "")}</small></div>
-    </div>
     ${renewalsHtml(day, kid)}`;
 }
 
