@@ -1,3 +1,16 @@
+if (typeof location !== "undefined" && /\be2e=1\b/.test(location.search || "")) {
+  window.__jsErrors = [];
+  window.addEventListener("error", function (e) { window.__jsErrors.push(String(e.message || "error")); });
+  window.addEventListener("unhandledrejection", function (e) { window.__jsErrors.push(String(e.reason && e.reason.message || e.reason || "rejection")); });
+  window.SupaSync = {
+    configured: false,
+    mountAuthGate: function (el, cb) { if (typeof cb === "function") cb(null); },
+    pullState: function () { return Promise.resolve(null); },
+    pushState: function () { return Promise.resolve(false); },
+    invokeFunction: function () { return Promise.resolve(null); }
+  };
+}
+
 function bootApp() {
   "use strict";
 
@@ -303,19 +316,43 @@ function bootApp() {
     wcRenderStats();
     persist();
   });
-  function wcAddMeds() { wc.meds++; wc.history.push("meds"); wcRenderStats(); persist(); }
-  function wcAddNomeds() { wc.nomeds++; wc.history.push("nomeds"); wcRenderStats(); persist(); }
+  function wcAddMeds() {
+    var before = caseTotal();
+    wc.meds++;
+    wc.history.push("meds");
+    syncPaceAnchor(before);
+    wcRenderStats();
+    persist();
+  }
+  function wcAddNomeds() {
+    var before = caseTotal();
+    wc.nomeds++;
+    wc.history.push("nomeds");
+    syncPaceAnchor(before);
+    wcRenderStats();
+    persist();
+  }
   wcEls.medsBtn.addEventListener("click", wcAddMeds);
   wcEls.nomedsBtn.addEventListener("click", wcAddNomeds);
   wcEls.undo.addEventListener("click", function () {
+    var before = caseTotal();
     var last = wc.history.pop();
     if (last === "meds") wc.meds = Math.max(0, wc.meds - 1);
     if (last === "nomeds") wc.nomeds = Math.max(0, wc.nomeds - 1);
     if (last === "meds") dropTally("wc");
+    syncPaceAnchor(before);
     wcRenderStats();
     persist();
   });
-  armReset(wcEls.reset, function () { wc.meds = 0; wc.nomeds = 0; wc.history = []; wcRenderStats(); persist(); });
+  armReset(wcEls.reset, function () {
+    var before = caseTotal();
+    wc.meds = 0;
+    wc.nomeds = 0;
+    wc.history = [];
+    syncPaceAnchor(before);
+    wcRenderStats();
+    persist();
+  });
   wcEls.copyBtn.addEventListener("click", function () {
     copyRows(wcRowsForCopy(), wcEls.copyBtn, wcEls.copyBtnText, "Copy rows for sheet");
   });
@@ -474,15 +511,28 @@ function bootApp() {
     fhgRenderStats();
     persist();
   });
-  function fhgAddPatient() { fhg.patients++; fhg.history.push(1); fhgRenderStats(); persist(); }
+  function fhgAddPatient() {
+    var before = caseTotal();
+    fhg.patients++;
+    fhg.history.push(1);
+    syncPaceAnchor(before);
+    fhgRenderStats();
+    persist();
+  }
   fhgEls.patientBtn.addEventListener("click", fhgAddPatient);
   fhgEls.undo.addEventListener("click", function () {
-    if (fhg.history.length) { fhg.history.pop(); fhg.patients = Math.max(0, fhg.patients - 1); dropTally("fhg"); fhgRenderStats(); persist(); }
+    var before = caseTotal();
+    if (fhg.history.length) { fhg.history.pop(); fhg.patients = Math.max(0, fhg.patients - 1); dropTally("fhg"); }
+    syncPaceAnchor(before);
+    fhgRenderStats();
+    persist();
   });
   armReset(fhgEls.reset, function () {
+    var before = caseTotal();
     fhg.patients = 0; fhg.history = []; fhg.elapsedSec = 0;
     stopTimer();
     fhgEls.elapsed.textContent = "00:00";
+    syncPaceAnchor(before);
     fhgRenderStats();
     persist();
   });
@@ -587,13 +637,29 @@ function bootApp() {
   }
 
   pshEls.rosteredInput.addEventListener("change", function (e) { pshSetActive(e.target.checked); });
-  function pshAddPatient() { psh.patients++; psh.history.push(1); pshRenderStats(); persist(); }
+  function pshAddPatient() {
+    var before = caseTotal();
+    psh.patients++;
+    psh.history.push(1);
+    syncPaceAnchor(before);
+    pshRenderStats();
+    persist();
+  }
   pshEls.patientBtn.addEventListener("click", pshAddPatient);
   pshEls.undo.addEventListener("click", function () {
-    if (psh.history.length) { psh.history.pop(); psh.patients = Math.max(0, psh.patients - 1); pshRenderStats(); persist(); }
+    var before = caseTotal();
+    if (psh.history.length) { psh.history.pop(); psh.patients = Math.max(0, psh.patients - 1); }
+    syncPaceAnchor(before);
+    pshRenderStats();
+    persist();
   });
   armReset(pshEls.reset, function () {
-    psh.patients = 0; psh.history = []; pshRenderStats(); persist();
+    var before = caseTotal();
+    psh.patients = 0;
+    psh.history = [];
+    syncPaceAnchor(before);
+    pshRenderStats();
+    persist();
   });
   pshEls.copyBtn.addEventListener("click", function () {
     copyRows([pshRowCells()], pshEls.copyBtn, pshEls.copyBtnText, "Copy row for sheet");
@@ -634,6 +700,7 @@ function bootApp() {
     var total = wcTotal + fhgTotal + pshTotal;
     document.getElementById("combinedTotal").textContent = fmtMoney(total);
     floatEls.combinedTotal.textContent = fmtMoney(total);
+    renderShiftPace();
   }
 
   var copyBothBtn = document.getElementById("copyBothBtn");
@@ -1103,8 +1170,57 @@ function bootApp() {
     pshTotal: document.getElementById("floatPshTotal"),
     pshSub: document.getElementById("floatPshSub"),
     pshBtn: document.getElementById("floatPshBtn"),
-    combinedTotal: document.getElementById("floatCombinedTotal")
+    combinedTotal: document.getElementById("floatCombinedTotal"),
+    pace: document.getElementById("floatPace")
   };
+
+  // Live shift pace is computed from today's case count and the time of the
+  // first case. The anchor lives in its own localStorage key so a refresh
+  // keeps the clock. It is never copied into the teleconsult app_state row.
+  var PACE_KEY = "teleconsult-tracker-pace-v1";
+  var paceStartedAt = 0;
+  function caseTotal() {
+    return (wc.meds || 0) + (wc.nomeds || 0) + (fhg.patients || 0) + (psh.patients || 0);
+  }
+  function loadPace() {
+    try {
+      var raw = localStorage.getItem(PACE_KEY);
+      if (!raw) return 0;
+      var data = JSON.parse(raw);
+      if (!data || data.date !== todayStr() || typeof data.startedAt !== "number" || data.startedAt <= 0) return 0;
+      return data.startedAt;
+    } catch (e) { return 0; }
+  }
+  function savePace() {
+    try {
+      if (!paceStartedAt) localStorage.removeItem(PACE_KEY);
+      else localStorage.setItem(PACE_KEY, JSON.stringify({ date: todayStr(), startedAt: paceStartedAt }));
+    } catch (e) { /* no-op */ }
+  }
+  function syncPaceAnchor(before) {
+    var after = caseTotal();
+    if (after <= 0) {
+      if (paceStartedAt) { paceStartedAt = 0; savePace(); }
+      return;
+    }
+    if ((before || 0) <= 0 && !paceStartedAt) {
+      paceStartedAt = Date.now();
+      savePace();
+    }
+  }
+  function renderShiftPace() {
+    var node = floatEls.pace;
+    if (!node) return;
+    var paceApi = window.Phase6Tools;
+    if (!paceApi || typeof paceApi.shiftPace !== "function") {
+      node.textContent = caseTotal() ? "Cases logged" : "No cases yet";
+      return;
+    }
+    var pace = paceApi.shiftPace({ cases: caseTotal(), startedAt: paceStartedAt, now: Date.now() });
+    node.textContent = pace && pace.label ? pace.label : "No cases yet";
+  }
+  paceStartedAt = loadPace();
+  if (caseTotal() === 0) { paceStartedAt = 0; savePace(); }
   floatEls.wcMeds.addEventListener("click", wcAddMeds);
   floatEls.wcNomeds.addEventListener("click", wcAddNomeds);
   floatEls.fhgBtn.addEventListener("click", fhgAddPatient);
@@ -1118,6 +1234,7 @@ function bootApp() {
   function updateFloatClock() {
     var now = new Date();
     floatEls.clock.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
+    renderShiftPace();
   }
   updateFloatClock();
   setInterval(updateFloatClock, 1000);
@@ -1224,6 +1341,19 @@ function bootApp() {
   renderMonth();
   syncHistory();
 
+  if (typeof location !== "undefined" && /\bshot=pace\b/.test(location.search || "")) {
+    wc.meds = 6;
+    wc.nomeds = 2;
+    fhg.patients = 4;
+    paceStartedAt = Date.now() - 90 * 60 * 1000;
+    wcRenderStats();
+    fhgRenderStats();
+    pshRenderStats();
+    floatEls.panel.classList.add("open");
+    document.body.dataset.shot = "ready";
+    document.title = "e2e-ready";
+  }
+
   // Auto-check the calendar once, only on a genuinely fresh day — never on
   // a reload of a day already in progress, so a manual toggle change never
   // gets silently overridden by a stale or re-run check. Re-checking later
@@ -1233,6 +1363,7 @@ function bootApp() {
 
   function publishShift(result) {
     if (!result || !result.ok) return { ok: false, reason: result && result.reason, token: result && result.reply && result.reply.token };
+    var beforeCases = caseTotal();
     var prevMeds = wc.meds;
     var prevFhg = fhg.patients;
     wc.meds = result.state.wcMeds;
@@ -1245,6 +1376,7 @@ function bootApp() {
     }
     if (fhg.patients > prevFhg) fhg.history.push(1);
     if (fhg.patients < prevFhg && fhg.history.length) fhg.history.pop();
+    syncPaceAnchor(beforeCases);
     wcRenderStats();
     fhgRenderStats();
     persist();
@@ -1269,7 +1401,14 @@ function bootApp() {
         wcNomeds: wc.nomeds,
         fhgPatients: fhg.patients
       });
-    }
+    },
+    setPaceStart: function (ms) {
+      var next = Number(ms);
+      paceStartedAt = Number.isFinite(next) && next > 0 ? next : 0;
+      savePace();
+      renderShiftPace();
+    },
+    paceLabel: function () { return floatEls.pace ? floatEls.pace.textContent : ""; }
   };
 
   var tallyBtn = document.getElementById("copyShiftTallyBtn");

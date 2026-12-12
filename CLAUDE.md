@@ -176,15 +176,22 @@ without the user needing to re-explain anything — read this first.
   per tool. The same palette and hub open an offline dengue / emergency
   / MD131 card and a derm / eye / ear guide (steroid ladder, fingertip
   units, red-eye and perforated-drum safety). Referral, certificate,
-  and patient-copy drawers can print an A4 or A5 sheet. None of those
+  and patient-copy drawers can print an A4 or A5 sheet. Phase 6 adds
+  three more on-device drawers — Renal / Rx Safety (eGFR bands,
+  GP interactions, Beers flags), Labs (Mentzer, R-factor, TFT, KDIGO;
+  numbers stay in memory), and Wound / MSK (tetanus, lignocaine caps,
+  Ottawa knee, Wells PE, PERC, aftercare) — plus Escalate lines in the
+  same Tools hub, Jump palette, and settings backup. None of those
   clinical tools write `app_state` or call the network. `clinic/` and
   `templates-app/` register
   a small service worker (cache-first shell, network-first API calls so
   the existing localStorage fallback still runs). Tests: `node --test
-  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs`.
+  templates-app/template-fill.test.cjs templates-app/template-fill-polarity.test.cjs templates-app/template-fill-numbers.test.cjs templates-app/template-fill-round4.test.cjs templates-app/template-fill-round5.test.cjs templates-app/template-fill-dictation.test.cjs templates-app/template-fill-fixed.test.cjs templates-app/template-fill-speed.test.cjs templates-app/consult-speed.test.cjs templates-app/paeds-dose.test.cjs templates-app/clinical-scores.test.cjs templates-app/consult-tools.test.cjs templates-app/chronic-review.test.cjs templates-app/patient-copy.test.cjs templates-app/sg-ref.test.cjs templates-app/recent-copies.test.cjs templates-app/phase4-tools.test.cjs templates-app/phase5-tools.test.cjs templates-app/phase6-tools.test.cjs templates-app/fill-panel.e2e.cjs templates-app/phase2.e2e.cjs templates-app/phase3.e2e.cjs templates-app/phase4.e2e.cjs templates-app/phase5.e2e.cjs templates-app/phase6.e2e.cjs`.
   Not connected to the Telegram bot. Light/dark follows
-  the OS via `prefers-color-scheme` rather than a fixed palette, unlike
-  the other apps — this one gets opened at all hours.
+  the OS via `prefers-color-scheme` when `willow_templates_theme_v1` is
+  unset. The header toggle can pin light or dark; that value is in the
+  settings backup and is shared with the clinic shell. Print stays
+  black on white.
 - **teleconsult-tracker/** — live per-patient earnings clicker for running three
   simultaneous teleconsult jobs, Whitecoat TM, Fullerton TM and Parkway
   Shenton TM. Not connected to the Telegram bot. Session state lives in `localStorage` only, keyed to
@@ -288,7 +295,10 @@ without the user needing to re-explain anything — read this first.
     windows don't inherit the page's stylesheet, so `copyStylesInto` clones
     matching `<link rel="stylesheet">` tags into the new window's
     `<head>`. The panel also carries a live wall clock (`#floatClock`,
-    updated every second via `setInterval`). Note that the PiP window's own
+    updated every second via `setInterval`) and a computed pace line
+    (`#floatPace`: time since the first case today, and cases/hr). The
+    anchor is only in `teleconsult-tracker-pace-v1` (localStorage). It
+    is not part of the `teleconsult` `app_state` row. Note that the PiP window's own
     native title bar (showing the page's origin, e.g.
     "weiliang93-stack.github.io") is *not* something a web page can put
     content into — it's browser chrome, not DOM — so the clock lives inside

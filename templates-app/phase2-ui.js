@@ -380,7 +380,10 @@
         else if (current === "ottawa") out = api.ottawa(state.ottawa);
         else if (current === "wells") out = api.wells(state.wells);
         else if (current === "cha") out = api.cha2ds2vasc(state.cha);
-        else if (current === "egfr") out = api.egfr(state.egfr);
+        else if (current === "egfr") {
+          out = api.egfr(state.egfr);
+          if (out && !out.error && out.egfr != null) window.__willowEgfr = out.egfr;
+        }
         else if (current === "bmi") out = api.bmi(state.bmi);
         else {
           const phq = api.phq2(state.phq);

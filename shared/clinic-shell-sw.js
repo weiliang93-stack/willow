@@ -3,7 +3,7 @@
    caches deleted on activate. API and CDN calls are network-first and
    fall through on failure so the page can use its existing localStorage
    copy. personal-hub and family-hub are not cached and not rewritten. */
-const VERSION = "20261212e";
+const VERSION = "20261212f";
 const CACHE = "willow-clinic-shell-" + VERSION;
 
 function isApi(url) {
@@ -24,23 +24,25 @@ function precache() {
   if (self.location.pathname.indexOf("/templates-app/") !== -1) {
     return [
       "index.html",
-      "style.css?v=20261212e",
-      "script.js?v=20261212e",
+      "style.css?v=20261212f",
+      "script.js?v=20261212f",
       "template-fill.js?v=20261212b",
       "consult-speed.js?v=20261212b",
       "paeds-dose.js?v=20261212b",
       "clinical-scores.js?v=20261212b",
       "consult-tools.js?v=20261212b",
-      "phase2-ui.js?v=20261212e",
+      "phase2-ui.js?v=20261212f",
       "chronic-review.js?v=20261212c",
       "patient-copy.js?v=20261212c",
       "sg-ref.js?v=20261212c",
       "recent-copies.js?v=20261212c",
       "phase3-ui.js?v=20261212e",
-      "phase4-tools.js?v=20261212e",
+      "phase4-tools.js?v=20261212f",
       "phase4-ui.js?v=20261212e",
-      "phase5-tools.js?v=20261212e",
-      "phase5-ui.js?v=20261212e",
+      "phase5-tools.js?v=20261212f",
+      "phase5-ui.js?v=20261212f",
+      "phase6-tools.js?v=20261212f",
+      "phase6-ui.js?v=20261212f",
       "manifest.webmanifest",
       "../shared/supabase-config.js",
       "../shared/supabase-sync.js",
@@ -49,11 +51,13 @@ function precache() {
   }
   return [
     "index.html",
-    "style.css?v=20261212e",
-    "script.js?v=20261212b",
+    "style.css?v=20261212f",
+    "script.js?v=20261212f",
+    "theme-sync.js?v=20261212f",
     "manifest.webmanifest",
-    "../teleconsult-tracker/style.css?v=20261212b",
-    "../teleconsult-tracker/script.js?v=20261212b",
+    "../teleconsult-tracker/style.css?v=20261212f",
+    "../teleconsult-tracker/script.js?v=20261212f",
+    "../templates-app/phase6-tools.js?v=20261212f",
     "../templates-app/consult-tools.js?v=20261212b",
     "../shared/supabase-config.js",
     "../shared/supabase-sync.js",

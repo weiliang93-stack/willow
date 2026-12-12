@@ -1980,6 +1980,13 @@ function bindEvents() {
       speedApi: speedApi,
     });
   }
+  if (window.Phase6Ui) {
+    window.__phase6 = window.Phase6Ui.mount({
+      noteOpen: function () { return filling && !!fillPreview; },
+      getNote: function () { return fillPreview ? fillPreview.value : ""; },
+      setNote: setFilledNote,
+    });
+  }
 }
 
 function launchConsultBundle(bundle) {

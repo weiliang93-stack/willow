@@ -207,6 +207,9 @@
       else if (action === "edd" && phase4 && phase4.openTool) phase4.openTool("edd");
       else if (action === "convert" && phase4 && phase4.openTool) phase4.openTool("convert");
       else if (action === "save" && phase4 && phase4.openTool) phase4.openTool("save");
+      else if (action === "renal" || action === "labs" || action === "wound" || action === "escalate" || action === "theme") {
+        if (window.__phase6 && window.__phase6.open) window.__phase6.open(action);
+      }
       else if (action === "dengue") openDengue();
       else if (action === "derm") openDerm();
       else if (action === "bundles") showBundles();

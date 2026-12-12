@@ -18,15 +18,15 @@
   <!-- Loaded here (not just inside the Teleconsult tab's own vendored markup
        below) because that markup runs directly in this top-level document,
        not an iframe -- see CLAUDE.md's "clinic/ shell" entry for why. -->
-  <link rel="stylesheet" href="../teleconsult-tracker/style.css?v=20261212b">
-  <link rel="stylesheet" href="style.css?v=20261212e">
+  <link rel="stylesheet" href="../teleconsult-tracker/style.css?v=20261212f">
+  <link rel="stylesheet" href="style.css?v=20261212f">
 </head>
 <body>
   <div id="clinicAuthGate" class="auth-gate"></div>
   <div id="clinicApp" class="clinic-app" style="display:none">
     <div class="clinic-panels">
       <section id="panelTemplates" class="clinic-panel">
-        <iframe id="templatesFrame" src="../templates-app/index.html?v=20261212d" title="Templates" loading="eager"></iframe>
+        <iframe id="templatesFrame" src="../templates-app/index.html?v=20261212f" title="Templates" loading="eager"></iframe>
       </section>
 
       <section id="panelTeleconsult" class="clinic-panel hidden">
@@ -350,6 +350,7 @@
       <button class="fp-close" id="floatClose" type="button" aria-label="Close floating tracker">✕</button>
     </div>
     <div class="fp-clock" id="floatClock"></div>
+    <div class="fp-pace" id="floatPace" aria-live="polite">No cases yet</div>
     <div class="fp-body">
       <div class="fp-job" id="floatWcJob">
         <div class="fp-job-row">
@@ -391,8 +392,10 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="../shared/supabase-sync.js"></script>
   <script src="../templates-app/consult-tools.js?v=20261212b"></script>
-  <script src="../teleconsult-tracker/script.js?v=20261212b"></script>
-  <script src="script.js?v=20261212b"></script>
+  <script src="../templates-app/phase6-tools.js?v=20261212f"></script>
+  <script src="../teleconsult-tracker/script.js?v=20261212f"></script>
+  <script src="theme-sync.js?v=20261212f"></script>
+  <script src="script.js?v=20261212f"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {

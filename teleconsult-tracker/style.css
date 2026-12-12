@@ -632,7 +632,7 @@ html, body {
 }
 .fp-clock {
   flex-shrink: 0;
-  padding: 10px 10px 8px;
+  padding: 10px 10px 2px;
   background: var(--surface);
   text-align: center;
   font-family: 'IBM Plex Mono', monospace;
@@ -640,6 +640,17 @@ html, body {
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--ink-muted);
+}
+.fp-pace {
+  flex-shrink: 0;
+  padding: 0 10px 8px;
+  background: var(--surface);
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink);
   border-bottom: 1px solid var(--line);
 }
 .fp-job { display: flex; flex-direction: column; gap: 6px; }
