@@ -65,11 +65,14 @@
     }
     const copyRow = document.querySelector(".fill-panel-copy");
     if (copyRow && !document.getElementById("fillCopyWcBtn")) {
-      const wc = el("button", { type: "button", id: "fillCopyWcBtn", class: "fill-job-btn", hidden: "" }, "Copy + WC");
+      const wc = el("button", { type: "button", id: "fillCopyWcBtn", class: "fill-job-btn", hidden: "" }, "Copy + WC meds");
+      const wcNo = el("button", { type: "button", id: "fillCopyWcNomedsBtn", class: "fill-job-btn", hidden: "" }, "Copy + WC no meds");
       const fhg = el("button", { type: "button", id: "fillCopyFhgBtn", class: "fill-job-btn", hidden: "" }, "Copy + FHG");
       copyRow.appendChild(wc);
+      copyRow.appendChild(wcNo);
       copyRow.appendChild(fhg);
       hide(wc, true);
+      hide(wcNo, true);
       hide(fhg, true);
     }
     if (panel && !document.getElementById("fillToast")) {
@@ -651,13 +654,13 @@
         if (at >= 0) tallyStack.splice(at, 1);
       } else if (tallyStack.indexOf(data.token) < 0) tallyStack.push(data.token);
       const name = data.company === "fhg" ? "Fullerton" : "Whitecoat";
-      const extra = data.company === "wc" ? " · with meds " + data.meds : "";
+      const extra = data.company === "wc" ? " · meds " + data.meds + " · no meds " + data.nomeds : "";
       text.textContent = name + " " + data.count + extra;
       hide(undo, tallyStack.length === 0);
       hide(toast, false);
     }
 
-    async function copyJob(company) {
+    async function copyJob(company, meds) {
       const api = tools();
       if (!api) return;
       const wc = document.getElementById("fillCopyWcBtn");
@@ -668,7 +671,7 @@
       if (wc) wc.disabled = false;
       if (fhg) fhg.disabled = false;
       if (!copied) return;
-      const msg = api.tallyRequest(company);
+      const msg = api.tallyRequest(company, undefined, meds);
       if (!msg || window.parent === window) return;
       window.parent.postMessage(msg, window.location.origin);
       window.clearTimeout(tallyTimer);
@@ -720,6 +723,7 @@
       const api = tools();
       const show = !!(api && api.jobCopyVisible(ctx.getMode(), ctx.parentPath()));
       hide(document.getElementById("fillCopyWcBtn"), !show);
+      hide(document.getElementById("fillCopyWcNomedsBtn"), !show);
       hide(document.getElementById("fillCopyFhgBtn"), !show);
     }
 
@@ -793,7 +797,9 @@
     if (undoBtn) undoBtn.addEventListener("click", undoInsert);
     if (auditBtn) auditBtn.addEventListener("click", openAudit);
     if (auditClose) auditClose.addEventListener("click", closeAudit);
-    if (wcBtn) wcBtn.addEventListener("click", () => copyJob("wc"));
+    if (wcBtn) wcBtn.addEventListener("click", () => copyJob("wc", true));
+    const wcNomedsBtn = document.getElementById("fillCopyWcNomedsBtn");
+    if (wcNomedsBtn) wcNomedsBtn.addEventListener("click", () => copyJob("wc", false));
     if (fhgBtn) fhgBtn.addEventListener("click", () => copyJob("fhg"));
     if (toastUndo) toastUndo.addEventListener("click", () => {
       const api = tools();

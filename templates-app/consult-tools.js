@@ -144,10 +144,12 @@
     return /\/clinic(\/|$)/.test(String(parentPath || ""));
   }
 
-  function tallyRequest(company, token) {
+  function tallyRequest(company, token, meds) {
     if (company !== "wc" && company !== "fhg") return null;
     const id = clean(token, 80) || newToken();
-    return { source: TALLY_SOURCE, type: "shift-tally", company: company, token: id };
+    const msg = { source: TALLY_SOURCE, type: "shift-tally", company: company, token: id };
+    if (company === "wc") msg.meds = meds !== false;
+    return msg;
   }
 
   function tallyUndo(token) {
@@ -168,7 +170,7 @@
       wcMeds: Math.max(0, Math.round(Number(src.wcMeds) || 0)),
       wcNomeds: Math.max(0, Math.round(Number(src.wcNomeds) || 0)),
       fhgPatients: Math.max(0, Math.round(Number(src.fhgPatients) || 0)),
-      tokens: Array.isArray(src.tokens) ? src.tokens.map((t) => ({ token: t.token, company: t.company })) : [],
+      tokens: Array.isArray(src.tokens) ? src.tokens.map((t) => ({ token: t.token, company: t.company, meds: t.meds })) : [],
     };
   }
 
@@ -193,13 +195,13 @@
       const idx = next.tokens.findIndex((t) => t.token === message.token);
       if (idx < 0) return { ok: false, reason: "unknown-token", state: next };
       const item = next.tokens.splice(idx, 1)[0];
-      if (item.company === "wc") next.wcMeds = Math.max(0, next.wcMeds - 1);
+      if (item.company === "wc") { if (item.meds === false) next.wcNomeds = Math.max(0, next.wcNomeds - 1); else next.wcMeds = Math.max(0, next.wcMeds - 1); }
       else next.fhgPatients = Math.max(0, next.fhgPatients - 1);
       return { ok: true, state: next, reply: replyFor(next, item.company, item.token, true) };
     }
     if (message.company === "wc") {
-      next.wcMeds += 1;
-      next.tokens.push({ token: message.token, company: "wc" });
+      if (message.meds === false) next.wcNomeds += 1; else next.wcMeds += 1;
+      next.tokens.push({ token: message.token, company: "wc", meds: message.meds !== false });
       return { ok: true, state: next, reply: replyFor(next, "wc", message.token, false) };
     }
     next.fhgPatients += 1;
