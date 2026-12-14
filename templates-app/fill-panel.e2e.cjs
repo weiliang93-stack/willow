@@ -131,7 +131,7 @@ test("fill panel: wide width uses a side panel", async () => {
   assert.equal(result.wideClass, true);
   assert.equal(result.panelVisible, true);
   assert.equal(result.bodyVisible, true);
-  assert.equal(result.handleVisible, false, "resize handle is hidden on the side panel");
+  assert.equal(result.handleVisible, true, "resize handle is the side panel left-edge drag strip");
   assert.ok(result.preview.includes("x 3/52"), result.preview);
   assert.deepEqual(result.jsErrors, []);
 });

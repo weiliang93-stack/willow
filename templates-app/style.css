@@ -857,6 +857,7 @@ a {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 0 16px 12px;
   -webkit-overflow-scrolling: touch;
 }
@@ -1229,7 +1230,7 @@ a {
 
 @media (min-width: 900px) {
   .app.fill-wide {
-    max-width: 1180px;
+    max-width: min(1600px, 97vw);
     height: 100dvh;
     max-height: 100dvh;
     overflow: hidden;
@@ -1239,7 +1240,7 @@ a {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+    grid-template-columns: minmax(0, 1fr) var(--fill-panel-col, minmax(320px, 440px));
     grid-template-rows: auto minmax(0, 1fr);
     align-content: stretch;
   }
@@ -1255,6 +1256,7 @@ a {
   }
 
   .detail-view.fill-open .fill-panel {
+    position: relative;
     width: auto;
     height: 100%;
     max-height: none;
@@ -1267,7 +1269,23 @@ a {
   }
 
   .detail-view.fill-open .fill-handle {
-    display: none;
+    position: absolute;
+    left: -7px;
+    top: 0;
+    width: 14px;
+    height: 100%;
+    cursor: ew-resize;
+    z-index: 30;
+  }
+
+  .detail-view.fill-open .fill-handle::before {
+    width: 4px;
+    height: 42px;
+  }
+
+  .detail-view.fill-open .fill-handle:hover::before,
+  .detail-view.fill-open .fill-handle:active::before {
+    background: var(--accent);
   }
 
   .detail-view.fill-open .fill-panel.fill-collapsed {
