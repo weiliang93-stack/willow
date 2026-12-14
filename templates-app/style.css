@@ -1270,7 +1270,7 @@ a {
 
   .detail-view.fill-open .fill-handle {
     position: absolute;
-    left: -9px;
+    left: 0;
     top: 0;
     width: 18px;
     height: 100%;
