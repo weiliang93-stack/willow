@@ -1061,6 +1061,15 @@
     );
   }
 
+  // Exact normalised title (case/punctuation-insensitive). Same-owner
+  // blocks dedupe on this only: "FHG TM 8am-1pm" and "WC TM 8am-1pm"
+  // are two simultaneous telemed shifts, not one event copied twice,
+  // even though their tokens mostly overlap.
+  function scheduleTitlesExact(a, b) {
+    const norm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    return Boolean(norm(a)) && norm(a) === norm(b);
+  }
+
   function scheduleTitlesSimilar(a, b) {
     const left = scheduleTitleTokens(a);
     const right = scheduleTitleTokens(b);
@@ -1280,12 +1289,17 @@
       if (familyTitles.some((title) => scheduleTitlesSimilar(title, block.title))) continue;
       // The same event on both calendars (similar title, overlapping
       // time, different owners) shows once, labelled together —
-      // never duplicated under WL and ZL. Exact copies from the
-      // same owner still just drop.
+      // never duplicated under WL and ZL. Same-owner blocks merge
+      // only on an exact title: fuzzy matching there swallows real
+      // simultaneous shifts ("FHG TM 8am-1pm" vs "WC TM 8am-1pm").
+      // Fuzzy matching stays for cross-owner and Family-calendar
+      // copies (above), where wording differs between calendars.
       const dup = shownSchedule.find(
         (shown) =>
           scheduleBlocksOverlap(shown.block, block) &&
-          scheduleTitlesSimilar(shown.block.title, block.title)
+          (shown.block.owner === block.owner
+            ? scheduleTitlesExact(shown.block.title, block.title)
+            : scheduleTitlesSimilar(shown.block.title, block.title))
       );
       if (dup) {
         if (dup.block.owner !== block.owner && dup.event.owner !== "WL+ZL") {
