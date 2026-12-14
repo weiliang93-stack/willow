@@ -173,10 +173,6 @@ if (fillPreview) {
   fillPreview.addEventListener("pointerup", () => {
     if (fillPreview.style.height) localStorage.setItem(FILL_PREVIEW_HEIGHT_KEY, fillPreview.style.height);
   });
-  fillPreview.addEventListener("dblclick", () => {
-    fillPreview.style.height = "";
-    localStorage.removeItem(FILL_PREVIEW_HEIGHT_KEY);
-  });
 }
 let fillPanelWidth = localStorage.getItem(FILL_WIDTH_KEY) || "";
 let saving = false;

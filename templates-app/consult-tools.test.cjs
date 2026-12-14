@@ -100,6 +100,11 @@ test("shift tally text and Copy + WC / FHG messages", () => {
   const undone = Tools.applyShiftTally(fhg.state, Tools.tallyUndo("tok1"));
   assert.equal(undone.ok, true);
   assert.equal(undone.state.wcMeds, 1);
+  const nomeds = Tools.applyShiftTally(undone.state, Tools.tallyRequest("wc", "tok3", false));
+  assert.equal(nomeds.state.wcNomeds, 3);
+  assert.equal(nomeds.state.wcMeds, 1);
+  const nomedsUndone = Tools.applyShiftTally(nomeds.state, Tools.tallyUndo("tok3"));
+  assert.equal(nomedsUndone.state.wcNomeds, 2);
   assert.equal(undone.reply.undone, true);
   assert.equal(undone.reply.count, 3);
   assert.equal(Tools.applyShiftTally(undone.state, Tools.tallyUndo("tok1")).ok, false);
