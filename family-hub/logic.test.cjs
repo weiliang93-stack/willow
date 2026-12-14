@@ -483,7 +483,7 @@ test("the fixed-cost card is read-only and the kids tab is labelled Kids", () =>
   assert.equal(src.includes("ensureFixed"), false);
   assert.equal(src.includes("ensureInsurance"), false);
   assert.match(html, /<span>Kids<\/span>/);
-  assert.match(html, /script\.js\?v=20261212e/);
+  assert.match(html, /script\.js\?v=20261214a/);
 });
 
 test("home renders Needs you above the date strip", () => {
@@ -2289,6 +2289,23 @@ test("shared WL+ZL events show once, labelled together", () => {
   ]), "2026-12-20", [], "2026-12-08");
   assert.equal(markers.includes("zl"), false);
   assert.deepEqual(markers, ["together"]);
+});
+
+test("simultaneous same-owner telemed shifts both show (FHG + WC)", () => {
+  const mk = (blocks) => ({ trips: [], schedule: { syncedAt: "2026-12-14T01:00:00.000Z", from: "2026-12-14", to: "2027-02-12", days: [{ date: "2026-12-22", blocks }] } });
+  // Regression 14 Dec 2026: fuzzy same-owner dedupe merged these
+  // (3 of 4 tokens shared) and WC vanished from the agenda.
+  let ev = scheduleEvents(mk([
+    { owner: "WL", kind: "telemed", title: "FHG TM 8am-1pm", start: "08:00", end: "13:00" },
+    { owner: "WL", kind: "telemed", title: "WC TM 8am-1pm", start: "08:00", end: "13:00" },
+  ]), "2026-12-22", [], "2026-12-14");
+  assert.deepEqual(ev.map((e) => e.title).sort(), ["FHG TM 8am-1pm", "WC TM 8am-1pm"]);
+  // Exact same-owner copies still collapse to one.
+  ev = scheduleEvents(mk([
+    { owner: "WL", kind: "telemed", title: "FHG TM 8am-1pm", start: "08:00", end: "13:00" },
+    { owner: "WL", kind: "telemed", title: "FHG TM 8am-1pm", start: "08:00", end: "13:00" },
+  ]), "2026-12-22", [], "2026-12-14");
+  assert.equal(ev.length, 1);
 });
 
 test("edit requests: owner from event source, roster/trip rows not tappable", () => {
