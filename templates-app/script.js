@@ -1414,30 +1414,6 @@ function generatedFillText() {
   return text;
 }
 
-function refreshChangeSummary() {
-  const el = document.getElementById("fillChangeSummary");
-  const speed = speedApi();
-  if (!el || !speed || !fillPreview) return;
-  const sum = speed.noteChangeSummary(fillBaseline, fillPreview.value);
-  el.replaceChildren();
-  if (!sum.changed) {
-    el.textContent = "Same as the template";
-    el.classList.remove("is-changed");
-    return;
-  }
-  el.classList.add("is-changed");
-  const n = sum.added + sum.removed;
-  const head = document.createElement("div");
-  head.className = "fill-change-head";
-  head.textContent = n + (n === 1 ? " line differs from the template" : " lines differ from the template");
-  el.appendChild(head);
-  sum.lines.filter((line) => line.op !== "same" && line.text.trim()).slice(0, 4).forEach((line) => {
-    const row = document.createElement("div");
-    row.className = "fill-diff-" + line.op;
-    row.textContent = (line.op === "add" ? "+ " : "− ") + line.text;
-    el.appendChild(row);
-  });
-}
 
 function syncFillPreview() {
   if (window.__phase2) window.__phase2.noteReset();
@@ -1445,20 +1421,17 @@ function syncFillPreview() {
   fillPreview.value = generatedFillText();
   fillDirty = false;
   fillResetBtn.classList.add("hidden");
-  refreshChangeSummary();
 }
 
 function onFillControlChange() {
   if (fillDirty) return;
   fillPreview.value = generatedFillText();
-  refreshChangeSummary();
   renderQuickPicks();
 }
 
 function onFillPreviewInput() {
   fillDirty = fillPreview.value !== generatedFillText();
   fillResetBtn.classList.toggle("hidden", !fillDirty);
-  refreshChangeSummary();
 }
 
 function resetFillPreview() {
@@ -1635,8 +1608,7 @@ function toggleSnippet(text) {
     const speed = speedApi();
     fillPreview.value = at === -1 && speed ? speed.insertSnippet(fillPreview.value, text) : generatedFillText();
     if (at !== -1) fillDirty = fillPreview.value !== generatedFillText();
-    refreshChangeSummary();
-    return;
+      return;
   }
   onFillControlChange();
 }
@@ -1765,7 +1737,6 @@ function applyComplaint(template) {
   fillAppendices.push(block);
   if (fillDirty && fillPreview) fillPreview.value = merged.note;
   else syncFillPreview();
-  refreshChangeSummary();
   if (msg) msg.textContent = "Added " + template.title;
   closeAddComplaint();
 }
