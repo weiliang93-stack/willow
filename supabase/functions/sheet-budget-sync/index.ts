@@ -7,9 +7,10 @@
 //     sheet (Summary!B1, itself a live formula from TeoLoh) and writes it
 //     into app_state.combinedMonthlyBudget, so the household budget follows
 //     TeoLoh's fixed costs without a manual update.
-//   - Pushes the current month's total spend (computed from app_state,
-//     same as budget-alert) back into the Accounts sheet (cell R16), so the
-//     sheet always shows an up-to-date spent figure without manual entry.
+//   - Pushes the current month's budget spend (computed from app_state,
+//     same as budget-alert: entries with scope "one-off" left out) back
+//     into the Accounts sheet (cell R16), so the sheet always shows an
+//     up-to-date spent figure without manual entry.
 //
 // The Accounts sheet gets a new tab every month with no fixed naming
 // convention, but new tabs are always added as the leftmost tab — so this
@@ -51,6 +52,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { JWT } from "npm:google-auth-library@9";
+import { monthlySpend } from "./spend.ts";
 
 const USER_ID = Deno.env.get("WILLOW_USER_ID")!;
 const WEBHOOK_SECRET = Deno.env.get("DB_WEBHOOK_SECRET")!;
@@ -121,13 +123,6 @@ function currentMonthSGT(): string {
   })
     .format(new Date())
     .slice(0, 7);
-}
-
-function monthlySpend(expenses: any[]): number {
-  const thisMonth = currentMonthSGT();
-  return (expenses || [])
-    .filter((e) => typeof e.date === "string" && e.date.slice(0, 7) === thisMonth)
-    .reduce((sum, e) => sum + e.amount, 0);
 }
 
 Deno.serve(async (req) => {
@@ -215,7 +210,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const spent = monthlySpend(state.expenses);
+  const spent = monthlySpend(state.expenses, currentMonthSGT());
   try {
     await setCellValue(accessToken, SHEET_ID, tabTitle, SPENT_CELL, spent);
     notes.push(`${SPENT_CELL} set to ${spent}`);

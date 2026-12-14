@@ -924,7 +924,9 @@ login) so they run unattended on a schedule.
   `monthlyBudget` from cell R15 of the sheet's leftmost tab (a new tab is
   added each month with no fixed name, so "leftmost" is always used
   instead of guessing a tab name from the date), pushes the computed
-  current-month spend back into R16.
+  current-month budget spend back into R16 (entries with `scope`
+  `"one-off"` left out, same rule as the tracker and budget-alert —
+  `supabase/functions/sheet-budget-sync/spend.ts`).
 - **sheet-training-sync** — two-way with a separate training sheet: pulls
   exercise plan edits from a "Plan" tab (Focus/Exercise/Sets/Reps/Weight/
   Equipment columns), matched against `state.templates` by exact focus
