@@ -131,7 +131,7 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   for (const tab of ["week", "work", "health", "diary", "workout", "money", "budget", "docs"]) {
     assert.match(html, new RegExp(`data-tab="${tab}"`));
   }
-  assert.match(html, /data-src="\.\.\/diary-app\/"/);
+  assert.match(html, /data-src="\.\.\/diary-app\/\?v=20261215a"/);
   assert.match(html, /data-src="\.\.\/training-app\/"/);
   assert.match(html, /data-src="\.\.\/expense-tracker\/"/);
   assert.match(html, /<section id="embed-budget"[^>]*data-embed="budget"[\s\S]*?data-src="\.\.\/expense-tracker\/"/, "the tracker is its own Budget tab");
@@ -173,8 +173,8 @@ test("hub shells diary, training and expenses; it does not take over their rows"
   assert.doesNotMatch(script, /pushState(?:Now)?\(\s*APP,\s*(?:next|state)[^)]*\)[^;]*money-sync/i);
   assert.match(css, /repeat\(8,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(html, /\?v=20261207a/);
-  assert.match(html, /script\.js\?v=20261213/);
-  assert.match(html, /logic\.js\?v=20261211/);
+  assert.match(html, /script\.js\?v=20261215/);
+  assert.match(html, /logic\.js\?v=20261215/);
   assert.match(html, /style\.css\?v=20261213/);
   assert.match(html, /seed\.js\?v=20261211/);
 });
@@ -290,24 +290,14 @@ test("labs view: trends over time, newest last, with the recheck date", () => {
   assert.deepEqual(L.labsView(undefined, TODAY), { recheck: null, markers: [] });
 });
 
-test("meal tally entry point is on only from 14 Dec 2026 to 4 Jan 2027", () => {
-  assert.equal(L.mealTallyOn("2026-12-13"), false);
-  assert.equal(L.mealTallyOn("2026-12-14"), true);
-  assert.equal(L.mealTallyOn("2027-01-04"), true);
-  assert.equal(L.mealTallyOn("2027-01-05"), false);
-  const diary = require("../diary-app/meal-tally.js");
-  assert.deepEqual(L.MEAL_TALLY_WINDOW, diary.WINDOW, "hub and diary use the same window");
-});
-
-test("Week and Health wiring: today above the hero, no Needs you or renewals UI, labs and the tally button", () => {
+test("Week and Health wiring: today above the hero, no Needs you or renewals UI, labs, no meal tally", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   assert.match(script, /\$\{header\("Work week"\)\}\$\{todayHtml\(todayItems, day\)\}\$\{hero\}/);
   assert.match(script, /L\.todayAgenda\(events, day\)/);
   assert.doesNotMatch(script, /sectionHead\("Needs you"\)|renewalsSection|briefingHtml|briefingView|Nothing needs you this morning|Renewals and key dates|data-edit="renewal"/);
   assert.match(script, /sectionHead\("Labs"/);
   assert.match(script, /No lab results saved yet\./);
-  assert.match(script, /data-meal-tally/);
-  assert.match(script, /#meal-tally/);
+  assert.doesNotMatch(script, /meal-tally|mealTally|MEAL_TALLY/);
   assert.doesNotMatch(script, /pullState\(\s*["']diary["']/, "the hub still never reads the diary row");
 });
 

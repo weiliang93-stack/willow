@@ -18,7 +18,7 @@ const LOCAL_KEY = "personalhub.cache";
 const TAB_KEY = "personalhub.activeTab";
 const TABS = ["week", "work", "health", "diary", "workout", "money", "budget", "docs"];
 const EMBED_TABS = {
-  diary: { src: "../diary-app/", title: "Diary" },
+  diary: { src: "../diary-app/?v=20261215a", title: "Diary" },
   workout: { src: "../training-app/", title: "Workout log" },
   budget: { src: "../expense-tracker/", title: "Budget tracker" },
 };
@@ -519,14 +519,6 @@ function renderLabs(day) {
   return `${recheck}${markers}`;
 }
 
-function mealTallyCard(day) {
-  if (!L.mealTallyOn(day)) return "";
-  return `<div class="card list-card"><div class="date-row">
-      <span class="date-title"><b>Meal tally is on</b><small>Until ${esc(L.formatDayMonth(L.MEAL_TALLY_WINDOW.end))}. Log each meal in the Diary.</small></span>
-      <button type="button" class="text-btn" data-meal-tally>Open tally</button>
-    </div></div>`;
-}
-
 function renderBp(day) {
   const view = L.bpView(state.health.bp, day);
   if (!view.latest) return '<div class="card empty-card">No blood pressure readings yet. Tap + to add one.</div>';
@@ -592,7 +584,6 @@ function renderHealth(day) {
     link(state.health.labSheetUrl, "Lab Results sheet"),
   ].filter(Boolean).join("");
   return `${header("Health")}
-    ${mealTallyCard(day)}
     ${sectionHead("Body composition", "", plusButton("scan"))}${tiles}
     ${scan && scan.series.length > 1 ? `<div class="card spark-card"><span>Weight (kg), last ${scan.series.length} scans</span>${spark(scan.series, "weightKg", { labels: "all", format: (v) => v.toFixed(1) })}</div>
     <div class="card spark-card"><span>Body fat %, last ${scan.series.length} scans</span>${spark(scan.series, "bodyFatPct", { labels: "all", format: (v) => v.toFixed(1) })}</div>
@@ -603,25 +594,6 @@ function renderHealth(day) {
     ${sectionHead("Strength", '<span class="aside">Main lifts</span>')}${strength}
     ${sectionHead("Labs", '<span class="aside">Trends over time</span>')}${renderLabs(day)}
     ${links ? `<div class="link-row">${links}</div>` : ""}`;
-}
-
-// Health's meal tally button: open the Diary tab scrolled to the tally panel.
-function openMealTally() {
-  const frame = document.getElementById("embed-diary-frame");
-  const src = `${EMBED_TABS.diary.src}#meal-tally`;
-  if (frame) {
-    if (!frame.getAttribute("src")) frame.src = src;
-    else {
-      try {
-        frame.contentWindow.location.hash = "meal-tally";
-      } catch (err) {
-        frame.src = src;
-      }
-    }
-  }
-  ui.tab = "diary";
-  render();
-  window.scrollTo(0, 0);
 }
 
 // Work tab: the Shift check and Air Doctor cards (clinic-tools.js). They keep
@@ -861,10 +833,6 @@ function onClick(event) {
     if (ui.tab === "week" && signedIn() && Date.now() - tasks.at > 120000 && tasks.status !== "loading") loadTasks();
     render();
     window.scrollTo(0, 0);
-    return;
-  }
-  if (event.target.closest("[data-meal-tally]")) {
-    openMealTally();
     return;
   }
   if (event.target.closest("[data-ankle-toggle]")) {
