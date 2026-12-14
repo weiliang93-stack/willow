@@ -166,6 +166,18 @@ let editReviewing = false;
 let pendingUndoSave = null;
 let fillSheetHeight = "48%";
 const FILL_WIDTH_KEY = "willow_templates_fill_width";
+const FILL_PREVIEW_HEIGHT_KEY = "willow_templates_fill_preview_height";
+if (fillPreview) {
+  const savedPreviewH = localStorage.getItem(FILL_PREVIEW_HEIGHT_KEY);
+  if (savedPreviewH) fillPreview.style.height = savedPreviewH;
+  fillPreview.addEventListener("pointerup", () => {
+    if (fillPreview.style.height) localStorage.setItem(FILL_PREVIEW_HEIGHT_KEY, fillPreview.style.height);
+  });
+  fillPreview.addEventListener("dblclick", () => {
+    fillPreview.style.height = "";
+    localStorage.removeItem(FILL_PREVIEW_HEIGHT_KEY);
+  });
+}
 let fillPanelWidth = localStorage.getItem(FILL_WIDTH_KEY) || "";
 let saving = false;
 let addingTemplate = false; // true while an add-template save request is in flight

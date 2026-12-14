@@ -1304,7 +1304,7 @@ a {
 
   .detail-view.fill-open .fill-preview-dock .fill-preview {
     min-height: 7em;
-    max-height: 28vh;
+    max-height: 60vh;
   }
 }
 
@@ -1371,7 +1371,7 @@ html[data-theme="dark"] .edit-diff-line.add { background: #1d3328; }
 
 .fill-preview-dock .fill-preview {
   min-height: 4.6em;
-  max-height: 7.6em;
+  max-height: 60vh;
 }
 
 .fill-change-summary {
