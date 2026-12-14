@@ -15,7 +15,7 @@ then copy the finished note.
   The template stays visible above it. Inside the Clinic app the
   sheet sits in the templates iframe, so it does not cover the bottom
   tab bar or the floating teleconsult tracker.
-- **Wide screens (900px and up):** a side panel.
+- **Wide screens (900px and up):** a side panel. Drag its left edge to resize (300–760px, remembered on the device; double-click the edge to reset).
 
 The original Copy buttons still copy the raw template. The panel's
 **Copy note** copies the filled (or hand-edited) text.

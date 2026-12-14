@@ -165,6 +165,8 @@ let editBaseline = "";
 let editReviewing = false;
 let pendingUndoSave = null;
 let fillSheetHeight = "48%";
+const FILL_WIDTH_KEY = "willow_templates_fill_width";
+let fillPanelWidth = localStorage.getItem(FILL_WIDTH_KEY) || "";
 let saving = false;
 let addingTemplate = false; // true while an add-template save request is in flight
 
@@ -840,6 +842,7 @@ function renderFillChrome() {
   else fillPanel.setAttribute("hidden", "");
   fillPanel.classList.toggle("fill-collapsed", fillCollapsed);
   fillPanel.style.height = filling && !wide && !fillCollapsed ? fillSheetHeight : "";
+  detailView.style.setProperty("--fill-panel-col", filling && wide && !fillCollapsed && fillPanelWidth ? fillPanelWidth : "");
   fillCollapseBtn.setAttribute("aria-label", fillCollapsed ? "Expand the note panel" : "Collapse the note panel");
   if (copyBar) copyBar.classList.toggle("hidden", filling || editing);
   if (window.__phase2) window.__phase2.sync();
@@ -1490,8 +1493,19 @@ function bindFillResize() {
   let dragging = false;
   let startY = 0;
   let startH = 0;
+  let startX = 0;
+  let startW = 0;
   function onMove(ev) {
     if (!dragging) return;
+    if (fillWideQuery.matches) {
+      const x = ev.touches ? ev.touches[0].clientX : ev.clientX;
+      const viewW = detailView.getBoundingClientRect().width || window.innerWidth;
+      const max = Math.min(760, Math.round(viewW * 0.65));
+      const clamped = Math.max(300, Math.min(max, Math.round(startW - (x - startX))));
+      fillPanelWidth = clamped + "px";
+      renderFillChrome();
+      return;
+    }
     const y = ev.touches ? ev.touches[0].clientY : ev.clientY;
     const viewH = detailView.getBoundingClientRect().height || window.innerHeight;
     const next = Math.round(startH - (y - startY));
@@ -1514,18 +1528,25 @@ function bindFillResize() {
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("touchmove", onMove);
     window.removeEventListener("touchend", onUp);
+    if (fillPanelWidth) localStorage.setItem(FILL_WIDTH_KEY, fillPanelWidth);
   }
   function onDown(ev) {
-    if (fillWideQuery.matches) return;
     ev.preventDefault();
     dragging = true;
     startY = ev.touches ? ev.touches[0].clientY : ev.clientY;
     startH = fillPanel.getBoundingClientRect().height;
+    startX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+    startW = fillPanel.getBoundingClientRect().width;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("touchmove", onMove, { passive: false });
     window.addEventListener("touchend", onUp);
   }
+  fillHandle.addEventListener("dblclick", () => {
+    fillPanelWidth = "";
+    localStorage.removeItem(FILL_WIDTH_KEY);
+    renderFillChrome();
+  });
   fillHandle.addEventListener("pointerdown", onDown);
   fillHandle.addEventListener("touchstart", onDown, { passive: false });
 }
