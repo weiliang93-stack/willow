@@ -1270,22 +1270,26 @@ a {
 
   .detail-view.fill-open .fill-handle {
     position: absolute;
-    left: -7px;
+    left: -9px;
     top: 0;
-    width: 14px;
+    width: 18px;
     height: 100%;
     cursor: ew-resize;
     z-index: 30;
   }
 
   .detail-view.fill-open .fill-handle::before {
-    width: 4px;
-    height: 42px;
+    width: 6px;
+    height: 72px;
+    background: var(--accent);
+    opacity: 0.55;
+    box-shadow: 0 0 0 3px var(--surface, #fff);
   }
 
   .detail-view.fill-open .fill-handle:hover::before,
   .detail-view.fill-open .fill-handle:active::before {
     background: var(--accent);
+    opacity: 1;
   }
 
   .detail-view.fill-open .fill-panel.fill-collapsed {
