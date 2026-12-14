@@ -655,7 +655,10 @@
       } else if (tallyStack.indexOf(data.token) < 0) tallyStack.push(data.token);
       const name = data.company === "fhg" ? "Fullerton" : "Whitecoat";
       const extra = data.company === "wc" ? " · meds " + data.meds + " · no meds " + data.nomeds : "";
-      text.textContent = name + " " + data.count + extra;
+      const pay = typeof data.totalPay === "number"
+        ? " · $" + data.totalPay + " today (WC $" + data.wcPay + " + FHG $" + data.fhgPay + ")"
+        : "";
+      text.textContent = name + " " + data.count + extra + pay;
       hide(undo, tallyStack.length === 0);
       hide(toast, false);
     }

@@ -47,6 +47,9 @@ function deliverTally(event, data) {
     meds: result && result.meds,
     nomeds: result && result.nomeds,
     fhg: result && result.fhg,
+    wcPay: result && result.wcPay,
+    fhgPay: result && result.fhgPay,
+    totalPay: result && result.totalPay,
     token: result && result.token || data && data.token,
     undone: !!(result && result.undone)
   };

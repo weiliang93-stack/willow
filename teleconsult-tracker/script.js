@@ -1365,8 +1365,10 @@ function bootApp() {
     if (!result || !result.ok) return { ok: false, reason: result && result.reason, token: result && result.reply && result.reply.token };
     var beforeCases = caseTotal();
     var prevMeds = wc.meds;
+    var prevNomeds = wc.nomeds;
     var prevFhg = fhg.patients;
     wc.meds = result.state.wcMeds;
+    wc.nomeds = result.state.wcNomeds;
     fhg.patients = result.state.fhgPatients;
     tallyTokens = result.state.tokens;
     if (wc.meds > prevMeds) wc.history.push("meds");
@@ -1374,12 +1376,24 @@ function bootApp() {
       var at = wc.history.lastIndexOf("meds");
       if (at >= 0) wc.history.splice(at, 1);
     }
+    if (wc.nomeds > prevNomeds) wc.history.push("nomeds");
+    if (wc.nomeds < prevNomeds) {
+      var atNo = wc.history.lastIndexOf("nomeds");
+      if (atNo >= 0) wc.history.splice(atNo, 1);
+    }
     if (fhg.patients > prevFhg) fhg.history.push(1);
     if (fhg.patients < prevFhg && fhg.history.length) fhg.history.pop();
     syncPaceAnchor(beforeCases);
     wcRenderStats();
     fhgRenderStats();
     persist();
+    var wcPay = wc.meds * 13 + wc.nomeds * 10;
+    var fhgPay = fhg.rostered
+      ? fhg.hours * 70 + Math.max(0, fhg.patients - fhg.hours * 5) * 10
+      : fhg.patients * 10;
+    result.reply.wcPay = wcPay;
+    result.reply.fhgPay = fhgPay;
+    result.reply.totalPay = wcPay + fhgPay;
     return result.reply;
   }
 
