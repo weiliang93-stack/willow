@@ -480,12 +480,6 @@
     };
   }
 
-  // Meal tally entry point on Health: only inside the diary's tally window.
-  const MEAL_TALLY_WINDOW = { start: "2026-12-14", end: "2027-01-04" };
-  function mealTallyOn(today) {
-    return isISODate(today) && today >= MEAL_TALLY_WINDOW.start && today <= MEAL_TALLY_WINDOW.end;
-  }
-
   // Which tab to open from the value saved on the phone. Tabs that were
   // removed land on a valid one ("renewals" was removed; "budget" is the
   // expense tracker tab again). Anything unknown falls back to the first tab.
@@ -529,8 +523,6 @@
     toggleAnkleDay,
     validateBp,
     bpView,
-    MEAL_TALLY_WINDOW,
-    mealTallyOn,
     resolveTab,
   };
 });
