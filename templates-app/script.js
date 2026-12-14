@@ -491,7 +491,6 @@ function confirmDiscardIfEditing() {
     return true;
   }
   if (filling && fillDirty) {
-    if (!confirm("Discard your hand-edits to this note?")) return false;
     fillDirty = false;
   }
   if (view === "add" && (addTitleInput.value.trim() || addBodyInput.value.trim())) {
@@ -890,9 +889,6 @@ function openFill() {
 
 function closeFill(opts) {
   const silent = opts && opts.silent;
-  if (!silent && filling && fillDirty) {
-    if (!confirm("Discard your hand-edits to this note?")) return;
-  }
   filling = false;
   fillCollapsed = false;
   fillDirty = false;
@@ -930,7 +926,6 @@ function applyFillDictation() {
   }
   const before = cloneFillState(fillState);
   const result = api.applyDictation(fillParsed, fillState, text);
-  if (result.changes.length && fillDirty && !confirm("Filling from dictation replaces your hand-edits to the note preview. Continue?")) return;
   if (!result.changes.length) {
     fillDictateSummary.textContent = result.summary + (result.flags.length ? ". Check: " + result.flags.join("; ") : "");
     flashFillRows([], result.flagLineIds || []);
