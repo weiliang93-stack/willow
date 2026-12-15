@@ -739,6 +739,7 @@ function openTemplate(t) {
   hideEditDiff();
   closeFill({ silent: true });
   render();
+  openFill();
 }
 
 function closeDetail() {
