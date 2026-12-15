@@ -323,7 +323,9 @@ function combinedGroups() {
 
       if (rule && rule.cap) {
         const { start, end } = getCardCycleRange(rule, todayStr());
-        spent = entries.filter((e) => e.date >= start && e.date <= end).reduce((sum, e) => sum + e.amount, 0);
+        // Bonus cap: insurance premiums (MCC 6300/5960) earn base rate and
+        // do not consume it — see BudgetLogic.capSpent.
+        spent = BudgetLogic.capSpent(entries.filter((e) => e.date >= start && e.date <= end));
         cap = rule.cap;
         cycleText = cycleLabel(rule);
       } else {
@@ -514,13 +516,17 @@ function renderCards() {
 
     const { start, end } = getCardCycleRange(card, todayStr());
     // Card bars count every charge on the card, including excluded ones
-    // (e.g. wife's personal spending): the cap is about the card, not the
-    // budget. The monthly budget bar still uses `expenses` only.
+    // (e.g. wife's personal spending) and one-offs: the cap is about the
+    // card, not the budget. The one exception is insurance premiums —
+    // banks exclude MCC 6300/5960 from the bonus earn these caps track,
+    // so they do not consume the cap (BudgetLogic.capSpent). The monthly
+    // budget bar still uses `expenses` only.
     const inCycle = (e) =>
       e.cardId === card.id && e.date >= start && e.date <= end;
-    const spent =
-      expenses.filter(inCycle).reduce((sum, e) => sum + e.amount, 0) +
-      excludedExpenses.filter(inCycle).reduce((sum, e) => sum + e.amount, 0);
+    const spent = BudgetLogic.capSpent([
+      ...expenses.filter(inCycle),
+      ...excludedExpenses.filter(inCycle),
+    ]);
 
     const pct = card.cap > 0 ? Math.min((spent / card.cap) * 100, 100) : 0;
     let fillClass = "";

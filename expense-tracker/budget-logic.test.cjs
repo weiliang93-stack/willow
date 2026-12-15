@@ -40,8 +40,10 @@ test("the tracker uses the helpers for the budget bar and labels one-off rows", 
   assert.match(script, /BudgetLogic\.monthLogged\(expenses, thisMonth\)/);
   assert.match(script, /One-off/);
   assert.match(script, /Funded from/);
-  // Card bars keep counting every charge on the card, one-offs included.
-  assert.match(script, /expenses\.filter\(inCycle\)\.reduce/);
+  // Card bars count every charge on the card, one-offs included, via the
+  // shared cap sum (which leaves out insurance premiums only).
+  assert.match(script, /BudgetLogic\.capSpent\(\[/);
+  assert.match(script, /BudgetLogic\.capSpent\(entries\.filter/);
 });
 
 test("the One-off tick sets or clears scope and leaves other scopes alone", () => {
@@ -62,10 +64,31 @@ test("add and edit forms carry the One-off tick", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.match(html, /<input id="expense-one-off" type="checkbox">/);
-  assert.match(html, /budget-logic\.js\?v=20261208a/);
-  assert.match(html, /script\.js\?v=20261208a/);
+  assert.match(html, /budget-logic\.js\?v=20261215b/);
+  assert.match(html, /script\.js\?v=20261215b/);
   assert.match(script, /BudgetLogic\.withOneOff\([\s\S]*?expenseOneOffInput\.checked\s*\)/, "add form");
   assert.match(script, /oneOffInput\.checked = BudgetLogic\.isOneOff\(expense\);/, "edit form shows the current value");
   assert.match(script, /if \(oneOff\) expense\.scope = "one-off";\s*else if \(BudgetLogic\.isOneOff\(expense\)\) delete expense\.scope;/, "edit save");
   assert.match(script, /form\.append\(amountInput, categorySelect, paymentSelect, dateInput, noteInput, oneOffLabel, actions\)/);
+});
+
+test("insurance premiums do not consume a card's bonus cap", () => {
+  const cycle = [
+    { id: "g", date: "2026-12-11", amount: 100, category: "Shopping", note: "Groceries" },
+    { id: "h", date: "2026-12-12", amount: 82.78, category: "Bills", note: "LINK* SINGLIFE, auto-logged from email" },
+    { id: "i", date: "2026-12-12", amount: 113.21, category: "Bills", note: "LINK* SINGLIFE, auto-logged from email" },
+    { id: "j", date: "2026-12-13", amount: 50, category: "Food", note: "NTUC FairPrice App Pay" },
+    { id: "k", date: "2026-12-14", amount: 200, category: "Travel", scope: "one-off" },
+  ];
+  assert.equal(B.capSpent(cycle), 350, "one-offs count, insurance does not, NTUC groceries count");
+  assert.equal(B.isInsuranceCharge({ mcc: "6300", note: "Premium" }), true);
+  assert.equal(B.isInsuranceCharge({ mcc: 5960 }), true);
+  assert.equal(B.isInsuranceCharge({ category: "Insurance", note: "Premium" }), true);
+  assert.equal(B.isInsuranceCharge({ tags: ["insurance"], note: "Premium" }), true);
+  assert.equal(B.isInsuranceCharge({ note: "Great Eastern premium" }), true);
+  assert.equal(B.isInsuranceCharge({ note: "NTUC FairPrice App Pay" }), false);
+  assert.equal(B.isInsuranceCharge({ note: "Income tax payment" }), false);
+  assert.equal(B.isInsuranceCharge(null), false);
+  // The premium still counts in the month's history/budget sums.
+  assert.equal(B.monthLogged(cycle, "2026-12"), 545.99);
 });

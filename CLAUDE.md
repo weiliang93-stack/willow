@@ -906,7 +906,11 @@ paths, each tracked with its own tier (`none`/`warn`/`over`) in
 `budget_alert_state` so it only messages on a genuine threshold
 crossing, not every run:
 - **Overall monthly budget**: 70% / 100% of `monthlyBudget`.
-- **Per credit card**: 90% / 100% of that card's `cap`, computed against
+- **Per credit card**: 90% / 100% of that card's `cap` (bonus-earn cap;
+  insurance premiums — MCC 6300/5960, excluded from bonus earn — do not
+  count toward it, same `capSpent`/`isInsuranceCharge` rule as the
+  tracker's card bars in `expense-tracker/budget-logic.js`, mirrored in
+  `budget-alert/budget.ts` and the Money dashboard), computed against
   *that card's own billing cycle* (calendar month, or a statement-day
   cycle — mirrors `getCardCycleRange` from expense-tracker/script.js
   exactly, just with UTC arithmetic since Edge Functions run in UTC).
