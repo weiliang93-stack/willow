@@ -1,4 +1,10 @@
 // Pure budget helpers for the expense tracker, shared with the node tests.
+//
+// Card caps here are bonus-earn caps (e.g. Citi Rewards' S$1,000/statement
+// month at 4 mpd), not credit limits. Banks exclude insurance premiums
+// (MCC 6300/5960) from that bonus earn, so an insurance charge does not
+// consume the cap either: cap bars/alerts count cap-eligible spend only.
+// The charge itself stays in the expense list, budgets and history.
 // An entry is a one-off when its own `scope` field says "one-off" (set per
 // entry in the expenses row). One-offs stay in the expense list, card bars,
 // the category chart, search and CSV (the spending history), but are left
@@ -52,5 +58,28 @@
     return next;
   }
 
-  return { isOneOff, monthLogged, monthBudgetSpent, monthOneOffs, fundedFrom, withOneOff };
+  // Insurance premiums: explicit markers first (MCC 6300/5960, an
+  // "Insurance" category, an insurance tag), then known insurer names in
+  // the note/category. Bare "NTUC"/"Income" are deliberately not matched —
+  // NTUC FairPrice is groceries, not Income Insurance.
+  const INSURANCE_MERCHANT =
+    /\b(singlife|great eastern|prudential|manulife|tokio marine|ntuc income|income insurance|aia|fwd|etiqa|aviva|allianz|axa|zurich|chubb|msig|sompo|liberty insurance|raffles health insurance|hsbc life|insurance)\b/i;
+
+  function isInsuranceCharge(expense) {
+    if (!expense) return false;
+    const mcc = String(expense.mcc == null ? "" : expense.mcc).trim();
+    if (mcc === "6300" || mcc === "5960") return true;
+    if (String(expense.category || "").trim().toLowerCase() === "insurance") return true;
+    const tags = [].concat(expense.tag || [], expense.tags || []);
+    if (tags.some((t) => String(t).trim().toLowerCase() === "insurance")) return true;
+    return INSURANCE_MERCHANT.test(`${expense.note || ""} ${expense.category || ""}`);
+  }
+
+  // What counts against a card's bonus cap: every charge in the list
+  // (one-offs and other-scope charges included) except insurance premiums.
+  function capSpent(list) {
+    return sum((list || []).filter((e) => !isInsuranceCharge(e)));
+  }
+
+  return { isOneOff, monthLogged, monthBudgetSpent, monthOneOffs, fundedFrom, withOneOff, isInsuranceCharge, capSpent };
 });

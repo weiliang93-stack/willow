@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { cardCycleSpent, isOneOff, monthBudgetSpent } from "./budget.ts";
+import { cardCycleSpent, isInsuranceCharge, isOneOff, monthBudgetSpent } from "./budget.ts";
 
 const require = createRequire(import.meta.url);
 const tracker = require("../../../expense-tracker/budget-logic.js");
@@ -30,6 +30,18 @@ test("the monthly budget leaves out one-offs, any case", () => {
 test("card caps still count one-offs, like the tracker's card bars", () => {
   assert.equal(cardCycleSpent(rows, "c1", "2026-12-01", "2026-12-31"), 1217);
   assert.equal(cardCycleSpent(rows, "c2", "2026-12-01", "2026-12-31"), 5.5);
+});
+
+test("card caps leave out insurance premiums, like the tracker", () => {
+  const withInsurance = [
+    ...rows,
+    { id: "f", date: "2026-12-12", amount: 195.99, cardId: "c1", category: "Bills", note: "LINK* SINGLIFE" },
+    { id: "g", date: "2026-12-13", amount: 50, cardId: "c1", category: "Food", note: "NTUC FairPrice" },
+  ];
+  assert.equal(cardCycleSpent(withInsurance, "c1", "2026-12-01", "2026-12-31"), 1267);
+  assert.equal(isInsuranceCharge({ mcc: "6300" }), true);
+  assert.equal(isInsuranceCharge({ note: "NTUC FairPrice" }), false);
+  for (const r of withInsurance) assert.equal(isInsuranceCharge(r), tracker.isInsuranceCharge(r));
 });
 
 test("same rule as the expense tracker", () => {

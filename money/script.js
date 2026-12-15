@@ -174,9 +174,10 @@ async function renderDashboard() {
     cardsListEl.innerHTML = cards
       .map((card) => {
         const { start, end } = getCardCycleRange(card, todayStr());
-        const spent = expenses
-          .filter((e) => e.cardId === card.id && e.date >= start && e.date <= end)
-          .reduce((sum, e) => sum + e.amount, 0);
+        // Same bonus-cap rule as the tracker: insurance premiums excluded.
+        const spent = BudgetLogic.capSpent(
+          expenses.filter((e) => e.cardId === card.id && e.date >= start && e.date <= end)
+        );
         const pct = card.cap > 0 ? Math.min((spent / card.cap) * 100, 100) : 0;
         let fillClass = "progress-fill";
         if (spent >= card.cap) fillClass += " over";
