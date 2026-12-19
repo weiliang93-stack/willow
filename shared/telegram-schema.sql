@@ -98,3 +98,17 @@ alter table public.telegram_job_watch enable row level security;
 
 -- Same reasoning as the tables above: no policies, only the
 -- service-role-authenticated Edge Function ever touches this table.
+
+-- Tracks which renewal / key-date alerts the renewal-alert Edge Function has
+-- already sent, so each item alerts once at about 7 days and once at 1 day
+-- (not on every daily run). `sent` maps an item key (source:id:date) to the
+-- stages already sent, for example {"insurance:abc:2026-12-04": {"7": "2026-11-27"}}.
+-- Kept out of app_state on purpose: the apps overwrite their own blobs.
+create table if not exists public.renewal_alert_state (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  sent jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.renewal_alert_state enable row level security;
+-- No policies on purpose: only the service-role Edge Function uses it.
