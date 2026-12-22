@@ -35,14 +35,60 @@ function bootApp() {
   var stored = loadStored();
   var sameDay = !!(stored && stored.date === todayStr());
 
-  function persist() {
-    saveStored({
+  /* ---------------- live-count cross-device sync ---------------- */
+  // Today's live counts sync via their own app_state row
+  // ("teleconsult-live"), separate from the "teleconsult" history row
+  // (whose {shifts} shape the monthly FHG claim skill reads — untouched).
+  // Whole-state last-write-wins by updatedAt, with guards: a stale-date
+  // remote never replaces today, and an all-zero remote never zeroes
+  // non-zero local counts (the 22 Dec 2026 incident: a fresh device
+  // showed 0 and End Shift logged zeros). Pushes are gated until the
+  // first pull settles, so a fresh device can't clobber the real counts
+  // (e.g. via the fresh-day calendar auto-check) before adopting them.
+  var LIVE_APP = "teleconsult-live";
+  var liveUpdatedAt = sameDay && typeof stored.updatedAt === "number" ? stored.updatedAt : 0;
+  var liveSyncReady = false;
+  var livePushQueued = false;
+
+  function liveState() {
+    return {
       date: todayStr(),
       sheetDate: dateInput.value,
+      updatedAt: liveUpdatedAt,
       wc: { rostered: wc.rostered, target: wc.target, meds: wc.meds, nomeds: wc.nomeds },
       fhg: { rostered: fhg.rostered, hours: fhg.hours, patients: fhg.patients },
-      psh: { rostered: psh.rostered, patients: psh.patients }
-    });
+      psh: { rostered: psh.rostered, patients: psh.patients },
+      paceStartedAt: typeof paceStartedAt === "number" ? paceStartedAt : 0
+    };
+  }
+  function liveCaseTotal(st) {
+    if (!st) return 0;
+    return ((st.wc && st.wc.meds) || 0) + ((st.wc && st.wc.nomeds) || 0) +
+      ((st.fhg && st.fhg.patients) || 0) + ((st.psh && st.psh.patients) || 0);
+  }
+  function pushLive() {
+    if (!window.SupaSync || !SupaSync.configured) return;
+    if (!liveSyncReady) { livePushQueued = true; return; }
+    SupaSync.pushState(LIVE_APP, liveState());
+  }
+  // Pure decision, kept separate so it can be unit-tested:
+  // "adopt" remote, "push" local, or "none".
+  function liveSyncDecision(local, remote, today) {
+    var remoteToday = !!(remote && remote.date === today);
+    var localToday = !!(local && local.date === today);
+    if (remoteToday && (!localToday || (remote.updatedAt || 0) > (local.updatedAt || 0))) {
+      if (liveCaseTotal(remote) === 0 && liveCaseTotal(local) > 0) return "push";
+      return "adopt";
+    }
+    if (localToday && (!remoteToday || (local.updatedAt || 0) > (remote.updatedAt || 0))) return "push";
+    return "none";
+  }
+  if (typeof window !== "undefined") window.__liveSyncDecision = liveSyncDecision;
+
+  function persist() {
+    liveUpdatedAt = Date.now();
+    saveStored(liveState());
+    pushLive();
   }
 
   var tallyTokens = [];
@@ -1335,11 +1381,74 @@ function bootApp() {
     ? "<b>&ldquo;Float tracker&rdquo;</b> opens an always-on-top window (Chrome&rsquo;s Document Picture-in-Picture) with all three jobs&rsquo; totals and tap buttons &mdash; it stays visible over the Whitecoat/Fullerton/Parkway tabs and any other app until you close it."
     : "<b>&ldquo;Float tracker&rdquo;</b> needs Chrome&rsquo;s Document Picture-in-Picture support, which this browser doesn&rsquo;t have &mdash; it&rsquo;ll open as a panel pinned to this page instead (drag it by the header), not a true always-on-top window.";
 
+  function adoptLive(remote) {
+    if (remote.sheetDate) { dateInput.value = remote.sheetDate; updateWeekdayFromInput(); }
+    if (remote.wc) {
+      wc.rostered = !!remote.wc.rostered;
+      if (typeof remote.wc.target === "number") wc.target = remote.wc.target;
+      wc.meds = remote.wc.meds || 0;
+      wc.nomeds = remote.wc.nomeds || 0;
+      wc.history = [];
+      wcEls.target.value = wc.target;
+      wcEls.rosteredInput.checked = wc.rostered;
+      wcEls.rosteredOnlyEls.forEach(function (el) { el.style.display = wc.rostered ? "" : "none"; });
+      wcEls.rosteredLabel.textContent = wc.rostered ? "Rostered" : "Not rostered";
+    }
+    if (remote.fhg) {
+      fhg.rostered = !!remote.fhg.rostered;
+      if (typeof remote.fhg.hours === "number") fhg.hours = remote.fhg.hours;
+      fhg.patients = remote.fhg.patients || 0;
+      fhg.history = [];
+      fhgEls.hours.value = fhg.hours;
+      fhgEls.rosteredInput.checked = fhg.rostered;
+      fhgEls.rosteredLabel.textContent = fhg.rostered ? "Rostered" : "Ad-hoc";
+      fhgEls.sub.textContent = fhg.rostered ? "Rostered — hourly + bonus" : "Not rostered — $10/patient, no base";
+      fhgEls.rosteredOnlyEls.forEach(function (el) { el.style.display = fhg.rostered ? "" : "none"; });
+    }
+    if (remote.psh) {
+      psh.rostered = !!remote.psh.rostered;
+      psh.patients = remote.psh.patients || 0;
+      psh.history = [];
+      pshEls.rosteredInput.checked = psh.rostered;
+      pshEls.rosteredLabel.textContent = psh.rostered ? "Rostered" : "Ad-hoc";
+      pshEls.sub.textContent = psh.rostered ? "Rostered — $50/hr + $10/patient" : "Not rostered — $10/patient, no base";
+      pshEls.rosteredOnlyEls.forEach(function (el) { el.style.display = psh.rostered ? "" : "none"; });
+    }
+    if (typeof remote.paceStartedAt === "number") {
+      paceStartedAt = liveCaseTotal(remote) > 0 ? remote.paceStartedAt : 0;
+      savePace();
+    }
+    liveUpdatedAt = remote.updatedAt || Date.now();
+    sameDay = true;
+    saveStored(liveState());
+    wcRenderStats();
+    fhgRenderStats();
+    pshRenderStats();
+    renderMonth();
+  }
+
+  function syncLive() {
+    if (!window.SupaSync || !SupaSync.configured) { liveSyncReady = true; return Promise.resolve(); }
+    return SupaSync.pullState(LIVE_APP).then(function (remoteRow) {
+      var remote = remoteRow && remoteRow.state ? remoteRow.state : null;
+      var decision = liveSyncDecision(liveState(), remote, todayStr());
+      liveSyncReady = true;
+      if (decision === "adopt") adoptLive(remote);
+      else if (decision === "push" || livePushQueued) { livePushQueued = false; pushLive(); }
+    }).catch(function () { liveSyncReady = true; });
+  }
+
   wcRenderStats();
   fhgRenderStats();
   pshRenderStats();
   renderMonth();
   syncHistory();
+  syncLive();
+  // Keep an already-open second device current without a reload.
+  setInterval(syncLive, 30000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) syncLive();
+  });
 
   if (typeof location !== "undefined" && /\bshot=pace\b/.test(location.search || "")) {
     wc.meds = 6;

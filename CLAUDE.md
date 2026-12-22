@@ -202,13 +202,19 @@ without the user needing to re-explain anything — read this first.
   black on white.
 - **teleconsult-tracker/** — live per-patient earnings clicker for running three
   simultaneous teleconsult jobs, Whitecoat TM, Fullerton TM and Parkway
-  Shenton TM. Not connected to the Telegram bot. Session state lives in `localStorage` only, keyed to
+  Shenton TM. Not connected to the Telegram bot. Session state lives in `localStorage`, keyed to
   the current calendar date (a new day resets patient counts/history but
-  keeps the target-$ and shift-length settings) — it is *not* synced live
-  to `app_state` the way the other apps' whole state is (no `pullState` on
-  boot, no debounced `pushState` on every change). The one exception is a
-  single `pushState("teleconsult", ...)` fired specifically by a successful
-  **"End shift"** — see that bullet below for why and its exact shape. It
+  keeps the target-$ and shift-length settings), and since 22 Dec 2026
+  today's live counts also sync cross-device via their own `app_state`
+  row `"teleconsult-live"` (whole-state last-write-wins by `updatedAt`;
+  `persist()` pushes debounced via SupaSync, boot/focus/30s pulls adopt a
+  newer same-day remote; guards: stale-date remote never replaces today,
+  all-zero remote never zeroes non-zero local, pushes gated until first
+  pull settles so a fresh device can't clobber real counts — the 22 Dec
+  incident where a cloud browser showed 0 and End Shift logged zeros).
+  Pace anchor rides along in the live row. The `"teleconsult"` history row
+  is separate and unchanged: `pushState("teleconsult", ...)` fired by a
+  successful **"End shift"** — see that bullet below for why and its exact shape. It
   does sit behind the same Supabase Auth gate as templates-app/training-
   app/expense-tracker (`#authGate` +
   `SupaSync.mountAuthGate`, whole app hidden until signed in), added
