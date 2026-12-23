@@ -64,8 +64,8 @@ test("add and edit forms carry the One-off tick", () => {
   const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.match(html, /<input id="expense-one-off" type="checkbox">/);
-  assert.match(html, /budget-logic\.js\?v=20261215b/);
-  assert.match(html, /script\.js\?v=20261215b/);
+  assert.match(html, /budget-logic\.js\?v=20261223a/);
+  assert.match(html, /script\.js\?v=20261223a/);
   assert.match(script, /BudgetLogic\.withOneOff\([\s\S]*?expenseOneOffInput\.checked\s*\)/, "add form");
   assert.match(script, /oneOffInput\.checked = BudgetLogic\.isOneOff\(expense\);/, "edit form shows the current value");
   assert.match(script, /if \(oneOff\) expense\.scope = "one-off";\s*else if \(BudgetLogic\.isOneOff\(expense\)\) delete expense\.scope;/, "edit save");
@@ -91,4 +91,39 @@ test("insurance premiums do not consume a card's bonus cap", () => {
   assert.equal(B.isInsuranceCharge(null), false);
   // The premium still counts in the month's history/budget sums.
   assert.equal(B.monthLogged(cycle, "2026-12"), 545.99);
+});
+
+test("Zhen Lady combined caps split 6819 + 8959 spend into Transport/Family/neither", () => {
+  const dec = [
+    { date: "2026-12-14", amount: 18.6, cardId: "uob_lady_supp_8959", category: "Transport", note: "Gopay-Gojek (UOB Lady Supplementary card ending 8959)" },
+    { date: "2026-12-16", amount: 50, cardId: "uob_lady_supp_8959", category: "Transport", note: "FLASHPAY ATU (UOB card ending 8959)" },
+    { date: "2026-12-16", amount: 23.4, cardId: "uob_lady_supp_8959", category: "Transport", note: "Grab* A-123 (Grab ride home) (UOB card ending 8959)" },
+    { date: "2026-12-21", amount: 19.3, cardId: "uob_lady_supp_8959", category: "Transport", note: "Gopay-Gojek (UOB card ending 8959)" },
+    { date: "2026-12-22", amount: 50, cardId: "uob_lady_supp_8959", category: "Transport", note: "FLASHPAY ATU (UOB card ending 8959)" },
+    { date: "2026-12-22", amount: 8.98, cardId: "uob_lady_supp_8959", category: "Food", note: "NTUC FairPrice App Pay (UOB card ending 8959)" },
+    { date: "2026-12-18", amount: 56.4, cardId: "uob_lady_supp_8959", category: "Bills", note: "HELPLING* SG-1 (UOB card ending 8959)" },
+    { date: "2026-12-21", amount: 81.56, cardId: "uob_lady_supp_8959", category: "Bills", note: "SP DIGITAL PL-UTIL-RE (UOB card ending 8959)" },
+    { date: "2026-12-12", amount: 73.4, cardId: "wife_uob_6819", category: "Food", note: "NTUC FairPrice App Pay (wife UOB card ending 6819, forwarded)" },
+    { date: "2026-12-19", amount: 53.36, cardId: "wife_uob_6819", category: "Food", note: "NTUC FairPrice App Pay (wife UOB card ending 6819, forwarded)" },
+    { date: "2026-12-21", amount: 58.76, cardId: "wife_uob_6819", category: "Food", note: "NTUC FairPrice App Pay (UOB card ending 6819)" },
+    // Other months and other cards never count.
+    { date: "2026-11-28", amount: 119.95, cardId: "wife_uob_6819", category: "Food", note: "COLD STORAGE (UOB card ending 6819)" },
+    { date: "2026-12-21", amount: 383, cardId: "mtgczdzqa9a8j", category: "Food", note: "EMPRESS PORRIDGE (UOB card ending 6110)" },
+  ];
+  assert.deepEqual(B.combinedLadyCaps(dec, "2026-12"), {
+    transport: 161.3,
+    family: 194.5,
+    neither: 137.96,
+  });
+  assert.equal(B.ladyCategory({ note: "GrabFood order", category: "Food" }), null, "GrabFood is dining");
+  assert.equal(B.ladyCategory({ note: "SHELL petrol station" }), "transport");
+  assert.equal(B.ladyCategory({ note: "Cold Storage supermarket" }), "family");
+  assert.equal(B.ladyCategory(null), null);
+
+  const script = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+  assert.match(script, /Loh Lady Dining \(6110\)/);
+  assert.match(script, /Zhen Lady Transport/);
+  assert.match(script, /Zhen Lady Family/);
+  assert.match(script, /Zhen Lady neither category \(0\.4 mpd\)/);
+  assert.match(script, /BudgetLogic\.combinedLadyCaps\(combined, thisMonth\)/);
 });

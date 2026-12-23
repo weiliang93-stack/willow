@@ -30,7 +30,14 @@ without the user needing to re-explain anything — read this first.
   open for hours can't erase entries written since it loaded. Also embedded
   unmodified, as its own tab, inside `money/` (below) — still a
   fully standalone app in its own right, opened directly by nothing
-  else in this repo.
+  else in this repo. Its Combined tab (read-only over
+  `expenses_automation`) shows bonus-cap bars, not just lumps: the
+  Empress Porridge rule is Loh's UOB Lady Dining cap (6110, S$750), and
+  Zhen Ling's UOB Lady Family + Transport caps (S$750 each) combine her
+  6819 principal (forwarded alerts) and Loh's 8959 supplementary card,
+  classified by merchant in `budget-logic.js`
+  (`combinedLadyCaps`/`ladyCategory`) with a neither-category line for
+  base-rate (0.4 mpd) spend; unforwarded principal spend can't show.
 - **diary-app/** — journal entries with title/body/date, Day One import,
   media/thumbnail handling. Synced to Supabase using its own smarter
   per-entry merge (`mergeEntries`, keyed by each entry's own
