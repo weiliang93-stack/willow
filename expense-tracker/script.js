@@ -303,40 +303,96 @@ function render() {
 
 // --- combined/shared expenses (read-only, from expenses_automation) ---
 
+// Zhen Ling's UOB Lady principal (6819, alerts forwarded) and Loh's
+// supplementary card under it (8959, alerts direct) share her Family +
+// Transport bonus caps — shown as two S$750 cap bars plus a neither
+// bucket, not as per-card lumps (see BudgetLogic.combinedLadyCaps).
+// Principal spend whose alert was not forwarded cannot show here, so
+// the bars can understate true cap usage.
+const ZHEN_LADY_CARD_IDS = ["uob_lady_supp_8959", "wife_uob_6819"];
+
 function combinedCardLabel(cardId) {
+  if (cardId === "uob_lady_supp_8959") return "Zhen Lady supp (8959)";
+  if (cardId === "wife_uob_6819") return "Zhen Lady principal (6819)";
   const card = cards.find((c) => c.id === cardId);
   if (card) return card.name;
   const rule = exclusionRules.find((r) => r.cardId === cardId);
-  if (rule) return rule.reason.replace(/\s*-\s*combined.*$/i, "").trim() || rule.matchValue;
+  if (rule) {
+    // The Empress Porridge rule ("shared with wife") is Loh's UOB Lady
+    // Dining bonus cap (card ending 6110) — label it as what it is.
+    if (rule.matchValue === "EMPRESS PORRIDGE") return "Loh Lady Dining (6110)";
+    return rule.reason.replace(/\s*-\s*combined.*$/i, "").trim() || rule.matchValue;
+  }
   return cardId;
 }
 
 function combinedGroups() {
   const combined = excludedExpenses.filter((e) => e.type === "combined");
   const cardIds = new Set([...exclusionRules.map((r) => r.cardId), ...combined.map((e) => e.cardId)]);
+  const groups = [];
 
-  return [...cardIds]
-    .map((cardId) => {
-      const rule = exclusionRules.find((r) => r.cardId === cardId) || null;
-      const entries = combined.filter((e) => e.cardId === cardId);
-      let spent, cap, cycleText;
+  for (const cardId of cardIds) {
+    if (ZHEN_LADY_CARD_IDS.includes(cardId)) continue;
+    const rule = exclusionRules.find((r) => r.cardId === cardId) || null;
+    const entries = combined.filter((e) => e.cardId === cardId);
+    const monthEntries = entries.filter((e) => currentMonthKey(e.date) === thisMonth);
+    let spent, cap, cycleText;
 
-      if (rule && rule.cap) {
-        const { start, end } = getCardCycleRange(rule, todayStr());
-        // Bonus cap: insurance premiums (MCC 6300/5960) earn base rate and
-        // do not consume it — see BudgetLogic.capSpent.
-        spent = BudgetLogic.capSpent(entries.filter((e) => e.date >= start && e.date <= end));
-        cap = rule.cap;
-        cycleText = cycleLabel(rule);
-      } else {
-        spent = entries.filter((e) => currentMonthKey(e.date) === thisMonth).reduce((sum, e) => sum + e.amount, 0);
-        cap = null;
-        cycleText = "This month";
-      }
+    if (rule && rule.cap) {
+      const { start, end } = getCardCycleRange(rule, todayStr());
+      // Bonus cap: insurance premiums (MCC 6300/5960) earn base rate and
+      // do not consume it — see BudgetLogic.capSpent.
+      spent = BudgetLogic.capSpent(entries.filter((e) => e.date >= start && e.date <= end));
+      cap = rule.cap;
+      cycleText = cycleLabel(rule);
+    } else {
+      // Uncapped lines only earn their place with spend this month —
+      // otherwise stale groups (e.g. old combined entries on a personal
+      // card) sit at $0 forever, duplicating the personal card bars.
+      if (monthEntries.length === 0) continue;
+      spent = monthEntries.reduce((sum, e) => sum + e.amount, 0);
+      cap = null;
+      cycleText = "This month";
+    }
 
-      return { cardId, label: combinedCardLabel(cardId), spent, cap, cycleText, entries };
-    })
-    .filter((g) => g.entries.length > 0 || g.cap);
+    groups.push({ cardId, label: combinedCardLabel(cardId), spent, cap, cycleText, entries });
+  }
+
+  const lady = BudgetLogic.combinedLadyCaps(combined, thisMonth);
+  const ladyGroups = [
+    {
+      cardId: "zhen_lady_transport",
+      label: "Zhen Lady Transport",
+      spent: lady.transport,
+      cap: 750,
+      cycleText: "Resets calendar month · 6819 + 8959 supp",
+      entries: [],
+    },
+    {
+      cardId: "zhen_lady_family",
+      label: "Zhen Lady Family",
+      spent: lady.family,
+      cap: 750,
+      cycleText: "Resets calendar month · 6819 + 8959 supp",
+      entries: [],
+    },
+  ];
+  if (lady.neither > 0) {
+    ladyGroups.push({
+      cardId: "zhen_lady_neither",
+      label: "Zhen Lady neither category (0.4 mpd)",
+      spent: lady.neither,
+      cap: null,
+      cycleText: "This month · outside Family/Transport, base rate only",
+      entries: [],
+    });
+  }
+  // Sit the Zhen Lady caps right after Loh Lady Dining, where the old
+  // 8959 lump used to be.
+  const diningIdx = groups.findIndex((g) => g.label === "Loh Lady Dining (6110)");
+  groups.splice(diningIdx >= 0 ? diningIdx + 1 : 0, 0, ...ladyGroups);
+
+  return groups;
 }
 
 function renderCombinedExpenses() {

@@ -81,5 +81,52 @@
     return sum((list || []).filter((e) => !isInsuranceCharge(e)));
   }
 
-  return { isOneOff, monthLogged, monthBudgetSpent, monthOneOffs, fundedFrom, withOneOff, isInsuranceCharge, capSpent };
+  // Zhen Ling's UOB Lady bonus categories are Family + Transport (S$750
+  // each per calendar month). Combined entries on her principal card
+  // (ending 6819, alerts forwarded) and Loh's supplementary card under it
+  // (ending 8959, alerts direct) share those two caps, so the combined
+  // tab splits both cards' spend by merchant: ride-hailing/petrol/
+  // SimplyGo to Transport, supermarkets/groceries/kids' wear to Family,
+  // and the rest to a neither bucket that earns only the 0.4 mpd base
+  // rate. Classification is derived from the note at display time; the
+  // stored rows are never rewritten. GrabFood is dining, not transport.
+  const LADY_CARD_IDS = ["uob_lady_supp_8959", "wife_uob_6819"];
+  const LADY_TRANSPORT =
+    /\b(grab|gojek|flashpay|simplygo|taxi|comfortdelgro|zig|ryde|tada|petrol|esso|shell|spc|caltex|sinopec)\b/i;
+  const LADY_FAMILY =
+    /\b(fairprice|cold storage|sheng siong|giant|supermarket|grocer\w*|isetan|mothercare|kids?\b|children)/i;
+
+  function ladyCategory(expense) {
+    if (!expense) return null;
+    const note = String(expense.note || "");
+    if (/grab\s*food/i.test(note)) return null;
+    if (LADY_FAMILY.test(note)) return "family";
+    if (LADY_TRANSPORT.test(note)) return "transport";
+    if (String(expense.category || "").trim().toLowerCase() === "transport") return "transport";
+    return null;
+  }
+
+  // This month's Zhen Lady cap usage across the 6819 + 8959 cards.
+  function combinedLadyCaps(entries, monthKey) {
+    const totals = { transport: 0, family: 0, neither: 0 };
+    for (const e of entries || []) {
+      if (!LADY_CARD_IDS.includes(e.cardId) || !inMonth(e, monthKey)) continue;
+      totals[ladyCategory(e) || "neither"] += Number(e.amount) || 0;
+    }
+    for (const key of Object.keys(totals)) totals[key] = Math.round(totals[key] * 100) / 100;
+    return totals;
+  }
+
+  return {
+    isOneOff,
+    monthLogged,
+    monthBudgetSpent,
+    monthOneOffs,
+    fundedFrom,
+    withOneOff,
+    isInsuranceCharge,
+    capSpent,
+    ladyCategory,
+    combinedLadyCaps,
+  };
 });
