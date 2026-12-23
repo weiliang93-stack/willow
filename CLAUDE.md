@@ -200,9 +200,14 @@ without the user needing to re-explain anything — read this first.
   unset. The header toggle can pin light or dark; that value is in the
   settings backup and is shared with the clinic shell. Print stays
   black on white.
-- **teleconsult-tracker/** — live per-patient earnings clicker for running three
-  simultaneous teleconsult jobs, Whitecoat TM, Fullerton TM and Parkway
-  Shenton TM. Not connected to the Telegram bot. Session state lives in `localStorage`, keyed to
+- **teleconsult-tracker/** — live per-patient earnings clicker for running two
+  simultaneous teleconsult jobs, Whitecoat TM and Fullerton TM. (Parkway
+  Shenton TM was removed 23 Dec 2026 — owner no longer works for Parkway;
+  card/float/month UI, live-state `psh`, and its sheet row are gone, old
+  live state carrying `psh` is ignored, and history records keep
+  `psh: {rostered: false, hours: 0, patients: 0, sessionPay: 0}` so the
+  record shape/readers stay unchanged. Personal Hub shift-check Parkway
+  ticks below are a separate feature, untouched.) Not connected to the Telegram bot. Session state lives in `localStorage`, keyed to
   the current calendar date (a new day resets patient counts/history but
   keeps the target-$ and shift-length settings), and since 22 Dec 2026
   today's live counts also sync cross-device via their own `app_state`
@@ -255,17 +260,6 @@ without the user needing to re-explain anything — read this first.
     informational only (on-pace/behind-pace vs elapsed time), it doesn't
     change the math. When not rostered: flat $10/patient, no base, no
     threshold — the owner can still log on ad hoc.
-  - **Parkway Shenton TM** — fixed Mon & Fri 12:00–14:00 shift, from Mon 4 Jan
-    2027 through the first half of 2027. When rostered: base pay is a flat
-    `2 × $50 = $100` plus $10/patient from the first patient (no bonus
-    threshold, no timer — the shift length never varies). When not rostered:
-    flat $10/patient, no base, same ad-hoc rule as Fullerton. Roster
-    auto-detection is a client-side weekday rule in `script.js`
-    (`pshRosteredFor`: Mon/Fri within 4 Jan–30 Jun 2027), not the
-    `teleconsult-check-roster` Edge Function, which only knows WC/FHG —
-    the shift is fixed, so the calendar isn't consulted for it. Rows fill
-    E:I with `#cfe2f3` in the Accounts sheet copy, and the month view totals
-    it over the plain calendar month, like Whitecoat.
   - Because the real FHG TM claim nets hours and patients across the whole
     month (see `telemed-locum-claims`), this app's per-session bonus figure
     is only an estimate for that one session — the monthly claim is what
@@ -415,9 +409,7 @@ without the user needing to re-explain anything — read this first.
     the next month** (owner-specified; e.g. 26 Sep – 25 Oct is one claim —
     `fhgPeriodFor`), netted across that period exactly like the real claim
     (`hours×$70 + max(0, rostered patients − hours×5)×$10`, ad-hoc patients
-    flat $10); Whitecoat over the plain calendar month, and Parkway over
-    the plain calendar month too (base $100 per rostered shift + $10/patient,
-    summed per shift, no netting). No combined total,
+    flat $10); Whitecoat over the plain calendar month. No combined total,
     since the two windows don't line up. Also shows "Claim cases" — the completed-case count the
     `telemed-locum-claims` skill needs, readable directly via
     `select state from app_state where app = 'teleconsult'`. Whitecoat is
